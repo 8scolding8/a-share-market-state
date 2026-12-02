@@ -1,6 +1,7 @@
 """命令行：
 
   python -m mstate run  --data ~/data/a-share-market-state   计算指标 → 状态 → 评估 → 生成网站（docs/）
+  python -m mstate run  --data ... --reuse                   沿用上次的指标，只重跑状态机、评估和网站
   python -m mstate site --data ~/data/a-share-market-state   只用上次的计算结果重新生成网站
 """
 from __future__ import annotations
@@ -31,8 +32,13 @@ def cmd_run(a):
     p = load_params()
     der = data.root / "derived"
     der.mkdir(exist_ok=True)
-    _log("计算指标…")
-    ind, info = compute(data, _log, use_fund=not a.no_fund)
+    if a.reuse:  # 指标不变，只重跑状态机、评估和网站（改了方案层参数或评估代码时用）
+        _log("沿用上次的指标…")
+        ind = pd.read_parquet(der / "indicators.parquet")
+        info = json.loads((der / "info.json").read_text(encoding="utf-8"))
+    else:
+        _log("计算指标…")
+        ind, info = compute(data, _log, use_fund=not a.no_fund)
     if a.end:
         ind = ind.loc[: a.end]
     # 截到加权全A 有收盘价的最后一天（中证指数晚间才发布当日数据）
@@ -86,6 +92,7 @@ def main(argv=None):
     r.add_argument("--end", help="截止日期（默认数据最后一天）")
     r.add_argument("--no-fund", action="store_true", help="不用 baostock 个股 ST/PB（退回替代口径）")
     r.add_argument("--no-grid", action="store_true", help="跳过前段参数敏感性网格")
+    r.add_argument("--reuse", action="store_true", help="沿用 derived/ 里上次算好的指标，只重跑状态机、评估和网站")
     s = sub.add_parser("site", help="用上次的计算结果重新生成网站")
     s.add_argument("--data", required=True)
     a = ap.parse_args(argv)
