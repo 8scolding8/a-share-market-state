@@ -5,6 +5,7 @@
 - 网站（一次性快照，不自动更新）：<https://8scolding8.github.io/a-share-market-state/>
 - 评估报告：[docs/评估报告.md](docs/评估报告.md)
 - 口径核对（与旧系统 v0.3 对照、按 P0-1 公式独立复算）：[docs/口径核对.md](docs/口径核对.md)
+- 看板设计规范（令牌、语义色、组件、交互与无障碍）：[docs/设计规范.md](docs/设计规范.md)
 
 ## 做了什么
 
@@ -53,7 +54,7 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 .venv/bin/python -m mstate run --data ~/data/a-share-market-state
 ```
 
-`run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。
+`run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`。
 
 `scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`。
 

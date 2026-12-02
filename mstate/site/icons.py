@@ -1,0 +1,56 @@
+"""一套自绘线性图标：16×16、1.5 px 描边、currentColor。页面开头放一次 sprite，各处用 <use> 引用。"""
+from __future__ import annotations
+
+_PATHS = {
+    # 导航
+    "overview": '<path d="M2.5 11.5a5.5 5.5 0 0 1 11 0"/><path d="M8 11.5l2.6-3.6"/><path d="M2 13.5h12"/>',
+    "matrix": '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M6.17 2.5v11M9.83 2.5v11M2.5 6.17h11M2.5 9.83h11"/>',
+    "timeline": '<path d="M2 13.5h12"/><path d="M2.5 10.5l3-3.5 2.5 2 3.5-4.5 2.5 2"/>',
+    "breakdown": '<path d="M2.5 4h7M2.5 8h11M2.5 12h5"/>',
+    "validate": '<path d="M6 2.5h4M6.5 2.5v4L3.1 12.3a1 1 0 0 0 .9 1.7h8a1 1 0 0 0 .9-1.7L9.5 6.5v-4"/><path d="M4.6 10h6.8"/>',
+    "method": '<path d="M3 13V3.5a1 1 0 0 1 1-1h8.5v9H4a1 1 0 0 0-1 1.5 1 1 0 0 0 1 1h8.5"/>',
+    # 状态
+    "check": '<path d="M3.5 8.5l3 3 6-7"/>',
+    "x": '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+    "dash": '<path d="M4.5 8h7"/>',
+    "alert": '<path d="M8 2.5l6.2 10.8H1.8z"/><path d="M8 6.6v3"/><path d="M8 11.4v.1"/>',
+    "info": '<circle cx="8" cy="8" r="6"/><path d="M8 7.3v4"/><path d="M8 5v.1"/>',
+    "chevron": '<path d="M6 3.8l4.2 4.2L6 12.2"/>',
+    "external": '<path d="M9.5 2.5h4v4M13.5 2.5l-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>',
+    "arrow": '<path d="M3 8h9.5M9 4.5 12.5 8 9 11.5"/>',
+    "calendar": '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+}
+
+# 趋势方向形状（实心），与颜色一起表达档位，保证不只靠颜色
+_SOLID = {
+    "t-up": '<path d="M8 3.5l5 8.5H3z"/>',
+    "t-flat": '<rect x="2.5" y="6.8" width="11" height="2.4" rx="1.2"/>',
+    "t-down": '<path d="M8 12.5l5-8.5H3z"/>',
+}
+
+
+def sprite() -> str:
+    syms = [f'<symbol id="i-{k}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" '
+            f'stroke-linecap="round" stroke-linejoin="round">{v}</symbol>' for k, v in _PATHS.items()]
+    syms += [f'<symbol id="i-{k}" viewBox="0 0 16 16" fill="currentColor">{v}</symbol>' for k, v in _SOLID.items()]
+    return f'<svg class="sprite" aria-hidden="true" focusable="false" width="0" height="0">{"".join(syms)}</svg>'
+
+
+def icon(name: str, cls: str = "ic") -> str:
+    return f'<svg class="{cls}" aria-hidden="true" focusable="false"><use href="#i-{name}"/></svg>'
+
+
+TREND_GLYPH = {2: "t-up", 1: "t-flat", 0: "t-down"}
+
+
+def trend_mark(lvl: int) -> str:
+    """趋势档：形状 + 颜色（class tc-0/1/2）。"""
+    return f'<svg class="ic tg tc-{lvl}" aria-hidden="true" focusable="false"><use href="#i-{TREND_GLYPH[lvl]}"/></svg>'
+
+
+def temp_mark(lvl: int) -> str:
+    """温度档：三格刻度，点亮 1 / 2 / 3 格 + 颜色（class mc-0/1/2）。"""
+    on = ' class="on"'
+    bars = "".join(f'<rect x="{1 + 4.5 * k:.1f}" y="{9 - 3 * k}" width="3" height="{4 + 3 * k}" rx="0.8"'
+                   f'{on if k <= lvl else ""} />' for k in range(3))
+    return f'<svg class="ic mg mc-{lvl}" viewBox="0 0 14 14" aria-hidden="true" focusable="false">{bars}</svg>'

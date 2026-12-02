@@ -281,6 +281,10 @@ def run(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
             "warnings": "；".join(warn),
             "heat": A["heat"][i], "panic": A["panic"][i],
             "panic_aux": bool(B["panic_aux"][i]), "high_pos": bool(B["high_pos"][i]),
+            # 以下只供看板逐条展示判定过程（上面已经在用的中间量，判定逻辑不变）
+            "hot_base": bool(B["hot_base"][i]), "hot_alt": bool(B["hot_alt"][i]), "panic_ovr": bool(B["panic_ovr"][i]),
+            "rv_cond": bool(B["rv_cond"][i]), "ew_cond": bool(B["ew_cond"][i]), "slope_neg": bool(B["slope_neg"][i]),
+            "near_nine": bool(i - last_nine <= br["hot_lookback"]), "breadth20": A["breadth20"][i],
         })
         rows.append(rec)
     out = pd.DataFrame(rows).set_index("date")
