@@ -274,8 +274,8 @@ def view_overview(ctx: Ctx, asof) -> str:
     <dl class="sb-facts">
       <div><dt>趋势方向</dt><dd>{band_label("t", tl)}</dd></div>
       <div><dt>市场温度</dt><dd>{band_label("m", ml)}</dd></div>
-      <div><dt>过渡态</dt><dd>{trans}</dd></div>
-      <div><dt>档位候选</dt><dd>{"；".join(E(x) for x in pend) if pend else "无"}</dd></div>
+      <div><dt>过渡态</dt><dd>{trans}</dd><dd class="sb-n">任一维距档界 ≤ {num(p["confidence"]["transition_band"], 2)}</dd></div>
+      <div><dt>档位候选</dt><dd>{"；".join(E(x) for x in pend) if pend else "无"}</dd><dd class="sb-n">连续确认中的新档</dd></div>
     </dl>
   </div>"""
     kpis = f"""
@@ -624,7 +624,7 @@ def view_eval(ctx: Ctx, asof) -> str:
     if full and none_:
         tiles.append(("每年切换次数", num(full["per_year"], 1), "", f"不用阈值带和连续确认时 {num(none_['per_year'], 1)} 次"))
     tiles.append(("样本外 20 日秩相关", num(ic["20"]["ic_model"], 3, True), "", f"“单用 60 日线”基准为 {num(ic['20']['ic_base'], 3, True)}"))
-    tiles.append(("过渡态占比", pct(cov["transition_share"], 0), "", "任一维距档界 ≤ 0.10 的交易日"))
+    tiles.append(("过渡态占比", pct(cov["transition_share"], 0), "", f"任一维距档界 ≤ {num(ctx.p['confidence']['transition_band'], 2)} 的交易日"))
     tiles_html = '<div class="stats">' + "".join(
         f'<div class="stat"><p class="stat-l">{E(a_)}</p><p class="stat-v {c_}">{b_}</p><p class="stat-s">{E(d_)}</p></div>' for a_, b_, c_, d_ in tiles) + "</div>"
     reps = ev["repairs"]
