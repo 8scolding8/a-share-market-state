@@ -1,0 +1,272 @@
+"""口径核对：生成 docs/口径核对.md。
+
+1. 与旧系统 v0.3 的 output/history.parquet 逐列对照（同一指标的相关系数、新/旧中位比值、中位绝对差、抽样值）。
+2. 从原始个股文件按 P0-1 公式独立复算若干日期。这里不调用 mstate 的任何代码，逐只股票、逐日按定义算，
+   用来核对宽表向量化实现。
+3. ST、破净率的来源对照：baostock 日度数据 vs 当前名称近似 / 乐咕乐股序列。
+
+用法：
+  python -I scripts/compare_v03.py --data ~/data/a-share-market-state --old <v0.3 的 output/history.parquet> \
+      [--dates 2018-10-19 2024-02-05 2025-04-07] [--out docs/口径核对.md]
+"""
+from __future__ import annotations
+
+import argparse
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+# （P0-1 编号, v0.3 列名, 差异说明）
+PAIRS = [
+    ("MS-01-02", "wa_ma60_pos", "相同"),
+    ("MS-01-06", "ew_ma60_pos", "EW 成分：P0-1 要求上市满 60 个交易日，v0.3 为 20 日"),
+    ("MS-02-05", "wa_ma60_slope", "相同"),
+    ("MS-02-06", "ew_ma60_slope", "同 MS-01-06"),
+    ("MS-03-01", "wa_mom60", "相同"),
+    ("MS-03-03", "ew_mom60", "同 MS-01-06"),
+    ("MS-04-01", "wa_ew_spread20", "同 MS-01-06"),
+    ("MS-05-01", "above_ma20", "细微：成分股上市天数门槛、窗口内有效价门槛"),
+    ("MS-05-02", "above_ma60", "同上"),
+    ("MS-10-01", "rv20_wa", "相同"),
+    ("MS-11-01", "avg_corr20", "P0-1 为两两相关系数等权平均（精确）；v0.3 用波动率加权的近似式，系统性偏低"),
+    ("OS-13-02", "limit_up_ratio", "ST 识别方式不同时会有个别差异"),
+    ("OS-04-02", "limit_down_ratio", "同上"),
+    ("OS-01-09", "drawdown_wa", "相同"),
+    ("MS-27-01", "pe_all", "两边都用中证全指官方滚动市盈率（P0-1 的整体法缺个股市值与净利润）"),
+    ("OS-04-03", "pb_below_one", "{pb}"),
+    ("MS-08-03", "ad_divergence", "相同"),
+]
+
+
+def round_cents(x):
+    return np.floor(np.asarray(x, dtype="float64") * 100 + 0.5 + 1e-6) / 100
+
+
+def fmt(x, d=4):
+    if x is None or (isinstance(x, float) and math.isnan(x)):
+        return "—"
+    return f"{x:.{d}g}".replace("-", "−")
+
+
+def table(head, rows, right=()):
+    al = ["---:" if i in right else "---" for i in range(len(head))]
+    return "\n".join(["| " + " | ".join(head) + " |", "| " + " | ".join(al) + " |"] + ["| " + " | ".join(str(c) for c in r) + " |" for r in rows])
+
+
+# ---------------------------------------------------------------- 1. 与 v0.3 对照
+def compare_old(new: pd.DataFrame, old: pd.DataFrame, dates: list[str], pb_source: str) -> str:
+    rows = []
+    bs = "baostock" in pb_source
+    pb_note = "新：baostock 个股 PB 按 P0-1 公式自算；v0.3：乐咕乐股序列" if bs else "两边都用乐咕乐股序列（baostock 个股 PB 未取齐时的替代）"
+    for code, col, note in PAIRS:
+        note = note.format(pb=pb_note)
+        if code not in new or col not in old:
+            rows.append([code, col, "—", "—", "—", "缺列", note])
+            continue
+        j = pd.concat([new[code], old[col]], axis=1, keys=["new", "old"], sort=True).dropna()
+        j = j[j.index >= "2016-01-01"]
+        corr = j["new"].corr(j["old"])
+        ratio = (j["new"] / j["old"]).replace([np.inf, -np.inf], np.nan).median()
+        mad = (j["new"] - j["old"]).abs().median()
+        samples = "；".join(f"{d[2:]} {fmt(new[code].get(pd.Timestamp(d)))} / {fmt(old[col].get(pd.Timestamp(d)))}" for d in dates)
+        rows.append([code, f"`{col}`", fmt(corr, 4), fmt(ratio, 4), fmt(mad, 3), samples, note])
+    return table(["P0-1", "v0.3 列", "相关系数", "新/旧 中位比值", "中位绝对差", "抽样（新 / 旧）", "差异来源"], rows, right=(2, 3, 4))
+
+
+# ---------------------------------------------------------------- 2. 独立复算
+def load_raw(root: Path, dates: list[pd.Timestamp], use_fund: bool = True):
+    """逐只读原始日线，只保留每个复算日之前约 150 个自然日的切片；同时统计交易日历。"""
+    meta = pd.read_parquet(root / "meta" / "stocks.parquet")
+    meta["code"] = meta["code"].astype(str)
+    meta = meta.set_index("code")
+    wins = [(t - pd.Timedelta(days=150), t) for t in dates]
+
+    def in_wins(x):
+        x = pd.DatetimeIndex(x)  # 已按日期排序
+        m = np.zeros(len(x), dtype=bool)
+        for lo, hi in wins:
+            m |= (x >= lo) & (x <= hi)
+            k = x.searchsorted(lo) - 1  # 窗口前一行也留着：停牌后复牌首日的收益要用停牌前的收盘价
+            if k >= 0:
+                m[k] = True
+        return m
+    slices, all_dates = {}, []
+    fund_dir = root / "fundamentals"
+    for fp in sorted((root / "stocks").glob("*.parquet")):
+        d = pd.read_parquet(fp, columns=["date", "close", "cash", "ratio", "amount"])
+        d = d.drop_duplicates("date", keep="last").sort_values("date")
+        all_dates.append(d.loc[d["amount"] > 0, "date"].to_numpy())
+        w = d[in_wins(d["date"])]
+        if len(w):
+            slices[fp.stem] = w.set_index("date")
+    cnt = pd.Series(np.concatenate(all_dates)).value_counts()
+    cal = pd.DatetimeIndex(sorted(cnt.index[cnt >= 500]))
+    fund = {}
+    if use_fund and fund_dir.is_dir():
+        for fp in fund_dir.glob("*.parquet"):
+            f = pd.read_parquet(fp)
+            f = f[in_wins(f["date"])]
+            if len(f):
+                fund[fp.stem] = f.set_index("date")
+    return meta, slices, cal, fund
+
+
+def last_rows_before_delist(root: Path, meta: pd.DataFrame, n=15) -> dict[str, set]:
+    """退市整理期近似：已摘牌或名称含“退”的个股，最后 15 个有行情的日子。"""
+    out = {}
+    pick = meta.index[meta["delist_date"].notna() | meta["name"].astype(str).str.contains("退")]
+    for code in pick:
+        fp = root / "stocks" / f"{code}.parquet"
+        if fp.exists():
+            d = pd.read_parquet(fp, columns=["date", "close"]).dropna().drop_duplicates("date").sort_values("date")
+            out[code] = set(d["date"].iloc[-n:])
+    return out
+
+
+def recompute_one(t, meta, slices, cal, fund, delist):
+    ci = cal.get_loc(t)
+    win20 = cal[ci - 19: ci + 1]
+    win60 = cal[ci - 59: ci + 1]
+    gem20 = t >= pd.Timestamp("2020-08-24")
+    ew_r, above60, valid60, R, up, dn, nUL, n_st = [], 0, 0, [], 0, 0, 0, 0
+    pb_pos = pb_lt1 = 0
+    nU = 0
+    lo = t - pd.Timedelta(days=150)
+    for code, d in slices.items():
+        d = d[d.index <= t]
+        d = d.iloc[max(d.index.searchsorted(lo) - 1, 0):]  # 本日期的窗口，外加窗口前一行作前收
+        if t not in d.index or not (d.at[t, "amount"] > 0) or pd.isna(d.at[t, "close"]):
+            continue
+        ld = meta.at[code, "list_date"] if code in meta.index else pd.NaT
+        if pd.isna(ld) or ((cal >= ld) & (cal <= t)).sum() < 60:
+            continue
+        nU += 1  # i ∈ U_t：当日有成交、上市满 60 个交易日
+        board = meta.at[code, "board"]
+        lp = 0.20 if board == "star" or (board == "gem" and gem20) else 0.10
+        # 逐日收益：c_t ÷ 除权参考价 − 1；除权参考价 =（前收 − 每股派现）÷（1 + 送转比例），均四舍五入到分
+        c = d["close"].astype("float64")
+        prev = round_cents(c.shift(1).to_numpy())
+        exref = round_cents((prev - d["cash"].fillna(0).to_numpy()) / (1 + d["ratio"].fillna(0).to_numpy()))
+        ret = pd.Series(c.to_numpy() / exref - 1, index=d.index)
+        ret[(ret.abs() > lp + 0.015)] = np.nan  # 数据异常（超出涨跌幅限制）的日子不用
+        rt = ret.get(t, np.nan)
+        if not np.isnan(rt):
+            ew_r.append(rt)
+        # 站上 60 日线：后复权价与近 60 个交易日后复权价均值比较（窗口内有效价 ≥ 45 个）
+        adj = (1 + ret.fillna(0)).cumprod()
+        a60 = adj.reindex(win60).dropna()
+        if len(a60) >= 45:
+            valid60 += 1
+            above60 += adj.at[t] > a60.mean()
+        # 平均相关性：t−19…t 收益齐全
+        r20 = ret.reindex(win20)
+        if r20.notna().all() and r20.std(ddof=1) > 0:
+            R.append(r20.to_numpy())
+        # ST（baostock 当日 isST，向前最多沿用 5 个交易日；没有数据时用当前名称）与退市整理期
+        f = fund.get(code)
+        st = None
+        if f is not None:
+            s = f["is_st"].reindex(cal[ci - 5: ci + 1]).ffill().iloc[-1]
+            st = None if pd.isna(s) else bool(s == 1)
+        if st is None:
+            st = bool(meta.at[code, "is_st_now"])
+        n_st += st
+        if not st and t not in delist.get(code, ()):
+            nUL += 1
+            e = exref[d.index.get_loc(t)]
+            if not np.isnan(rt):
+                up += c.at[t] >= round_cents(e * (1 + lp)) - 0.001
+                dn += c.at[t] <= round_cents(e * (1 - lp)) + 0.001
+        if f is not None and t in f.index and pd.notna(f.at[t, "pb_mrq"]) and f.at[t, "pb_mrq"] > 0:
+            pb_pos += 1
+            pb_lt1 += f.at[t, "pb_mrq"] < 1
+    # 平均相关性按定义：所有股票对相关系数的平均
+    X = np.array(R).T
+    C = np.corrcoef(X, rowvar=False)
+    N = C.shape[0]
+    rho = (C.sum() - np.trace(C)) / (N * (N - 1))
+    return {
+        "N_U": nU, "N_UL": nUL, "ST 只数（U_t 内）": n_st,
+        "EW 当日收益": float(np.mean(ew_r)),
+        "MS-05-02": above60 / valid60,
+        "MS-11-01": float(rho),
+        "OS-13-02": up / nUL, "OS-04-02": dn / nUL,
+        "OS-04-03": (pb_lt1 / pb_pos) if pb_pos else np.nan,
+        "_n_corr": N, "_pb_pos": pb_pos,
+    }
+
+
+def recompute(root: Path, dates: list[str], ind: pd.DataFrame, use_fund: bool) -> str:
+    ts = [pd.Timestamp(d) for d in dates]
+    meta, slices, cal, fund = load_raw(root, ts, use_fund)
+    delist = last_rows_before_delist(root, meta)
+    pipe = {
+        "N_U": ind["N_U"], "N_UL": ind["N_UL"], "EW 当日收益": ind["EW"].pct_change(),
+        "MS-05-02": ind["MS-05-02"], "MS-11-01": ind["MS-11-01"], "OS-13-02": ind["OS-13-02"],
+        "OS-04-02": ind["OS-04-02"], "OS-04-03": ind["OS-04-03"],
+    }
+    res = {t: recompute_one(t, meta, slices, cal, fund, delist) for t in ts}
+    rows = []
+    for k in ("N_U", "N_UL", "ST 只数（U_t 内）", "EW 当日收益", "MS-05-02", "MS-11-01", "OS-13-02", "OS-04-02", "OS-04-03"):
+        r = [k]
+        for t in ts:
+            a = res[t][k]
+            b = pipe[k].get(t, np.nan) if k in pipe else None
+            r.append(f"{fmt(float(a), 5)} / {fmt(float(b), 5)}" if b is not None else fmt(float(a), 5))
+        rows.append(r)
+    extra = "；".join(f"{t.date()} 参与相关性 {res[t]['_n_corr']} 只、PB>0 {res[t]['_pb_pos']} 只" for t in ts)
+    return table(["项目"] + [f"{t.date()}（复算 / 管线）" for t in ts], rows, right=tuple(range(1, len(ts) + 1))) + f"\n\n{extra}。"
+
+
+# ---------------------------------------------------------------- 3. ST 与破净率来源
+def source_checks(root: Path, ind: pd.DataFrame, pb_source: str) -> str:
+    L = []
+    if "baostock" not in pb_source:
+        return "- 本次破净率直接用乐咕乐股序列、ST 用当前名称近似，没有第二来源可对照。"
+    s = root / "series" / "pb_below_one_ratio.parquet"
+    if s.exists() and "OS-04-03" in ind:
+        lg = pd.read_parquet(s).dropna(subset=["value"]).drop_duplicates("period_end", keep="last").set_index("period_end")["value"]
+        lg.index = pd.to_datetime(lg.index)
+        j = pd.concat([ind["OS-04-03"], lg], axis=1, keys=["bs", "lg"], sort=True).dropna()
+        j = j[j.index >= "2016-01-01"]
+        if len(j):
+            diff = j["bs"] - j["lg"]
+            L.append(f"- 破净率：baostock 自算 vs 乐咕乐股序列，{j.index[0].date()} ~ {j.index[-1].date()} 共 {len(j)} 天；"
+                     f"相关系数 {fmt(j['bs'].corr(j['lg']), 4)}，差值中位数 {fmt(diff.median(), 3)}，"
+                     f"差值绝对值 90% 分位 {fmt(diff.abs().quantile(0.9), 3)}。乐咕乐股的分母口径未公开，两者水平略有差异属正常；看走势是否一致。")
+    return "\n".join(L)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--old", required=True, help="v0.3 的 output/history.parquet")
+    ap.add_argument("--dates", nargs="+", default=["2018-10-19", "2024-02-05", "2025-04-07"])
+    ap.add_argument("--no-fund", action="store_true", help="不读 baostock 数据（与 run --no-fund 的结果对照时用）")
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "docs" / "口径核对.md"))
+    a = ap.parse_args(argv)
+    root = Path(a.data).expanduser()
+    ind = pd.read_parquet(root / "derived" / "indicators.parquet")
+    info = pd.read_json(root / "derived" / "info.json", typ="series")
+    old = pd.read_parquet(a.old)
+    L = ["# 口径核对\n",
+         f"指标数据截至 {ind.index[-1].date()}。ST 来源：{info.get('st_source', '—')}；破净率来源：{info.get('pb_source', '—')}。"
+         "本文件由 `scripts/compare_v03.py` 生成。\n",
+         "## 1. 与旧系统 v0.3 对照\n",
+         "2016 年起两边都有值的日子。v0.3 的数据截至 2026-11-23。新系统一律按 P0-1 的公式；有差异的地方在最后一列说明原因。\n",
+         compare_old(ind, old, ["2018-10-19", "2020-03-23", "2024-02-05", "2025-04-07"], str(info.get("pb_source", ""))),
+         "\n## 2. 按 P0-1 公式独立复算\n",
+         "直接读原始个股日线，逐只股票按 P0-1 的定义计算，不经过管线的宽表代码。“复算 / 管线”两数一致说明向量化实现无误。"
+         "EW 当日收益 = U_t 内个股当日收益的等权平均；平均相关性按“所有股票对的相关系数取平均”直接算，没有用等价公式。\n",
+         recompute(root, a.dates, ind, not a.no_fund),
+         "\n## 3. 数据来源对照\n",
+         source_checks(root, ind, str(info.get("pb_source", ""))),
+         ""]
+    Path(a.out).write_text("\n".join(L) + "\n", encoding="utf-8")
+    print(f"已写入 {a.out}")
+
+
+if __name__ == "__main__":
+    main()

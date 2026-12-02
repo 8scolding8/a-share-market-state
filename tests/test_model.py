@@ -1,0 +1,203 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from mstate.config import load_params
+from mstate.model import Band, candidate, cell_no, label, run, scores, with_params
+from mstate.pct import rolling_pct, rolling_pct_slow
+
+P = load_params()
+
+
+def frames(T=60, **kw):
+    """合成输入：默认走平·常温、没有任何 override。kw 里给列名 → 常数或数组。"""
+    idx = pd.bdate_range("2020-01-01", periods=T)
+    ind = pd.DataFrame(index=idx)
+    for c, v in {"MS-01-02": 0.0, "MS-01-06": 0.0, "MS-02-05": 0.0, "MS-02-06": 0.0, "MS-05-02": 0.5,
+                 "MS-05-01": 0.5, "MS-08-03": 0.0, "OS-04-03": 0.05, "OS-01-09": -0.10, "EW_MIN5": 1000.0,
+                 "OS-07-01": 0.0, "OS-08-01": 0.0}.items():
+        ind[c] = v
+    pct = pd.DataFrame(index=idx)
+    for c in ["MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04", "MS-10-01", "MS-11-01", "OS-13-02", "OS-04-02",
+              "MS-18-01", "MS-27-01", "MS-04-01", "OS-04-03"]:
+        pct[c] = 0.5
+    for k, v in kw.items():
+        (pct if k.startswith("pct:") else ind)[k.removeprefix("pct:")] = v
+    return ind, pct
+
+
+def test_trend_clip_mapping():
+    ind, pct = frames(5, **{"MS-01-02": 0.01, "MS-01-06": 0.05, "MS-02-05": -0.004, "MS-02-06": -0.002,
+                            "MS-05-02": 0.30, "pct:MS-03-01": 0.9, "pct:MS-03-02": 0.9, "pct:MS-03-03": 0.9, "pct:MS-03-04": 0.9})
+    s = scores(ind, pct, P).iloc[0]
+    assert s["t_wa_ma"] == pytest.approx(0.5)
+    assert s["t_ew_ma"] == pytest.approx(1.0)          # 截断
+    assert s["t_slope"] == pytest.approx(-0.3)
+    assert s["t_breadth"] == pytest.approx(-1.0)
+    assert s["t_mom"] == pytest.approx(1.0)
+    assert s["trend"] == pytest.approx((0.5 + 1 - 0.3 - 1 + 1) / 5)
+
+
+def test_temperature_items_and_missing():
+    ind, pct = frames(3, **{"pct:MS-10-01": 0.9, "pct:MS-11-01": 0.6, "pct:OS-13-02": 0.2, "pct:OS-04-02": 0.95,
+                            "pct:MS-18-01": 0.5})
+    s = scores(ind, pct, P).iloc[0]
+    heat = (0.2 + 0.5 + 0.05) / 3
+    panic = (0.95 + 0.8 + 0.5) / 3
+    assert s["senti"] == pytest.approx(max(heat, panic))
+    assert s["n_temp"] == 3                             # IV 不用
+    assert s["temp"] == pytest.approx((0.9 + 0.6 + panic) / 3)
+    ind, pct = frames(3, **{"pct:MS-11-01": np.nan})
+    s = scores(ind, pct, P).iloc[0]
+    assert s["n_temp"] == 2 and s["temp"] == pytest.approx(0.5)
+    out = run(*frames(3, **{"pct:MS-11-01": np.nan}), P)
+    assert out["low_conf"].iloc[-1]
+
+
+def test_candidate_hysteresis():
+    # 趋势：上行档回落到 0.28 仍是上行（退出阈值 0.25），回落到 0.2 候选走平；进入上行要 > 0.33
+    assert candidate(0.28, 2, -0.33, 0.33, -0.25, 0.25) == 2
+    assert candidate(0.20, 2, -0.33, 0.33, -0.25, 0.25) == 1
+    assert candidate(-0.40, 2, -0.33, 0.33, -0.25, 0.25) == 0
+    assert candidate(0.30, 1, -0.33, 0.33, -0.25, 0.25) == 1
+    assert candidate(0.34, 1, -0.33, 0.33, -0.25, 0.25) == 2
+    assert candidate(-0.28, 0, -0.33, 0.33, -0.25, 0.25) == 0
+    # 温度：高温回落到 0.62 仍高温；低温回升到 0.38 仍低温
+    assert candidate(0.62, 2, 0.33, 0.66, 0.40, 0.60) == 2
+    assert candidate(0.38, 0, 0.33, 0.66, 0.40, 0.60) == 0
+    assert candidate(0.45, 0, 0.33, 0.66, 0.40, 0.60) == 1
+
+
+def test_confirm_days_and_reset():
+    b = Band(-0.33, 0.33, -0.25, 0.25, 5)
+    b.step(0.0)
+    assert b.cur == 1
+    for _ in range(4):
+        assert not b.step(0.5)
+    assert b.cur == 1 and b.cnt == 4
+    b.step(0.1)                       # 回到当前档：清零
+    assert b.cnt == 0 and b.cur == 1
+    for k in range(5):
+        sw = b.step(0.5)
+    assert sw and b.cur == 2
+
+
+def test_grid_numbering():
+    assert cell_no(2, 0) == 1 and cell_no(2, 2) == 3 and cell_no(1, 1) == 5 and cell_no(0, 2) == 9
+    assert label(1) == "① 上行·低温" and label(9) == "⑨ 下行·高温"
+
+
+def test_hot_override_cross_cell():
+    # 走平·常温，但 PE 分位 > 85%、热合成 > 90%、加权−等权背离分位 > 90% → ③ 过热冲顶（override）
+    ind, pct = frames(10, **{"pct:MS-27-01": 0.9, "pct:OS-13-02": 0.99, "pct:MS-18-01": 0.99, "pct:OS-04-02": 0.01,
+                             "pct:MS-04-01": 0.95})
+    out = run(ind, pct, P).iloc[-1]
+    assert out["cell_base"] in (5, 6) and out["cell"] == 3
+    assert out["semantic"] == "过热冲顶" and out["override"] == "过热"
+
+
+def test_unconfirmed_names():
+    # 上行·高温但不在高位、估值不高 → 未确认
+    ind, pct = frames(10, **{"MS-01-02": 0.05, "MS-01-06": 0.05, "MS-02-05": 0.02, "MS-02-06": 0.02, "MS-05-02": 0.9,
+                             "pct:MS-03-01": 0.95, "pct:MS-03-02": 0.95, "pct:MS-03-03": 0.95, "pct:MS-03-04": 0.95,
+                             "pct:MS-10-01": 0.95, "pct:MS-11-01": 0.95, "pct:OS-04-02": 0.9, "pct:OS-13-02": 0.1,
+                             "pct:MS-27-01": 0.3})
+    out = run(ind, pct, P).iloc[-1]
+    assert out["cell"] == 3 and out["semantic"] == "上行·高温（未确认）" and not out["confirmed"]
+    # 下行·高温，没有恐慌 override、也没有破净率辅助确认 → 未确认
+    ind, pct = frames(10, **{"MS-01-02": -0.05, "MS-01-06": -0.05, "MS-02-05": -0.02, "MS-02-06": -0.02, "MS-05-02": 0.1,
+                             "pct:MS-03-01": 0.05, "pct:MS-03-02": 0.05, "pct:MS-03-03": 0.05, "pct:MS-03-04": 0.05,
+                             "pct:MS-10-01": 0.95, "pct:MS-11-01": 0.90, "pct:OS-04-02": 0.92, "pct:OS-13-02": 0.1})
+    out = run(ind, pct, P).iloc[-1]
+    assert out["cell"] == 9 and out["semantic"] == "下行·高温（未确认）"
+    # 加上恐慌 override 条件 → ⑨ 恐慌出清
+    ind, pct = frames(10, **{"MS-01-02": -0.05, "MS-01-06": -0.05, "MS-02-05": -0.02, "MS-02-06": -0.02, "MS-05-02": 0.1,
+                             "pct:MS-03-01": 0.05, "pct:MS-03-02": 0.05, "pct:MS-03-03": 0.05, "pct:MS-03-04": 0.05,
+                             "pct:MS-10-01": 0.95, "pct:MS-11-01": 0.97, "pct:OS-04-02": 0.97, "pct:OS-13-02": 0.1})
+    out = run(ind, pct, P).iloc[-1]
+    assert out["cell"] == 9 and out["semantic"] == "恐慌出清" and out["override"] == "恐慌"
+
+
+def test_confidence_and_transition():
+    ind, pct = frames(5, **{"MS-01-02": 0.0055, "MS-01-06": 0.0055, "MS-02-05": 0.0, "MS-02-06": 0.0, "MS-05-02": 0.5})
+    out = run(ind, pct, P).iloc[-1]
+    # 趋势分 = (0.275 + 0.275 + 0 + 0 + 0)/5 = 0.11，离 0.33 有 0.22；温度 0.5 离 0.33/0.66 有 0.16
+    assert out["trend"] == pytest.approx(0.11)
+    assert out["confidence"] == pytest.approx(0.16 / 0.33)
+    assert not out["transition"]
+    ind, pct = frames(5, **{"MS-01-02": 0.024, "MS-01-06": 0.024, "MS-05-02": 0.62})
+    out = run(ind, pct, P).iloc[-1]     # 趋势分 0.24 + 0.12 = (1+1+0+0.6+0)/5 = 0.52? 见下
+    assert out["transition"] == (min(abs(out["trend"] - 0.33), abs(out["trend"] + 0.33), abs(out["temp"] - 0.33),
+                                     abs(out["temp"] - 0.66)) <= 0.10)
+
+
+def test_bottom_repair_trigger_upgrade_rollback():
+    T = 40
+    tr = np.r_[np.full(10, -0.6), np.full(30, -0.5)]
+    ind, pct = frames(T)
+    # 用 clip 子分数构造趋势分：五项同值时趋势分 = 该值
+    v = tr
+    ind["MS-01-02"] = v * 0.02
+    ind["MS-01-06"] = v * 0.02
+    ind["MS-02-05"] = v * 0.01
+    ind["MS-02-06"] = v * 0.01
+    ind["MS-05-02"] = 0.5 + v * 0.2
+    for c in ["MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04"]:
+        pct[c] = 0.5 + v * 0.2
+    # 前 10 天恐慌高温：RV 分位 0.95、相关性 0.95、跌停分位 0.97 → ⑨
+    rv = np.r_[np.full(12, 0.95), np.full(28, 0.6)]
+    pct["MS-10-01"] = rv
+    pct["MS-11-01"] = np.r_[np.full(12, 0.97), np.full(28, 0.5)]
+    pct["OS-04-02"] = np.r_[np.full(12, 0.97), np.full(28, 0.5)]
+    pct["OS-13-02"] = np.r_[np.full(12, 0.05), np.full(28, 0.5)]
+    ind["MS-05-01"] = np.r_[np.full(12, 0.1), np.full(28, 0.35)]
+    ind["EW_MIN5"] = np.r_[np.linspace(1000, 900, 12), np.linspace(950, 990, 28)]
+    out = run(ind, pct, P)
+    assert out["cell"].iloc[5] == 9
+    starts = out.index[out["events"].str.contains("底部修复开始", na=False)]
+    assert len(starts) == 1 and starts[0] == out.index[12]
+    assert out["repair"].iloc[13] and out["direction"].iloc[13].endswith("底部修复")
+    # 回退：站上20日线占比跌回 < 20%
+    ind2 = ind.copy()
+    ind2.iloc[20:, ind2.columns.get_loc("MS-05-01")] = 0.15
+    out2 = run(ind2, pct, P)
+    assert out2["events"].iloc[20].startswith("底部修复回退") and not out2["repair"].iloc[21]
+    # 升级：趋势分 ≥ −0.33 且斜率均值 ≥ 0 → 直接升到走平档
+    ind3, pct3 = ind.copy(), pct.copy()
+    ind3.iloc[25:, ind3.columns.get_loc("MS-01-02")] = 0.0
+    ind3.iloc[25:, ind3.columns.get_loc("MS-01-06")] = 0.0
+    ind3.iloc[25:, ind3.columns.get_loc("MS-02-05")] = 0.0
+    ind3.iloc[25:, ind3.columns.get_loc("MS-02-06")] = 0.0
+    out3 = run(ind3, pct3, P)
+    assert "升级为走平档" in out3["events"].iloc[25] and out3["trend_band"].iloc[25] == "走平"
+
+
+def test_no_lookahead():
+    rng = np.random.default_rng(1)
+    T = 200
+    ind, pct = frames(T)
+    for c in ["MS-01-02", "MS-01-06"]:
+        ind[c] = np.cumsum(rng.normal(0, 0.004, T))
+    for c in pct.columns:
+        pct[c] = rng.uniform(0, 1, T)
+    full = run(ind, pct, P)
+    part = run(ind.iloc[:150], pct.iloc[:150], P)
+    pd.testing.assert_frame_equal(full.iloc[:150], part, check_dtype=False)
+
+
+def test_pct_definition_and_gate():
+    rng = np.random.default_rng(0)
+    x = pd.Series(rng.normal(size=500))
+    x[rng.random(500) < 0.3] = np.nan
+    x[100:110] = 0.25
+    a, b = rolling_pct(x, 120), rolling_pct_slow(x, 120)
+    assert np.allclose(a.fillna(-1), b.fillna(-1))
+    first = a.first_valid_index()
+    assert x.iloc[: first + 1].notna().sum() >= 48     # 0.4 × 120
+    # 截断未来不改变过去
+    assert np.allclose(rolling_pct(x.iloc[:300], 120).fillna(-1), a.iloc[:300].fillna(-1))
+
+
+def test_with_params():
+    q = with_params(P, **{"trend.confirm_days": 1})
+    assert q["trend"]["confirm_days"] == 1 and P["trend"]["confirm_days"] == 5

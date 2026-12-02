@@ -1,0 +1,54 @@
+# 《A股全市场状态全覆盖择时体系优化方案（v3.1·落地精简版）》的方案层参数，取原文数值。
+# 指标口径（公式、窗口、股票池）不在这里，一律按 P0-1 三级指标与符号说明，写在 mstate/inputs.py。
+
+trend:                      # 第二章 维度 A：趋势分
+  map:                      # 2.1 五项子打分的映射常数
+    ma_dev: 0.02            # 加权/等权相对60日线：clip(d ÷ 2%)
+    slope: 0.01             # 60日线斜率均值：clip(s ÷ 1%)
+    breadth_mid: 0.50       # 站上60日线占比：clip((b − 50%) ÷ 20%)
+    breadth_scale: 0.20
+    mom_mid: 0.50           # 中期动量四个分位均值：clip((m − 50%) ÷ 20%)
+    mom_scale: 0.20
+  bands: [-0.33, 0.33]      # 2.2 下行 < −0.33 ≤ 走平 ≤ +0.33 < 上行
+  enter: {up: 0.33, down: -0.33}   # 5.1 进入阈值
+  exit: {up: 0.25, down: -0.25}    # 5.1 退出阈值（上行回落至 < +0.25、下行回升至 > −0.25）
+  confirm_days: 5           # 5.2 连续确认 K
+
+temperature:                # 第三章 维度 B：温度分
+  bands: [0.33, 0.66]       # 3.2 低温 < 0.33 ≤ 常温 ≤ 0.66 < 高温
+  enter: {high: 0.66, low: 0.33}
+  exit: {high: 0.60, low: 0.40}    # 高温回落至 < 0.60、低温回升至 > 0.40
+  confirm_days: 3
+  min_items: 3              # 可用项 < 3 标“低置信”
+  use_iv: false             # 用户 12-02 决定：先不用期权 IV（温度按其余 3 项）
+
+override:                   # 3.3 顶底二次确认与跨格 override
+  hot_pe_pct: 0.85          # 全A PE 分位 > 85%
+  hot_heat: 0.90            # 热合成 > 90%
+  hot_div_pct: 0.90         # 加权−等权20日收益差分位 > 90%
+  panic_dn_pct: 0.95        # 跌停家数占比分位 > 95%
+  panic_corr_pct: 0.95      # 平均相关性分位 > 95%
+  aux_pb_pct: 0.90          # 恐慌辅助确认：破净率分位 > 90%
+  aux_pb_rise: 0.02         # 且 5 日上升 > 2 个百分点
+  aux_pb_days: 5
+  high_dd: -0.05            # 点位高位代理：距250日高点回撤 > −5%
+
+confidence:                 # 5.3
+  scale: 0.33
+  transition_band: 0.10
+
+bottom_repair:              # 第六章
+  breadth20_min: 0.30       # 站上20日线占比回升至 > 30%
+  rv_from: 0.90             # RV 分位自 > 90%
+  rv_to: 0.70               # 回落至 < 70%
+  rv_days: 5                # ≤ 5 个交易日内
+  iv_fall_days: 3           # IV 分位均值连续 3 日下降（无 IV 数据时该条件记“缺数据”，见 README）
+  ew_low_days: 5            # MIN(EW,5)_t > MIN(EW,5)_{t−5}
+  rollback_breadth20: 0.20  # 站上20日线占比跌回 < 20% 回退
+  rollback_iv: 0.90         # IV 分位重新 > 90% 回退
+  hot_lookback: 20          # 实现口径：近 20 个交易日内到过 ⑨（下行·高温）才算“⑨ 向 ④/⑤ 转换”
+
+validation:                 # 第八章
+  train: ["2015-01-01", "2019-12-31"]
+  test: ["2020-01-01", "2099-12-31"]
+  horizons: [5, 20]

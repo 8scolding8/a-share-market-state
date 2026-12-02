@@ -1,0 +1,14 @@
+[project]
+name = "a-share-market-state"
+version = "0.1.0"
+description = "A股全市场状态判断：按《全覆盖方案 v3.1》与 P0-1 三级指标口径"
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.2", "numpy", "pyarrow", "scipy", "pyyaml"]
+
+[project.optional-dependencies]
+fetch = ["baostock"]
+test = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
