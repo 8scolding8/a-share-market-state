@@ -5,7 +5,8 @@
 - 网站（一次性快照，不自动更新）：<https://8scolding8.github.io/a-share-market-state/>
 - 评估报告：[docs/评估报告.md](docs/评估报告.md)
 - 口径核对（与旧系统 v0.3 对照、按 P0-1 公式独立复算）：[docs/口径核对.md](docs/口径核对.md)
-- 看板设计规范（令牌、语义色、组件、交互与无障碍）：[docs/设计规范.md](docs/设计规范.md)
+- 产品背景（用户、用途、硬约束）：[PRODUCT.md](PRODUCT.md)
+- 看板设计规范（令牌、语义色、组件、交互与无障碍）：[DESIGN.md](DESIGN.md)
 
 ## 做了什么
 

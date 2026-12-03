@@ -43,7 +43,7 @@ def ret_cls(x, eps=5e-5):
     return "up" if x > eps else ("dn" if x < -eps else "")
 
 
-def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True):
+def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True, label=None, labelledby=None):
     """head: 列名；rows: 每行若干 (文本, 额外 class) 或文本；num_cols: 右对齐的列序号。表放在可横向滚动的容器里，首列固定。"""
     nc = ' class="num"'
 
@@ -61,10 +61,12 @@ def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True):
             tds.append(f'<{tag}{f" class={chr(34)}{k}{chr(34)}" if k else ""}>{txt}</{tag.split()[0]}>')
         body.append("<tr>" + "".join(tds) + "</tr>")
     cap = f"<caption>{E(caption)}</caption>" if caption else ""
+    # 表的名称：读屏按名称列出表格；有标题元素就指向它，否则给一句简短的 aria-label
+    nm = (f' aria-labelledby="{labelledby}"' if labelledby else f' aria-label="{E(label)}"' if label and not caption else "")
     sticky = " sticky1" if first_sticky else ""
     fit = " fit" if "narrow" in cls.split() else ""  # 窄表的外框贴合表宽，不拉满整行
     return (f'<div class="tw{fit}" tabindex="0" role="region" aria-label="{E(caption or str(head[0]).split(chr(10))[0] or "表格")}">'
-            f'<table class="tbl{sticky} {cls}">{cap}<thead><tr>{h}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
+            f'<table class="tbl{sticky} {cls}"{nm}>{cap}<thead><tr>{h}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
 
 
 def p_value(x):

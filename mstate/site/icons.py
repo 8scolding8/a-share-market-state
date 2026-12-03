@@ -13,6 +13,7 @@ _PATHS = {
     "check": '<path d="M3.5 8.5l3 3 6-7"/>',
     "x": '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
     "dash": '<path d="M4.5 8h7"/>',
+    "pending": '<circle cx="8" cy="8" r="5.75"/><path d="M8 4.9V8l2.1 1.4"/>',
     "alert": '<path d="M8 2.5l6.2 10.8H1.8z"/><path d="M8 6.6v3"/><path d="M8 11.4v.1"/>',
     "info": '<circle cx="8" cy="8" r="6"/><path d="M8 7.3v4"/><path d="M8 5v.1"/>',
     "chevron": '<path d="M6 3.8l4.2 4.2L6 12.2"/>',

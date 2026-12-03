@@ -73,7 +73,8 @@ def test_build_site_smoke(tmp_path):
     build_site(tmp_path, ind, pct_df, out, ev, info, load_params())   # 展示与模型结论不一致时会抛 ValueError
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
     for vid in ("today", "grid", "timeline", "subitems", "eval", "method"):
-        assert f'<section id="{vid}" class="view"' in html
+        assert f'<section id="{vid}" class="view' in html
+    assert '<section id="today" class="view is-active"' in html   # 脚本接管前先显示总览
     last = out.iloc[-1]
     c = int(last["cell"])
     assert f"{CIRCLED[c - 1]} {neutral_name(c)}" in html
@@ -85,3 +86,15 @@ def test_build_site_smoke(tmp_path):
     body = re.sub(r"<script.*?</script>", "", html, flags=re.S)
     assert "✓" not in body and "✗" not in body
     assert not math.isnan(float(last["trend"]))
+
+
+def test_docs_asset_versions_match_files():
+    """页面引用的 style.css / app.js 版本号要和文件内容一致：改了样式或脚本后必须重新生成页面。"""
+    import hashlib
+    import re
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    for n in ("style.css", "app.js"):
+        m = re.search(re.escape(n) + r"\?v=([0-9a-f]+)", html)
+        assert m, n
+        assert m.group(1) == hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8], f"{n} 改过但没重新生成页面"
