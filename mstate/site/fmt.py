@@ -56,7 +56,7 @@ def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True, labe
         tds = []
         for i, c in enumerate(r):
             txt, extra = (c if isinstance(c, tuple) else (c, ""))
-            k = " ".join(x for x in ["num" if i in num_cols else "", extra] if x)
+            k = " ".join(x for x in ["num" if i in num_cols else "", extra, "nil" if txt == "—" else ""] if x)
             tag = "th scope=row" if i == 0 else "td"
             tds.append(f'<{tag}{f" class={chr(34)}{k}{chr(34)}" if k else ""}>{txt}</{tag.split()[0]}>')
         body.append("<tr>" + "".join(tds) + "</tr>")

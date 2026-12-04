@@ -122,4 +122,4 @@ def write_report(path: Path, ind, pct, out, ev, info, p):
     L.append(f"- 国家队 ETF 份额：上交所 {('、'.join(info.get('etf_used', [])))}；深交所 3 只没有历史。")
     L.append("- 期权 IV 未接入（用户 12-02 决定），温度分为 RV、平均相关性、情绪极端度 3 项。")
     L.append("- 方案没写明、按实现口径落地的地方见网站“方法与数据”一节和 README。")
-    path.write_text("\n".join(L) + "\n", encoding="utf-8")
+    path.write_text("\n".join(L) + "\n", encoding="utf-8", newline="\n")   # Windows 上也写 LF

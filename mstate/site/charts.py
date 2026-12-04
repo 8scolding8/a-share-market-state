@@ -107,6 +107,17 @@ def timeline_svg(out: pd.DataFrame, ind: pd.DataFrame, title_id: str, p: dict) -
                          f'<title>{t.date()} {CIRCLED[int(r["cell"]) - 1]} 经二次确认：{E(str(r["semantic"]))}</title></rect>')
     parts.append('<g aria-hidden="true">' + "".join(marks) + "</g>")
     parts.append(f'<text class="ax" x="{L - 8}" y="{cf_y + 8}" text-anchor="end">确认</text>')
+    # 截止日的确认状态单独标在右侧留白里。全历史视图下一个交易日不到半个像素宽：截止日前几天如果经确认，
+    # 竖线会贴在右缘，看上去像「截止日已确认」。这里把截止日当天的状态用实心 / 空心圈加文字写明（规则同状态平面和确认条）。
+    lc = int(o["cell"].iloc[-1])
+    if lc in (3, 9):
+        ovr = bool(o["override"].iloc[-1])
+        done = ovr or yes(o["confirmed"].iloc[-1])
+        st = "override" if ovr else "经确认" if done else "未确认"
+        parts.append(f'<g class="cf-end"><title>截止日 {o.index[-1].date()} 在 {CIRCLED[lc - 1]}，{st}</title>'
+                     f'<circle class="{"on" if done else "off"}" cx="{W - R + 10}" cy="{cf_y + 4}" r="3.5"/>'
+                     f'<text class="dl" x="{W - R + 18}" y="{cf_y + 8}">截止日</text>'
+                     f'<text class="dl dl-wa" x="{W - R + 18}" y="{cf_y + 21}">{st}</text></g>')
     y = cf_y + 44
     # 3. 趋势分、温度分（档位区间淡底色 + 右侧档名 + 截止日数值）
     tb, mb = p["trend"]["bands"], p["temperature"]["bands"]
@@ -201,7 +212,7 @@ def trail_summary(tr: pd.DataFrame, tv: pd.Series, mv: pd.Series, ex_m, ml: int,
 def track_svg(tr: pd.DataFrame, p: dict, dim: str, aria_text: str) -> str:
     """一维逐日轨迹：横轴是这 n 个交易日，纵轴是还在动的那一维（温度分或趋势分）。
     当前档着色深一级，画档界（实线）和当前档的退出线（虚线），点的实心 / 空心规则与状态平面相同。"""
-    W, H = 280, 160  # 视图盒接近面板实际宽度（约 270–300px），图里的字基本按原大显示
+    W, H = 280, 140  # 视图盒接近面板实际宽度（约 270–300px），图里的字基本按原大显示；高度给下面的「情绪」一行让出位置
     L, T, R, B = 44, 10, 14, 18
     pw, ph = W - L - R, H - T - B
     key = "temperature" if dim == "temp" else "trend"
@@ -233,6 +244,13 @@ def track_svg(tr: pd.DataFrame, p: dict, dim: str, aria_text: str) -> str:
     if ex is not None and lo < ex < hi:
         parts.append(f'<line class="pl-ex" x1="{L}" x2="{L + pw}" y1="{Y(ex):.1f}" y2="{Y(ex):.1f}"/>')
         ticks.append((ex, True))
+        # 「退出线」直接标在线上（不占图例）：放在离数据点远的一端、线的外侧（当前档在线的哪一边，字就写在另一边）
+        k5 = max(1, len(vals) // 4)
+        left_gap, right_gap = float((vals.iloc[:k5] - ex).abs().min()), float((vals.iloc[-k5:] - ex).abs().min())
+        outside_below = float(vals.iloc[-1]) >= ex
+        ty = Y(ex) + 11 if outside_below and Y(ex) + 13 < T + ph else Y(ex) - 4
+        parts.append(f'<text class="pl-ax ex" x="{L + 5 if left_gap >= right_gap else L + pw - 5}" y="{ty:.1f}" '
+                     f'text-anchor="{"start" if left_gap >= right_gap else "end"}">退出线</text>')
     for d_ in dom:
         if lo <= d_ <= hi:
             ticks.append((d_, False))
@@ -392,6 +410,60 @@ def confirm_strip(o: pd.DataFrame, n_trail: int = 20) -> str:
             f'<span class="cf-n" aria-hidden="true">{len(on)} / {len(tr)}</span></span>')
 
 
+def senti_strip(o: pd.DataFrame, n_trail: int = 20) -> str:
+    """近 n_trail 个交易日，情绪极端度取自哪一侧（方案 3.1：情绪极端度 = 热合成、恐慌合成中较大的一个）。
+    一天一格，左旧右新，和确认条逐日对齐：热合成较高，方块在中线上方；恐慌合成较高，方块在中线下方。
+    两侧同一种墨色，只用上下位置区分，不用 ▲ ▼（那是趋势档和 override 事件的记号）。只陈述两个合成的大小，不作解读。"""
+    tr = o.tail(n_trail)
+    marks, hot, pan = [], 0, 0
+    for t, r in tr.iterrows():
+        d, h, q = t.strftime("%m-%d"), float(r["heat"]), float(r["panic"])
+        if math.isnan(h) or math.isnan(q):
+            marks.append(f'<i class="sk-d na" title="{d} 无数据"></i>')
+            continue
+        side = "h" if h >= q else "p"
+        hot, pan = hot + (side == "h"), pan + (side == "p")
+        marks.append(f'<i class="sk-d {side}" title="{d} 热合成 {num(h, 2)} · 恐慌合成 {num(q, 2)}"></i>')
+    last = tr.iloc[-1]
+    lab = (f"近 {len(tr)} 个交易日情绪极端度取自哪一侧，左旧右新：热合成较高 {hot} 天，恐慌合成较高 {pan} 天；"
+           f"截止日热合成 {num(float(last['heat']), 2)}、恐慌合成 {num(float(last['panic']), 2)}。")
+    return (f'<span class="cf-strip sk-strip" role="img" aria-label="{E(lab)}"><span class="cf-k" aria-hidden="true">情绪</span>'
+            f'<span class="cf-ds" aria-hidden="true">{"".join(marks)}</span>'
+            f'<span class="cf-n" aria-hidden="true"><i class="sk-d h"></i>{hot}<i class="sk-d p"></i>{pan}</span></span>')
+
+
+def spark_svg(vals, thr=None, w: int = 96, h: int = 22, aria: str = "", lo=None, hi=None, cls: str = "") -> str:
+    """迷你走势线：一条折线、末点、可选的门槛 / 档界虚线（thr 可以是一个数或几个数）。数字都在旁边的文字里，这里只画形状。"""
+    v = [float(x) for x in vals]
+    ok = [x for x in v if not math.isnan(x)]
+    if len(ok) < 2:
+        return ""
+    thrs = [] if thr is None else ([float(t) for t in thr] if isinstance(thr, (list, tuple)) else [float(thr)])
+    a = min(ok + thrs) if lo is None else lo
+    b = max(ok + thrs) if hi is None else hi
+    if b - a < 1e-12:
+        a, b = a - 1, b + 1
+    pad = 3
+    X = lambda i: pad + i / (len(v) - 1) * (w - 2 * pad)  # noqa: E731
+    Y = lambda x: pad + (1 - (min(max(x, a), b) - a) / (b - a)) * (h - 2 * pad)  # noqa: E731
+    segs, cur = [], []
+    for i, x in enumerate(v):  # 缺数据处断开，不连线
+        if math.isnan(x):
+            if cur:
+                segs.append(cur)
+            cur = []
+        else:
+            cur.append(f"{X(i):.1f},{Y(x):.1f}")
+    if cur:
+        segs.append(cur)
+    body = "".join(f'<polyline class="sp-l" points="{" ".join(g)}"/>' for g in segs if len(g) > 1)
+    body = "".join(f'<line class="sp-t" x1="{pad}" x2="{w - pad}" y1="{Y(t):.1f}" y2="{Y(t):.1f}"/>' for t in thrs) + body
+    if not math.isnan(v[-1]):
+        body += f'<circle class="sp-e" cx="{X(len(v) - 1):.1f}" cy="{Y(v[-1]):.1f}" r="2.2"/>'
+    acc = f'role="img" aria-label="{E(aria)}"' if aria else 'aria-hidden="true" focusable="false"'
+    return f'<svg class="spark{" " + cls if cls else ""}" viewBox="0 0 {w} {h}" width="{w}" height="{h}" {acc}>{body}</svg>'
+
+
 # ---------------------------------------------------------------------- 刻度条
 def scale(lo, hi, v, zones, ticks, sign=False, exits=(), tick_note=None) -> str:
     """横向刻度条：zones = [(起, 止, class)]，ticks = 档界（下方标值）；exits = 当前档的退出线（上方标“退出”）。
@@ -500,9 +572,10 @@ def dumbbell_summary(ev: dict) -> str:
     flip = [r for r in rows if (r[2] > 0) != (r[3] > 0) and abs(r[2]) >= 5e-4 and abs(r[3]) >= 5e-4]
     hi = max(rows, key=lambda r: r[3])
     lo = min(rows, key=lambda r: r[3])
+    inc = lambda r: "（样本含经确认日）" if r[0] in (3, 9) else " "  # noqa: E731  ③ ⑨ 的数含经 3.3 确认的日子，口径与状态矩阵格内一致
     return (f"九格中 {len(flip)} 格前段与后段的收益方向相反"
             + (f"（{'、'.join(CIRCLED[r[0] - 1] for r in flip)}）" if flip else "")
-            + f"；后段最高 {CIRCLED[hi[0] - 1]} {pct(hi[3], 2, True)}，最低 {CIRCLED[lo[0] - 1]} {pct(lo[3], 2, True)}。")
+            + f"；后段最高 {CIRCLED[hi[0] - 1]}{inc(hi)}{pct(hi[3], 2, True)}，最低 {CIRCLED[lo[0] - 1]}{inc(lo)}{pct(lo[3], 2, True)}。")
 
 
 def dumbbell_svg(ev: dict, compact: bool = False, today: int | None = None) -> str:
@@ -512,7 +585,7 @@ def dumbbell_svg(ev: dict, compact: bool = False, today: int | None = None) -> s
     vals = [v for r in rows for v in (r[2], r[3]) if not isnan(v)]
     m = max(0.01, max(abs(v) for v in vals))
     m = math.ceil(m * 100) / 100
-    W, L, R, rh, T = (360, 116, 12, 26, 14) if compact else (760, 160, 170, 26, 26)  # 宽版行名留够「⑨ 下行·高温（截止日）」
+    W, L, R, rh, T = (360, 116, 12, 26, 14) if compact else (760, 232, 170, 26, 26)  # 宽版行名留够「⑨ 下行·高温（截止日）样本含确认日」
     H = T + rh * len(rows) + 44  # 刻度值一行、轴标题一行
     pw = W - L - R
     X = lambda v: L + (v + m) / (2 * m) * pw  # noqa: E731
@@ -534,7 +607,8 @@ def dumbbell_svg(ev: dict, compact: bool = False, today: int | None = None) -> s
         is_today = c is not None and c == today
         g.append(f'<rect class="db-row" x="2" y="{T + rh * i + 1:.1f}" width="{W - 4}" height="{rh - 2}" rx="4"/>')
         g.append(f'<text class="rl{" base" if base else ""}{" now" if is_today else ""}" x="{L - 12}" y="{yc + 4:.1f}" text-anchor="end">'
-                 f'{E(name)}{"（截止日）" if is_today and not compact else ""}</text>')
+                 f'{E(name)}{"（截止日）" if is_today and not compact else ""}'
+                 + ('<tspan class="rl-x" dx="4">样本含确认日</tspan>' if c in (3, 9) and not compact else "") + "</text>")
         if not (isnan(va) or isnan(vb)):
             g.append(f'<line class="db-l" x1="{X(va):.1f}" x2="{X(vb):.1f}" y1="{yc:.1f}" y2="{yc:.1f}"/>')
         if not isnan(va):
@@ -544,7 +618,8 @@ def dumbbell_svg(ev: dict, compact: bool = False, today: int | None = None) -> s
         if not compact:
             g.append(f'<text class="v {ret_cls(va)}" x="{W - R + 12}" y="{yc + 4:.1f}">{pct(va, 2, True)}</text>'
                      f'<text class="v {ret_cls(vb)}" x="{W - 8}" y="{yc + 4:.1f}" text-anchor="end">{pct(vb, 2, True)}</text>')
-        tip = f"{name}{'，截止日所在格' if is_today else ''}：前段 {pct(va, 2, True)}（{da} 天），后段 {pct(vb, 2, True)}（{db} 天）"
+        tip = (f"{name}{'，截止日所在格' if is_today else ''}{'，样本含经确认日' if c in (3, 9) else ''}："
+               f"前段 {pct(va, 2, True)}（{da} 天），后段 {pct(vb, 2, True)}（{db} 天）")
         parts.append(f'<g class="db-g" tabindex="0" role="img" aria-label="{E(tip)}"><title>{E(tip)}</title>{"".join(g)}</g>')
     return (f'<svg class="db {"db-c" if compact else "db-w"}" viewBox="0 0 {W} {H}" role="group" aria-labelledby="db-t" aria-describedby="db-s">'
             + "".join(parts) + "</svg>")

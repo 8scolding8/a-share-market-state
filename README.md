@@ -57,6 +57,12 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 
 `run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`。
 
+交互图（03 时间线、02 矩阵详情的分布图、05 的图）：
+- 图表库是 Apache ECharts 6.1.0 的 common 包，放在 `docs/vendor/echarts.common.min.js`，同源加载，不走 CDN；协议（Apache-2.0）和 NOTICE 在同一目录。这个文件不要改，测试里记着它的 SHA-256。
+- `docs/charts.js` 是手写的图表配置；`docs/chart-data.js` 由生成器写出，是这些图要用的模型输出和评估结果。
+- 改了 `docs/` 下任何一个样式、脚本或数据文件，都要重新运行 `mstate site`：页面按文件内容的哈希引用它们，测试会核对。
+- 图表库只在进到有图的视图时才加载。关掉脚本、图表库加载失败、强制颜色模式，或在地址后加 `?static=1`，页面都退回生成时画好的静态图和表格。
+
 `scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`。
 
 原始数据不在仓库里。网站是研究用的状态描述，不构成投资建议。

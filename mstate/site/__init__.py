@@ -14,10 +14,15 @@ from pathlib import Path
 from ..model import CIRCLED, cell_levels, neutral_name
 from .fmt import E
 from .icons import icon, sprite, temp_mark, trend_mark
-from .views import (REPO_URL, VIEWS, make_ctx, semantic_status, view_breakdown, view_eval, view_matrix, view_method,
+from .views import (REPO_URL, VIEWS, make_ctx, semantic_status, small_groups, today_group_prefix, view_breakdown, view_eval, view_matrix, view_method,
                     view_overview, view_timeline)
 
-__all__ = ["build_site"]
+from .payload import chart_payload, to_js
+
+__all__ = ["build_site", "ASSETS", "ECHARTS"]
+
+ECHARTS = "vendor/echarts.common.min.js"   # Apache ECharts 6.1.0 的 common 包，放在仓库里同源加载（用户 12-03 定）
+ASSETS = ("style.css", "app.js", "charts.js", "chart-data.js", ECHARTS)   # 页面按文件内容哈希引用它们
 
 _SVG = re.compile(r"(<svg\b.*?</svg>)", re.S)
 _TXT = re.compile(r"(?:(?<=>)|^)([^<]+)(?=<)")  # 文字节点；紧跟在 </svg> 后的文字在切分后位于段首，也要处理
@@ -73,15 +78,20 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p):
     hover = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
     body = _typeset(view_overview(ctx, asof) + view_matrix(ctx, asof) + view_timeline(ctx, asof)
                     + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof))
-    ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ("style.css", "app.js")}
+    # 交互图另外要用的数据单独成文件，进到有交互图的视图时才随图表库一起加载（首屏不带它）
+    extra = {"small": sorted(small_groups(ev["semantic"])), "today_group": today_group_prefix(ctx), "today": ctx.c}   # 与表格同一套「样本少」「截止日属此组」标记
+    # newline="\n"：在 Windows 上生成也写 LF，两侧生成的文件逐字节相同（版本戳按文件字节算）
+    (docs / "chart-data.js").write_text(to_js(chart_payload(ctx, extra)), encoding="utf-8", newline="\n")
+    ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ASSETS}
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())
             .replace("{{NOW}}", _now_chip(ctx)).replace("{{NOW_M}}", _now_chip(ctx, compact=True))
             .replace("{{NAV}}", _nav("nav")).replace("{{TABS}}", _nav("tabs", short=True))
             .replace("{{CAL}}", icon("calendar")).replace("{{EXT}}", icon("external")).replace("{{MX}}", icon("matrix", "ic brand-i"))
             .replace("{{CSSV}}", ver["style.css"]).replace("{{JSV}}", ver["app.js"])
+            .replace("{{ECV}}", ver[ECHARTS]).replace("{{CDV}}", ver["chart-data.js"]).replace("{{CJV}}", ver["charts.js"])
             .replace("{{ASOF}}", asof).replace("{{REPO}}", REPO_URL)
             .replace("{{BODY}}", body).replace("{{HOVER}}", hover.replace("</", "<\\/")))
-    (docs / "index.html").write_text(page, encoding="utf-8")
+    (docs / "index.html").write_text(page, encoding="utf-8", newline="\n")
     (docs / ".nojekyll").write_text("", encoding="utf-8")
 
 
@@ -96,7 +106,7 @@ TEMPLATE = """<!doctype html>
 <title>A股全市场状态 · {{ASOF}}</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%230d0f12%27/%3E%3Cpath d=%27M3 3h10v10H3zM3 6.33h10M3 9.67h10M6.33 3v10M9.67 3v10%27 fill=%27none%27 stroke=%27%23e6e8eb%27 stroke-width=%271.2%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css?v={{CSSV}}">
-<script>document.documentElement.classList.add("js");if(location.hash.length>1)document.documentElement.classList.add("deep")</script>
+<script>(function(d){d.classList.add("js");if(location.hash.length>1)d.classList.add("deep");if(!/[?&]static=1(&|$)/.test(location.search)&&!(window.matchMedia&&matchMedia("(forced-colors: active)").matches))d.classList.add("ec")})(document.documentElement)</script>
 </head>
 <body>
 {{SPRITE}}
@@ -121,7 +131,7 @@ TEMPLATE = """<!doctype html>
   <nav class="tabbar" aria-label="视图">{{TABS}}</nav>
 </div>
 <script id="hover-data" type="application/json">{{HOVER}}</script>
-<script src="app.js?v={{JSV}}" onerror="document.documentElement.classList.remove('js')"></script>
+<script src="app.js?v={{JSV}}" data-ec="vendor/echarts.common.min.js?v={{ECV}}" data-cd="chart-data.js?v={{CDV}}" data-cj="charts.js?v={{CJV}}" onerror="document.documentElement.classList.remove('js','ec')"></script>
 </body>
 </html>
 """
