@@ -72,6 +72,26 @@ def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True, labe
             f'<table class="tbl{sticky} {cls}"{nm}>{cap}<thead><tr>{h}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
 
 
+_TIP = [0]
+
+
+def reset_tips() -> None:
+    """每次生成网站前清零，提示的编号从 1 起，同样的输入生成逐字节相同的页面。"""
+    _TIP[0] = 0
+
+
+def tip(body: str, label: str, cls: str = "") -> str:
+    """ⓘ 提示（用户 12-09 定：说明文字收进悬停提示和折叠）。页面上只有一个小按钮，说明收在浏览器原生的弹出层里：
+    鼠标悬停（docs/app.js）、键盘回车、触屏轻点都能打开，关掉脚本也能点开；文字留在 DOM 里，但没打开的弹出层不在
+    无障碍树里，读屏要先按开按钮（按钮名写明是哪一条的说明）；不支持弹出层的浏览器把文字直接排在原处。
+    body 是已转义的 HTML，只能用短语内容（span / b / a / br / var），因为提示可能放在 <p>、<th> 里；分行用 <span class="tl">。"""
+    from .icons import icon   # icons 引用 fmt，放在函数里免得循环引用
+    _TIP[0] += 1
+    i = f"tip-{_TIP[0]}"
+    return (f'<button type="button" class="ti{(" " + cls) if cls else ""}" popovertarget="{i}" aria-label="{E(label)}">{icon("info")}</button>'
+            f'<span class="tpi" id="{i}" popover>{body}</span>')
+
+
 def p_value(x):
     if isnan(x):
         return "—"

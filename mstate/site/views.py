@@ -15,7 +15,7 @@ from ..pct import min_valid
 from ..model import CIRCLED, SEMANTIC, TEMP_ITEMS, _near, cell_levels, label, neutral_name
 from .charts import (TEMP_NAME, TREND_NAME, axis_ticks, confirm_strip, dumbbell_summary, dumbbell_svg, dv_bar, exit_line, guide_style, mini_matrix,
                      plane_svg, pv_bar, scale, senti_strip, spark_svg, temp_scale, timeline_svg, trend_scale, yes)
-from .fmt import E, isnan, num, p_value, pct, pp, ret_cls, table
+from .fmt import E, isnan, num, p_value, pct, pp, ret_cls, table, tip
 from .icons import icon, temp_mark, trend_mark
 from .logic import Leaf, Node, gt, kleene, strict
 from .payload import group_values, override_transitions
@@ -31,6 +31,49 @@ VIEWS = [  # (id, 编号, 标题, 短名, 图标)
     ("method", "06", "方法与数据", "方法", "method"),
 ]
 LIB_VIEW = ("lib", "三级指标", "指标", "library")   # 有指标库结果（derived/lib_*）时才加这一页（12-08 经理要求并入旧看板的指标页）；编号由 build_site 按位置给
+
+# 每页只回答一个问题（用户 12-09：看板给谁看、怎么看要明确）。页头和「怎么看」导览共用这一份，只在这里改
+VIEW_Q = {
+    "today": "今天在哪一格，确认了吗？",
+    "grid": "九格各占多少时间，之后怎么走？",
+    "timeline": "过去每一天在哪一格？",
+    "subitems": "今天的趋势分和温度分是怎么算出来的？",
+    "eval": "这套分法在历史上分得开吗？",
+    "method": "公式、阈值和数据来源是什么？",
+    "oversold": "现在算不算超跌，到了几级？",
+    "lib": "每个指标处在什么分位，哪些到了极端？",
+    "lowfreq": "哪些低频信号历史上期望更高，现在到位了几条？",   # 低频信号会话 12-09 建议的问法
+}
+
+GOAL = "一分钟内说出：今天全市场在 3×3 的哪一格、确认没有；现在算不算超跌、到了几级；哪些指标到了历史极端。"
+
+
+def guide_html(views) -> str:
+    """「怎么看」导览（用户 12-09 选：侧栏按钮打开一屏导览，平时不占地方）。views：build_site 排好的页序 (id, 编号, 标题, 短名, 图标)。
+    不开脚本时作为正文最前面的一段显示（style.css）。内容只有定位、三步看法、每页的问题和颜色的意思，不含任何数字。"""
+    n = {v[0]: v[1] for v in views}
+    look = "、".join(n[k] for k in ("oversold", "lib") if k in n)
+    rest = "、".join(f"{v[1]}" for v in views if v[0] not in ("today", "oversold", "lib"))
+    steps = [("先看 01 总览", "今天在哪一格，确认了没有。")]
+    if look:
+        # 12-09 复核 A：侧栏角标「1」「28」没有单位 → 导览里写明它们是什么
+        steps.append((f"再看 {look}", "超跌到了几级、几个指标到了极端：侧栏这两页旁边的数字就是，荧光黄 = 需要注意。"))
+    steps.append(("要追根据", f"进 {rest}；点 ⓘ 看口径，点卡片看详情。"))
+    pages = "".join(f'<li><a href="#{vid}"><span class="g-n">{num}</span><b>{E(title)}</b><span class="g-q">{E(VIEW_Q.get(vid, ""))}</span></a></li>'
+                    for vid, num, title, *_ in views)
+    keys = (('<i class="g-sw g-main"></i>冰蓝', "位置、选中、可点"), ('<i class="g-sw g-hot"></i>荧光黄', "需要注意"),
+            ('<i class="g-sw g-dash"></i>虚线 · 斜纹', "未确认、样本少或缺数据"), ('<b class="up">红</b> / <b class="dn">绿</b>', "涨 / 跌"))
+    # id 用 help：地址 #help 直达（发给经理的链接可以带上）；不开脚本时 #help 跳到正文最前面这一段
+    return ('<dialog class="guide" id="help" aria-labelledby="guide-t" closedby="any">'
+            f'<form method="dialog" class="guide-x"><button type="submit" class="ib" aria-label="关闭（Esc）">{icon("close")}</button></form>'
+            '<h2 id="guide-t">怎么看这个看板</h2>'
+            f'<p class="g-goal">{E(GOAL)}</p>'
+            '<p class="g-who"><b>经理</b>看结论，一分钟；<b>研究员</b>点开提示、折叠和 06 页核对口径。只陈述状态和证据，不给买卖建议。</p>'
+            '<ol class="g-steps">' + "".join(f"<li><b>{E(a)}</b>{E(b)}</li>" for a, b in steps) + "</ol>"
+            f'<ul class="g-pages">{pages}</ul>'
+            '<ul class="g-keys">' + "".join(f"<li><span>{a}</span>{E(b)}</li>" for a, b in keys) + "</ul>"
+            '<p class="g-ops"><kbd>?</kbd> 再打开本页 · <kbd>Esc</kbd> 关闭</p>'
+            "</dialog>")
 
 # 04 指标拆解里「来源指标」写到的编号，有指标库时链到 07 对应的卡片（用户 12-08 定：04 保持表格，每行加跳转）
 _LIB_CODES: set = set()
@@ -85,9 +128,12 @@ def make_ctx(out, ind, pct_df, ev, info, p) -> Ctx:
 
 # ---------------------------------------------------------------------- 小组件
 def view_header(vid, n, title, desc, asof) -> str:
+    """页头：编号、标题、本页回答的问题（VIEW_Q）、截至日期。desc 只在 VIEW_Q 没有这一页时才用。
+    原来每页一段功能描述和「一次性快照，不自动更新」：描述换成一句问题，「快照」只在侧栏留一处（用户 12-09：删掉不必要的描述）。"""
+    q = E(VIEW_Q[vid]) if vid in VIEW_Q else desc
     return (f'<header class="vh"><div class="vh-t"><span class="vh-n">{n}</span><h2 id="h-{vid}" tabindex="-1">{title}</h2></div>'
-            f'<p class="vh-d">{desc}</p>'
-            f'<p class="vh-m">{icon("calendar")}数据截至 <b>{asof}</b><span class="sep" aria-hidden="true">·</span>一次性快照，不自动更新</p></header>')
+            f'<p class="vh-d">{q}</p>'
+            f'<p class="vh-m">{icon("calendar")}截至 <b>{asof}</b></p></header>')
 
 
 def pill(kind: str, text: str) -> str:
@@ -277,7 +323,7 @@ def logic_html(node, depth=0, key="", seen=None) -> str:
             ida = f' id="{lid}"' if lid else ""
             items.append(f'<li class="lf s-{cls}"{ida}>{state_mark(x.ok, x.skip)}<span class="lf-l">{E(x.label)}</span>'
                          f'<span class="lf-v">{E(x.value)}</span><span class="lf-n">需 {E(x.need)}</span>'
-                         + (f'<span class="lf-note">{E(x.note)}</span>' if x.note else "") + "</li>")
+                         + (f'<span class="lf-note">{tip(E(x.note), "这一条的说明")}</span>' if x.note else "") + "</li>")
     op = "全部满足 · AND" if node.op == "AND" else "任一满足 · OR"
     return f'<div class="lgc lgc-{node.op.lower()}"><span class="lgc-op">{op}</span><ul>{"".join(items)}</ul></div>'
 
@@ -304,21 +350,27 @@ def exit_note(ctx: Ctx, dim: str) -> str:
     names = TREND_NAME if dim == "trend" else TEMP_NAME
     lo, hi = p[key]["bands"]
     cnt = int(r[f"{dim}_cnt"])
+    e0 = exit_line(p, dim, lvl)
+    rule = tip(E(f"连续 {k} 日越过退出线才换档。" if e0 is not None else f"需连续 {k} 日越线才换档。"),
+               f"{'趋势分' if dim == 'trend' else '温度分'}怎么换档")
     if cnt > 0:
-        return f"已连续 {cnt} / {k} 日越线，候选「{names[int(r[f'{dim}_cand'])]}」"
+        return f"已连续 {cnt} / {k} 日越线 · 候选「{names[int(r[f'{dim}_cand'])]}」{rule}"
     e = exit_line(p, dim, lvl)
     d = {0: lo - v, 2: v - hi}.get(lvl, min(v - lo, hi - v))  # 与置信度同一口径：离当前档的档界有多远
     if e is None:
-        return f"距档界 {num(d, 3)}，需连续 {k} 日越线才换档"
-    return f"距档界 {num(d, 3)}、距退出线 {num(abs(v - e), 3)}；连续 {k} 日越过退出线才换档"
+        return f"距档界 {num(d, 3)}{rule}"
+    # 页面上只留两个距离（数字事实）；换档规则进提示（用户 12-09：说明收进提示）
+    return f"距档界 {num(d, 3)} · 距退出线 {num(abs(v - e), 3)}{rule}"
 
 
 def conf_note(ctx: Ctx) -> str:
+    """置信度的算法：页面上只留算式，「不是概率」等说明进提示。"""
     r, p = ctx.r, ctx.p
     dx, bx = _near(float(r["trend"]), tuple(p["trend"]["bands"]))
     dy, by = _near(float(r["temp"]), tuple(p["temperature"]["bands"]))
     dim, d, b = ("趋势分", dx, bx) if dx <= dy else ("温度分", dy, by)
-    return f"取{dim}距档界 {num(b, 2, dim == '趋势分' and b > 0)} 的 {num(d, 3)} ÷ {num(p['confidence']['scale'], 2)}；不是概率，换档看退出线"
+    long = f"取{dim}距档界 {num(b, 2, dim == '趋势分' and b > 0)} 的 {num(d, 3)} ÷ {num(p['confidence']['scale'], 2)}；不是概率，换档看退出线。"
+    return f"{dim}距档界 {num(d, 3)} ÷ {num(p['confidence']['scale'], 2)}{tip(E(long), '置信度怎么算')}"
 
 
 WARN_HREF = (("波动极端", "#si-rv"), ("相关性冲高", "#si-corr"), ("加权−等权背离", "#lf-hot_ovr-MS-04-01"), ("A/D", "#lf-hot_ovr-MS-08-03"),
@@ -377,10 +429,10 @@ def group_detail(g) -> str:
     items = [x for x in g["node"].items if not (isinstance(x, Leaf) and x.skip)]
     ok = sum(1 for x in items if kleene(x) is True)
     unmet = [x for x in items if isinstance(x, Leaf) and x.ok is False]
-    s = f"满足 {ok}/{len(items)}" if g["node"].op == "AND" else f"任一满足即可，满足 {ok} 条"
+    s = f"满足 {ok}/{len(items)}" if g["node"].op == "AND" else f"任一即可 · 满足 {ok} 条"
     if unmet and not g["model"]:
         x = unmet[0]
-        s += f"；差{_sp(short(x.label))}{E(short(x.label))} {E(x.value)}（需 {E(x.need)}）" + (f" 等 {len(unmet)} 条" if len(unmet) > 1 else "")
+        s += f" · 差{_sp(short(x.label))}{E(short(x.label))} {E(x.value)}（需 {E(x.need)}）" + (f" 等 {len(unmet)} 条" if len(unmet) > 1 else "")
     return s
 
 
@@ -433,8 +485,13 @@ def why_unconfirmed(ctx: Ctx, groups) -> str:
     go, gc = g[ovr], g[cfk]
     unmet = [x for x in gc["node"].items if isinstance(x, Leaf) and x.ok is False]
     gap = (f"，差{_sp(short(unmet[0].label))}{E(short(unmet[0].label))} {E(unmet[0].value)}（需 {E(unmet[0].need)}）" + (f" 等 {len(unmet)} 条" if len(unmet) > 1 else "")) if unmet else "，含缺数据"
-    return (f'<p class="sb-why"><a href="#cg-{ovr}">{E(go["title"])}</a> 未触发；<a href="#cg-{cfk}">{E(gc["title"])}</a>{gap}。'
-            f'这一口径方案未写明，<a href="#tbd-{TBD_ITEM[cfk]}">待经理确认（第 {TBD_ITEM[cfk]} 条）</a>。</p>')
+    long = (f'<a class="lk" href="#cg-{ovr}">{E(go["title"])}</a> 未触发；<a class="lk" href="#cg-{cfk}">{E(gc["title"])}</a>{gap}。'
+            f'这一口径方案未写明，<a class="lk" href="#tbd-{TBD_ITEM[cfk]}">待经理确认（第 {TBD_ITEM[cfk]} 条）</a>。')
+    its = [x for x in gc["node"].items if not (isinstance(x, Leaf) and x.skip)]
+    n_ok = sum(1 for x in its if kleene(x) is True)
+    # 页面上：卡在哪一组、满足几条、口径待确认；差多少写在右栏这一组的那一行，原句进提示（12-09：同一句只留一处）
+    return (f'<p class="sb-why"><span class="sb-wk">卡在</span><a href="#cg-{cfk}">{E(gc["title"])}</a>'
+            f'<span class="sb-wn">满足 {n_ok}/{len(its)}</span>{tbd(cfk)}{tip(long, "为什么未确认")}</p>')
 
 
 def view_overview(ctx: Ctx, asof) -> str:
@@ -457,11 +514,19 @@ def view_overview(ctx: Ctx, asof) -> str:
     facts_html = "".join(f'<div><dt>{a}</dt><dd>{b}</dd><dd class="sb-n">{c_}</dd></div>' for a, b, c_ in facts)
     groups = confirm_groups(ctx)
     why = why_unconfirmed(ctx, groups) if kind == "wait" else ""
+    # 格名下面一行只写语义名（短事实），「为什么按中性名显示」这句进提示（12-09）
+    if r["override"]:
+        sub = f"判定为「{r['semantic']}」"
+    elif c in (3, 9):
+        sub = f"语义名「{SEMANTIC[c]}」" if r["confirmed"] else f"确认后为「{SEMANTIC[c]}」"
+    else:
+        sub = sentence
+    sub_html = E(sub) + (tip(E(sentence + "。"), "语义名的规则") if kind != "plain" else "")
     state = f"""
   <div class="sbar cut">
     <div class="sb-main">
       <h3 class="sb-title"><span class="sb-no">{CIRCLED[c - 1]}</span><span>{E(neutral_name(c))}</span>{pill_html}</h3>
-      <p class="sb-sub">{E(sentence)}</p>
+      <p class="sb-sub">{sub_html}</p>
     </div>
     <dl class="sb-facts">{facts_html}</dl>{why}
   </div>"""
@@ -473,8 +538,8 @@ def view_overview(ctx: Ctx, asof) -> str:
     <div class="kpi"><div class="kpi-h"><a class="kpi-l" href="#subitems-temp">温度分</a>{band_label("m", int(r["temp_lvl"]))}</div>
       <p class="kpi-v">{num(r["temp"], 2)}</p>{temp_scale(r["temp"], int(r["temp_lvl"]), p)}<p class="kpi-n">{exit_note(ctx, "temp")}</p></div>
     <div class="kpi"><div class="kpi-h"><a class="kpi-l" href="#me-conf" data-def>置信度</a>{pill("wait", "过渡态") if r["transition"] else ""}</div>
-      <p class="kpi-v">{num(r["confidence"], 2)}</p>{scale(0, 1, r["confidence"], [(0, tick, "z-trans"), (tick, 1, "z-track")], (tick,), tick_note=(tick / 2, "过渡区"))}
-      <p class="kpi-n">{E(conf_note(ctx))}</p></div>
+      <p class="kpi-v">{num(r["confidence"], 2)}</p>{scale(0, 1, r["confidence"], [(0, tick, "z-trans"), (tick, 1, "z-track")], (tick,), tick_note=(0, f"过渡区 0–{num(tick, 2)}"))}
+      <p class="kpi-n">{conf_note(ctx)}</p></div>
     <div class="kpi"><div class="kpi-h"><a class="kpi-l" href="#me-gap">数据完整度</a>{pill("na", "低置信") if r["low_conf"] else ""}</div>
       <p class="kpi-v">{int(r["n_temp"])}<span class="kpi-u"> / {n_items} 温度项</span></p>
       <ul class="kpi-list">
@@ -521,8 +586,7 @@ def view_overview(ctx: Ctx, asof) -> str:
     <section class="pane" aria-labelledby="ov-plane">
       <h3 id="ov-plane" class="st">{pl_title}<span class="st-s">{E(pl_sub)}</span></h3>
       <figure class="plane-fig">{plane}
-        <figcaption>{confirm_strip(o)}{senti_strip(o)}<span class="pl-key">{cf_key}{sk_key}{line_key}</span>
-        <span class="pl-sum">{E(plane_txt)}</span></figcaption></figure>
+        <figcaption>{confirm_strip(o)}{senti_strip(o)}<span class="pl-key">{cf_key}{sk_key}{line_key}<span class="pl-sum">{tip(E(plane_txt), "轨迹的文字摘要")}</span></span></figcaption></figure>
     </section>
     <section class="pane" aria-labelledby="ov-mx">
       <div class="pane-h"><h3 id="ov-mx" class="st">3×3 状态矩阵<span class="st-s">历史占比</span></h3><a class="lk" href="#grid" aria-label="各格详情">详情{icon("arrow")}</a></div>
@@ -636,9 +700,10 @@ def view_matrix(ctx: Ctx, asof) -> str:
         nov = sum(ovt[seg][c - 1])
         items = "".join(f'<li><span class="mc-no">{CIRCLED[j]}</span><span class="ob" aria-hidden="true"><i style="width:{v / tot * 100:.0f}%"></i></span>'
                         f'<b>{v}</b><span class="sr"> 次</span></li>' for v, j in top)
-        tail = (f"其余 {rest} 次" if rest else "") + ("；" if rest and nov else "") + (f"其中 {nov} 次切换当天或前一天有 override" if nov else "")
+        tail = (f"其余 {rest} 次" if rest else "") + (" · " if rest and nov else "") + (f"override 相关 {nov} 次" if nov else "")
+        why = tip(E(f"其中 {nov} 次切换当天或前一天有 override。"), "override 相关是什么意思") if nov else ""
         return (f'<div class="md-out"><span class="md-out-h">{seg} 共 {tot} 次</span><ul>{items}</ul>'
-                + (f'<span class="md-out-n">{tail}</span>' if tail else "") + "</div>")
+                + (f'<span class="md-out-n">{tail}{why}</span>' if tail else "") + "</div>")
 
     det = []
     for c in range(1, 10):
@@ -664,17 +729,22 @@ def view_matrix(ctx: Ctx, asof) -> str:
                 fw = " few" if g["group"] in small else ""
                 srows.append([nm, (str(g["days"]), fw), (str(g.get("episodes", "")), fw),
                               (pct(g["mean20"], 2, True), ret_cls(g["mean20"]) + fw), (pct(g["win20"], 0), fw)])
-            extra = (f'<p class="md-n">上表后段的 {y["days"]} 天里含经确认的日子。确认与否分开看见下表；下表是全样本口径，与上表的前后段口径不同。</p>'
+            # 原来是一句说明；改成防误读的短标签 + 提示（12-09）
+            inc_t = f"上表后段的 {y['days']} 天里含经确认的日子。确认与否分开看见下表；下表是全样本口径，与上表的前后段口径不同。"
+            extra = (f'<p class="md-tag"><span class="tag-q">后段含经确认日</span>{tip(E(inc_t), "后段含经确认日")}</p>'
                      '<h4 class="md-h4">按 3.3 确认与否（全样本）</h4>') + table(["分组", "天数", "段数", "20 日后", "胜率"], srows, num_cols=(1, 2, 3, 4), cls="compact", first_sticky=False,
                                                                                       label=f"{CIRCLED[c - 1]} 按 3.3 确认与否（全样本）")
         if c == today:
             cfk = "pan_aux" if c == 9 else "hot_cf"
-            now = (f'<p class="md-now">{icon("calendar")}<span>截止日 {asof} 在此格，已连续 {run} 个交易日'
-                   + (f"；{E(st)}" + ("，按中性名显示" if st == "未确认" else "") if st else "")
-                   + (f'。没有 override 时的确认口径<a href="#tbd-{TBD_ITEM[cfk]}">待经理确认（第 {TBD_ITEM[cfk]} 条）</a>' if st == "未确认" else "") + "</span></p>")
+            long = (f"截止日 {asof} 在此格，已连续 {run} 个交易日" + (f"；{E(st)}" + ("，按中性名显示" if st == "未确认" else "") if st else "")
+                    + (f'。没有 override 时的确认口径<a class="lk" href="#tbd-{TBD_ITEM[cfk]}">待经理确认（第 {TBD_ITEM[cfk]} 条）</a>。' if st == "未确认" else "。"))
+            now = (f'<p class="md-now">{icon("calendar")}<span>截止日 {asof} · 连续 {run} 个交易日</span>'
+                   + (f'<span class="md-st">{E(st)}</span>' if st else "") + (tbd(cfk) if st == "未确认" else "")
+                   + tip(long, "截止日这一格的状态") + "</p>")
         else:
             now = f'<p class="md-back"><a class="lk" href="#grid-c{today}">{icon("arrow")}回到截止日格 {CIRCLED[today - 1]}</a></p>'
-        semp = (f'<p class="md-sem"><span class="tag-q">须确认</span>经方案 3.3 二次确认或 override 后，才用语义名「{E(SEMANTIC[c])}」</p>'
+        semp = (f'<p class="md-sem"><span class="tag-q">须确认</span>语义名「{E(SEMANTIC[c])}」'
+                f'{tip(E(f"经方案 3.3 二次确认或 override 后，才用语义名「{SEMANTIC[c]}」。"), "语义名什么时候生效")}</p>'
                 if c in (3, 9) else f'<p class="md-sem">语义名「{E(SEMANTIC[c])}」</p>')
         det.append(
             f'<section class="md{" now" if c == today else ""}" data-cell="{c}" aria-labelledby="md-h{c}">'
@@ -684,19 +754,23 @@ def view_matrix(ctx: Ctx, asof) -> str:
             + now + '<h4 class="md-h4">之后的等权全A 收益（日度重叠，只作参考）</h4>' + t1 + extra
             + f'<div class="md-dist ec-only"><h4 class="md-h4" id="dist-h{c}">20 日后收益的分布<span class="st-s">两段各自按占比画，每格 2 个百分点</span></h4>'
               f'<div class="ch ch-dist" id="dist-{c}" data-cell="{c}" role="img" aria-labelledby="dist-h{c}" aria-describedby="dist-s{c}"></div>'
-              f'<p class="md-n" id="dist-s{c}">前段 {x["n20"]} 天：中位数 {pct(x["median20"], 2, True)}，均值 {pct(x["mean20"], 2, True)}；'
-              f'后段 {y["n20"]} 天：中位数 {pct(y["median20"], 2, True)}，均值 {pct(y["mean20"], 2, True)}。</p>'
+              f'<p class="md-n md-ln" id="dist-s{c}"><span>前段 {x["n20"]} 天 · 中位数 {pct(x["median20"], 2, True)} · 均值 {pct(x["mean20"], 2, True)}</span>'
+              f'<span>后段 {y["n20"]} 天 · 中位数 {pct(y["median20"], 2, True)} · 均值 {pct(y["mean20"], 2, True)}</span></p>'
               + ((f'<h4 class="md-h4" id="distg-h{c}">按确认与否分开的分布<span class="st-s">全样本，两组各自按占比画</span></h4>'
                   f'<div class="ch ch-dist" id="distg-{c}" data-cell="{c}" role="img" aria-labelledby="distg-h{c}" aria-describedby="distg-s{c}"></div>'
-                  f'<p class="md-n" id="distg-s{c}">有 20 日后收益的日子：经确认 {len(gv[(c, "经确认")])} 天，未确认 {len(gv[(c, "未确认")])} 天。均值和胜率见上面的分组表。</p>')
+                  f'<p class="md-n" id="distg-s{c}">有 20 日后收益：经确认 {len(gv[(c, "经确认")])} 天 · 未确认 {len(gv[(c, "未确认")])} 天</p>')
                  if c in (3, 9) else "") + "</div>"
             + f'<h4 class="md-h4">切出去向（转移矩阵）</h4><div class="md-outs">{dest("前段", tm1, c)}{dest("后段", tm2, c)}</div>'
             + f'<p class="md-tl ec-only"><a class="lk" href="#timeline" data-tl-cell="{c}">{icon("arrow")}在时间线上标出这一格的日子</a></p></section>')
+    # 图例只留名称和区间；每条的完整说明进提示（12-09）
     note = ('<dl class="mx-legend">'
-            f'<div><dt>{trend_mark(2)}{temp_mark(2)}</dt><dd>行头三角为趋势档、列头三格刻度为温度档（宽屏格内右上角也有），与时间线色带一致。</dd></div>'
-            f'<div><dt>20 日后</dt><dd>后段（{te[0][:7]} ~ {te[1][:7]}）处在该格时，之后 20 个交易日等权全A 的平均收益（红涨绿跌）。</dd></div>'
-            f'<div><dt><span class="tag-q">前后段反向</span></dt><dd>前段（{tr[0][:7]} ~ {tr[1][:7]}）同一数值的方向相反（两段都超过 ±{pct(REV_EPS, 2)}）。</dd></div>'
-            '<div><dt><span class="mc-bar" aria-hidden="true"><i></i></span>细条</dt><dd>历史占比（相对占比最大的格）。</dd></div></dl>')
+            f'<div><dt>{trend_mark(2)}{temp_mark(2)}</dt><dd>三角 = 趋势档 · 刻度 = 温度档'
+            f'{tip(E("行头三角为趋势档、列头三格刻度为温度档（宽屏格内右上角也有），与时间线色带一致。"), "图形的意思")}</dd></div>'
+            f'<div><dt>20 日后</dt><dd>后段 {te[0][:7]} ~ {te[1][:7]} 的均值'
+            f'{tip(E(f"后段（{te[0][:7]} ~ {te[1][:7]}）处在该格时，之后 20 个交易日等权全A 的平均收益（红涨绿跌）。"), "20 日后是什么")}</dd></div>'
+            f'<div><dt><span class="tag-q">前后段反向</span></dt><dd>前段 {tr[0][:7]} ~ {tr[1][:7]} 方向相反'
+            f'{tip(E(f"前段（{tr[0][:7]} ~ {tr[1][:7]}）同一数值的方向相反（两段都超过 ±{pct(REV_EPS, 2)}）。"), "前后段反向是什么")}</dd></div>'
+            '<div><dt><span class="mc-bar" aria-hidden="true"><i></i></span>细条</dt><dd>历史占比（相对占比最大的格）</dd></div></dl>')
     return (f'<section id="grid" class="view" aria-labelledby="h-grid" data-title="状态矩阵">'
             + view_header("grid", "02", "状态矩阵", "行是趋势档，列是温度档；格名中性化，③ ⑨ 的语义名须经方案 3.3 二次确认或 override 才生效。<span class='nw'>选一格看详情。</span>", asof)
             + '<div class="toolbar mx-tools" hidden><div class="seg mx-metric" role="group" aria-label="格内着色的指标">'
@@ -705,7 +779,7 @@ def view_matrix(ctx: Ctx, asof) -> str:
               '<button type="button" data-metric="w20" aria-pressed="false">20 日胜率</button>'
               '<button type="button" data-metric="m5" aria-pressed="false">5 日后均值</button></div>'
               f'<p class="legend mx-key"><span class="lg-k">底色</span><span class="lg"><i class="sw sw-up"></i>正（胜率 &gt; 50%）</span>'
-              f'<span class="lg"><i class="sw sw-dn"></i>负（胜率 &lt; 50%）</span><span class="lg">越深离 0（或 50%）越远；数字始终显示，均为后段</span></p></div>'
+              f'<span class="lg"><i class="sw sw-dn"></i>负（胜率 &lt; 50%）</span><span class="lg">越深离 0（或 50%）越远 · 数字均为后段</span></p></div>'
             + f'<div class="mx-layout"><div class="mx-col"><div class="mx" role="radiogroup" aria-label="3×3 状态矩阵，选一格看详情">{"".join(cells)}</div>{note}</div>'
             + f'<div class="mx-detail" id="mx-detail">{"".join(det)}</div></div>'
             + "</section>")
@@ -777,6 +851,12 @@ def readout_html(ctx: Ctx) -> str:
             '<dl class="rd-l">' + "".join(f"<div><dt>{E(k)}</dt><dd>{E(v)}</dd></div>" for k, v in rows) + "</dl>")
 
 
+# 交互时间线的操作说明（12-09：不再常驻页面，进图旁的 ⓘ 提示；读屏仍从图的 aria-describedby 读到）
+TLX_OPS = ('<span class="tl h-m">鼠标移到图上看每日读数，点一下固定某天，再点或按 Esc 解除。拖动平移；Ctrl + 滚轮缩放；拖底部滑块选区间。</span>'
+           '<span class="tl h-t">轻点图上某一天固定读数，再点一下解除。左右拖动平移；双指缩放；拖底部滑块选区间。</span>'
+           '<span class="tl h-k">键盘聚焦图后：← → 逐日，Shift + ← → 每次 20 日，Home / End 到两端，+ / − 缩放，0 重置，Enter 固定，Esc 解除，[ ] 上一个 / 下一个事件。</span>')
+
+
 def view_timeline(ctx: Ctx, asof) -> str:
     out, ind, o, p = ctx.out, ctx.ind, ctx.o, ctx.p
     last = o.tail(250)
@@ -829,6 +909,7 @@ def view_timeline(ctx: Ctx, asof) -> str:
         <button type="button" data-act="box" aria-pressed="false">框选放大</button>
         <button type="button" data-act="reset">重置</button>
       </div>
+      {tip(TLX_OPS, "时间线怎么操作")}
     </div>
     <p class="legend">{legend}</p>
   </div>
@@ -844,9 +925,10 @@ def view_timeline(ctx: Ctx, asof) -> str:
     <figure id="tl-1y" role="tabpanel" aria-labelledby="tab-1y" class="fig js-hide"><figcaption id="tl-1y-t" class="sr">近 250 个交易日的指数、趋势档、温度档、事件、确认、趋势分与温度分</figcaption>{svg_1y}</figure>
     <div class="tip" aria-hidden="true" hidden></div>
   </div>
-  <p id="tl-sum-x" class="fig-sum ec-only"><span class="w-all">{E(window_summary(o, ind))}</span><span class="w-1y">{E(window_summary(last, ind))}</span></p>
+  <details class="disc ec-only" id="tl-sumd"><summary>{icon("chevron")}文字摘要<span class="st-s">当前区间</span></summary>
+  <p id="tl-sum-x" class="fig-sum"><span class="w-all">{E(window_summary(o, ind))}</span><span class="w-1y">{E(window_summary(last, ind))}</span></p></details>
   <p id="tl-help" class="note">{icon("info")}鼠标移到图上或手指轻点看每日读数；键盘聚焦图后用 ← → 逐日移动，Shift + ← → 每次 20 日，Home / End 到两端。手机上可横向滑动。</p>
-  <p id="tlx-help" class="note ec-only">{icon("info")}<span class="h-m">鼠标移到图上看每日读数，点一下固定某天，再点或按 Esc 解除。拖动平移；Ctrl + 滚轮缩放；拖底部滑块选区间。</span><span class="h-t">轻点图上某一天固定读数，再点一下解除。左右拖动平移；双指缩放；拖底部滑块选区间。</span><span class="h-k">键盘聚焦图后：← → 逐日，Shift + ← → 每次 20 日，Home / End 到两端，+ / − 缩放，0 重置，Enter 固定，Esc 解除，[ ] 上一个 / 下一个事件。</span></p>
+  <p id="tlx-help" class="sr">{TLX_OPS}</p>
   <details class="disc"><summary>{icon("chevron")}表格视图：最近 20 个交易日</summary>
   {table(["日期", "网格", "语义状态", "趋势分", "温度分", "置信度", "过渡方向"], rows, num_cols=(3, 4, 5), label="最近 20 个交易日")}
   </details>
@@ -945,8 +1027,9 @@ def view_breakdown(ctx: Ctx, asof) -> str:
             rc, rt = group_result(g)
             tgt = f'<span class="cg-tg">→ {label(g["target"])}</span>' if g["target"] else ""
             items.append(f'<article class="cg{"" if g["applies"] else " off"}" aria-labelledby="cg-{g["key"]}">'
-                         f'<header class="cg-h"><h5 id="cg-{g["key"]}">{E(g["title"])}</h5>{tgt}{tbd(g["key"])}<span class="res res-{rc}">{E(rt)}</span></header>'
-                         f'<p class="cg-e">{E(g["effect"])}</p>{logic_html(g["node"], key=g["key"])}</article>')
+                         f'<header class="cg-h"><h5 id="cg-{g["key"]}">{E(g["title"])}</h5>{tgt}{tip(E(g["effect"]), "触发后会怎样")}{tbd(g["key"])}'
+                         f'<span class="res res-{rc}">{E(rt)}</span></header>'
+                         f'{logic_html(g["node"], key=g["key"])}</article>')   # 「触发后会怎样」原是一句，进提示（12-09）
         ghtml.append(f'<section class="cside"><h4 class="cside-h">{E(side)}<span>{E(sub)}</span></h4>{"".join(items)}</section>')
     assert not groups, f"未展示的条件组：{list(groups)}"
     jump = ('<nav class="seg seg-links" aria-label="本页分区">'
@@ -957,7 +1040,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
             + f"""
   <section id="subitems-trend" class="blk" aria-labelledby="h-bt">
     <header class="blk-h">
-      <div><h3 id="h-bt" class="st"><span class="blk-k">A</span>趋势分</h3><p class="blk-d">五项 clip 子打分等权平均（方案 2.1）；&gt; {num(tb[1], 2, True)} 上行，&lt; {num(tb[0], 2, True)} 下行。</p></div>
+      <div><h3 id="h-bt" class="st"><span class="blk-k">A</span>趋势分</h3><p class="blk-d">&gt; {num(tb[1], 2, True)} 上行 · &lt; {num(tb[0], 2, True)} 下行{tip(E("五项 clip 子打分等权平均（方案 2.1）。"), "趋势分怎么算")}</p></div>
       <div class="blk-sum"><p class="kpi-v">{num(r["trend"], 2, True)}</p>{band_label("t", tl)}</div>
     </header>
     <div class="b-list b-dv" style="{guide_style("dv", tb)}">
@@ -967,7 +1050,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
   </section>
   <section id="subitems-temp" class="blk" aria-labelledby="h-bm">
     <header class="blk-h">
-      <div><h3 id="h-bm" class="st"><span class="blk-k">B</span>温度分</h3><p class="blk-d">各项为 0–100% 分位，有效项等权平均（方案 3.1）；&lt; {num(mb[0], 2)} 低温，&gt; {num(mb[1], 2)} 高温。有效 {int(r["n_temp"])} / {n_items} 项{"，低置信" if r["low_conf"] else ""}。</p></div>
+      <div><h3 id="h-bm" class="st"><span class="blk-k">B</span>温度分</h3><p class="blk-d">&lt; {num(mb[0], 2)} 低温 · &gt; {num(mb[1], 2)} 高温 · 有效 {int(r["n_temp"])} / {n_items} 项{" · 低置信" if r["low_conf"] else ""}{tip(E("各项为 0–100% 分位，有效项等权平均（方案 3.1）。"), "温度分怎么算")}</p></div>
       <div class="blk-sum"><p class="kpi-v">{num(r["temp"], 2)}</p>{band_label("m", ml)}</div>
     </header>
     <div class="b-list b-pv" style="{guide_style("pv", mb)}">
@@ -978,7 +1061,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
   </section>
   <section id="subitems-confirm" class="blk" aria-labelledby="h-bc">
     <header class="blk-h"><div><h3 id="h-bc" class="st"><span class="blk-k">C</span>二次确认与特殊状态</h3>
-      <p class="blk-d">按方案 3.3 与第六章原样列出判断逻辑。每条给出当前值、阈值和判定；组结论取模型输出。模型把缺数据当作不满足。</p></div></header>
+      <p class="blk-d"><span class="tag-q">缺数据按不满足</span>{tip(E("按方案 3.3 与第六章原样列出判断逻辑。每条给出当前值、阈值和判定；组结论取模型输出。模型把缺数据当作不满足。"), "这一节怎么读")}</p></div></header>
     <div class="cgs">{"".join(ghtml)}</div>
   </section>
 </section>""")
@@ -1052,16 +1135,20 @@ def view_eval(ctx: Ctx, asof) -> str:
                    "前段最优" if is_best(g) else "方案原参数" if is_orig(g) else ""] for g in s["grid"]]
         t_grid = table(["阈值带", "映射常数", "K 趋势 / 温度", "前段 η²（20日）", "前段每年切换", "备注"], g_rows, num_cols=(1, 2, 3, 4), cls="narrow",
                        label=f"保存下来的 {len(s['grid'])} 组参数")
+        # 定参说明原文进提示（12-09 精简），页面上只留网格组数和前段最优参数
+        sens_long = (f"在前段（{tr[0]} ~ {tr[1]}）对阈值带宽度（×0.5 / ×1 / ×1.5）、映射常数（×0.75 / ×1 / ×1.25）、确认天数（趋势 3/5/8、温度 2/3/5）共 {s['n_grid']} 组做网格，"
+                     f"目标是前段 20 日 η² 最大、且每年切换次数不多于原参数。前段最优：阈值带 ×{num(bst['g'], 2)}、映射常数 ×{num(bst['m'], 2)}、"
+                     f"K = {int(bst['kt'])}/{int(bst['km'])}，前段 η² {num(bst['eta2_train'], 3)}（原参数 {num(s['orig_train']['eta2'], 3)}）。")
+        sens_p = (f'<p class="note">网格 {s["n_grid"]} 组 · 前段最优 阈值带 ×{num(bst["g"], 2)} · 映射常数 ×{num(bst["m"], 2)} · '
+                  f'K = {int(bst["kt"])}/{int(bst["km"])}{tip(E(sens_long), "怎么定参")}</p>')
         sens = f"""
   <details class="disc" id="eval-sens" open><summary>{icon("chevron")}前段定参、后段验证（walk-forward）</summary>
-  <p>在前段（{tr[0]} ~ {tr[1]}）对阈值带宽度（×0.5 / ×1 / ×1.5）、映射常数（×0.75 / ×1 / ×1.25）、确认天数（趋势 3/5/8、温度 2/3/5）共 {s['n_grid']} 组做网格，
-  目标是前段 20 日 η² 最大、且每年切换次数不多于原参数。前段最优：阈值带 ×{num(bst['g'], 2)}、映射常数 ×{num(bst['m'], 2)}、K = {int(bst['kt'])}/{int(bst['km'])}，
-  前段 η² {num(bst['eta2_train'], 3)}（原参数 {num(s['orig_train']['eta2'], 3)}）。</p>
+  {sens_p}
   <div class="cvs"><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>前段各组参数：每年切换次数与 η²</span><span class="st-s">评估只保存了前段 η² 最高的 {len(s['grid'])} 组（共 {s['n_grid']} 组）</span></figcaption><div class="ch" id="ch-grid" style="height:240px"></div></figure><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>从前段到后段的 η²</span><span class="st-s">方案原参数与前段最优参数</span></figcaption><div class="ch" id="ch-wf" style="height:240px"></div></figure></div>
   {table(["参数", "前段 η²（20日）", "后段 η²（20日）", "后段每年切换"], [
       ["方案原参数", (num(s['orig_train']['eta2'], 3), ""), (num(s['test']['orig']['eta2'], 3), ""), (num(s['test']['orig']['sw'], 1), "")],
       ["前段最优参数", (num(bst['eta2_train'], 3), ""), (num(s['test']['best']['eta2'], 3), ""), (num(s['test']['best']['sw'], 1), "")]], num_cols=(1, 2, 3), cls="narrow", label="前段定参、后段验证")}
-  <h4 class="st st-4">保存下来的 {len(s['grid'])} 组参数（前段 η² 从高到低；原参数前段每年切换 {num(s['orig_train']['sw'], 1)} 次）</h4>
+  <h4 class="st st-4">保存下来的 {len(s['grid'])} 组参数<span class="st-s">前段 η² 从高到低 · 原参数前段每年切换 {num(s['orig_train']['sw'], 1)} 次</span></h4>
   {t_grid}
   </details>"""
     kd_rows = []
@@ -1103,7 +1190,7 @@ def view_eval(ctx: Ctx, asof) -> str:
     tiles.append(("pair", "样本外 20 日秩相关（后段）",
                   f'<dl class="prs"><div class="pr"><dt>九格</dt><dd class="pr-v">{num(icm, 3, True)}</dd></div>'
                   f'<div class="pr"><dt>基准：单用 60 日线</dt><dd class="pr-v">{num(icb, 3, True)}</dd></div></dl>',
-                  f"后段 {ic['20']['n']} 天；九格{'高于' if icd > 0 else '低于'}基准 {num(abs(icd), 3)}" if abs(icd) >= 5e-4 else f"后段 {ic['20']['n']} 天；九格与基准持平"))
+                  f"后段 {ic['20']['n']} 天 · 九格{'高于' if icd > 0 else '低于'}基准 {num(abs(icd), 3)}" if abs(icd) >= 5e-4 else f"后段 {ic['20']['n']} 天 · 九格与基准持平"))
     if full and none_:
         tiles.append(("one", "每年切换次数", f'<p class="pr-v">{num(full["per_year"], 1)}</p>', f"不用阈值带和连续确认时 {num(none_['per_year'], 1)} 次"))
     tiles.append(("one", "过渡态占比", f'<p class="pr-v">{pct(cov["transition_share"], 0)}</p>',
@@ -1120,27 +1207,35 @@ def view_eval(ctx: Ctx, asof) -> str:
     ovt_note = "切换当天或前一天带 override 的切换（override 跨格生效，当天直接记为 ③ / ⑨，次日可能又回到原格）。" + "；".join(parts) + "。"
     # 「5 日内切回次数」是区间累计数，两段长度差很多：副标题写明各段多长（年数按评估同一口径：交易日 ÷ 244）
     n_a, n_b = sum(r_["days"] for r_ in ev["cells"]["前段"]), sum(r_["days"] for r_ in ev["cells"]["后段"])
-    fb_sub = f"区间累计次数，不是每年次数；前段 {n_a} 个交易日（约 {num(n_a / 244, 1)} 年），后段 {n_b} 个交易日（约 {num(n_b / 244, 1)} 年）"
+    fb_sub = (f'<span>区间累计次数，不是每年次数</span>'
+              f'<span>前段 {n_a} 个交易日（约 {num(n_a / 244, 1)} 年） · 后段 {n_b} 个交易日（约 {num(n_b / 244, 1)} 年）</span>')
     reps = ev["repairs"]
-    rep_txt = "；".join(f"{r_['start']} ~ {r_['end'] or '进行中'}（{r_['outcome']}）" for r_ in reps) if reps else "没有触发"
+    # 每次修复一行；结果文字开头的「底部修复：」与行首重复，显示时去掉（12-09 精简，其余一字不改）
+    rep_lines = ("".join(f"<span>底部修复 {r_['start']} ~ {r_['end'] or '进行中'} · {E(str(r_['outcome']).removeprefix('底部修复：'))}</span>" for r_ in reps)
+                 if reps else "<span>底部修复 没有触发</span>")
+    # 哑铃图的文字摘要：原来一句话（分号连接），拆成两行短事实（12-09），数字和措辞不变；id 仍是 db-s（图的 aria-describedby 指向它）
+    db_a, _, db_b = dumbbell_summary(ev).rstrip("。").partition("；")
+    # 解读须知、η² 说明、表头说明：原文一字不改，收进折叠或提示（12-09 精简）
+    read_li = (f"<li>有效区间 {E(ev['first'])} ~ {E(ev['last'])}（分位要有效值满 40% 窗口才出数，加权全A 数据 {wa_start(ctx).year} 年起，所以 {E(ev['first'][:7])} 前没有判断）。"
+               f"前段 {tr[0]} ~ {tr[1]}，后段 {te[0]} ~ {te[1]}。</li>"
+               "<li>未来收益用等权全A（自建），按日重叠计算，p 值偏乐观，只作参考。</li>"
+               "<li>样本外检验：把前段各格（基准各态）的平均未来收益当作预测值，看后段与实际收益的秩相关。</li>")
+    eta_long = "η² = 组间平方和 ÷ 总平方和，表示分组能解释多少未来收益差异；组越多 η² 天然越大，所以另看“60 日线同一侧内部”九格还能解释多少（第 4、5 列）。p 为 Kruskal–Wallis 检验。"
+    lgw_long = "③ ⑨ 两行的样本里含经确认的日子；确认与否分开看，见下方「③ / ⑨ 确认与否」"
+    st_long = "表头的前 / 后 / 全指前段、后段、全段。持续天数的单位是交易日；「5日切回」是切出去 5 个交易日内又切回原格的次数（区间累计）。"
     return (f'<section id="eval" class="view" aria-labelledby="h-eval" data-title="模型验证">'
             + view_header("eval", "05", "模型验证", "九格有没有增量信息、稳不稳（方案第八章）。先看关键读数和解读须知，证据在下方。", asof)
             + tiles_html
             + f"""
-  <aside class="callout" aria-label="解读须知">{icon("info")}<div>
-    <p><b>解读须知</b></p>
-    <ul>
-      <li>有效区间 {E(ev['first'])} ~ {E(ev['last'])}（分位要有效值满 40% 窗口才出数，加权全A 数据 {wa_start(ctx).year} 年起，所以 {E(ev['first'][:7])} 前没有判断）。前段 {tr[0]} ~ {tr[1]}，后段 {te[0]} ~ {te[1]}。</li>
-      <li>未来收益用等权全A（自建），按日重叠计算，p 值偏乐观，只作参考。</li>
-      <li>样本外检验：把前段各格（基准各态）的平均未来收益当作预测值，看后段与实际收益的秩相关。</li>
-    </ul></div></aside>
+  <details class="disc" id="eval-read"><summary>{icon("chevron")}解读须知<span class="st-s">有效区间 {E(ev['first'])} ~ {E(ev['last'])} · p 值偏乐观</span></summary>
+    <ul>{read_li}</ul></details>
   <section class="sec" aria-labelledby="db-t">
     <h3 id="db-t" class="st">前段 vs 后段：各格之后 20 日的等权全A 平均收益</h3>
     <p class="legend"><span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><circle class="db-a" cx="5" cy="5" r="3.5"/></svg>前段 {tr[0][:7]} ~ {tr[1][:7]}</span>
       <span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><circle class="db-b" cx="5" cy="5" r="3.5"/></svg>后段 {te[0][:7]} ~ {te[1][:7]}</span>
-      <span class="lg muted db-wl">右侧数值红涨绿跌；天数见下表<span class="kb-only">；聚焦图后用 ↑ ↓ 逐行读出</span></span><span class="lg muted db-cl">各格数值与天数见下表</span>
-      <span class="lg lg-w muted">③ ⑨ 两行的样本里含经确认的日子；确认与否分开看，见下方「③ / ⑨ 确认与否」</span></p>
-    <p id="db-s" class="fig-sum">{E(dumbbell_summary(ev))}</p>
+      <span class="lg muted db-wl">右侧数值红涨绿跌 · 天数见下表<span class="kb-only"> · 聚焦图后用 ↑ ↓ 逐行读出</span></span><span class="lg muted db-cl">各格数值与天数见下表</span>
+      <span class="lg lg-w"><span class="tag-q">③ ⑨ 含经确认日</span>{tip(E(lgw_long), "③ ⑨ 两行的口径")}</span></p>
+    <p id="db-s" class="fig-sum md-ln"><span>{E(db_a)}</span><span>{E(db_b)}</span></p>
     <div class="fig-x db-f">{dumbbell_svg(ev, today=ctx.c)}{dumbbell_svg(ev, compact=True, today=ctx.c)}</div>
   </section>
   <section class="sec" aria-labelledby="ev-cells">
@@ -1149,7 +1244,7 @@ def view_eval(ctx: Ctx, asof) -> str:
   </section>
   <section class="sec" aria-labelledby="ev-info">
     <h3 id="ev-info" class="st">增量信息：九格 vs “单用 60 日线”</h3>
-    <p class="note">η² = 组间平方和 ÷ 总平方和，表示分组能解释多少未来收益差异；组越多 η² 天然越大，所以另看“60 日线同一侧内部”九格还能解释多少（第 4、5 列）。p 为 Kruskal–Wallis 检验。</p>
+    <p class="note">η² 与 p 的含义{tip(E(eta_long), "η² 与 p 的含义")}</p>
     <div class="cvs"><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>η²：分组能解释多少未来收益差异</span><span class="st-s">数值见下表</span></figcaption><div class="ch" id="ch-info" style="height:220px"></div></figure><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>样本外秩相关（后段）</span><span class="st-s">前段均值作预测</span></figcaption><div class="ch" id="ch-ic" style="height:220px"></div></figure></div>
     {t_info}
     <h4 class="st st-4">样本外秩相关</h4>
@@ -1158,15 +1253,15 @@ def view_eval(ctx: Ctx, asof) -> str:
   {sens}
   <section class="sec" aria-labelledby="ev-sem">
     <h3 id="ev-sem" class="st">③ / ⑨ 确认与否、底部修复</h3>
-    <figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>各组之后 20 日的等权全A 平均收益</span><span class="st-s">分组为全样本；基准「单用 60 日线」分前段、后段；淡色虚线框 = 样本少，超出横轴的条截到边上、数值照写</span></figcaption><div class="ch" id="ch-sem" style="height:300px"></div></figure>
+    <figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>各组之后 20 日的等权全A 平均收益</span><span class="st-s md-ln"><span>分组为全样本 · 基准「单用 60 日线」分前段、后段</span><span>淡色虚线框 = 样本少 · 超出横轴的条截到边上、数值照写</span></span></figcaption><div class="ch" id="ch-sem" style="height:300px"></div></figure>
     {t_sem}
-    <p class="note">底部修复：{E(rep_txt)}。全段 override：过热 {cov['override_hot']} 天、恐慌 {cov['override_panic']} 天；过渡态占 {pct(cov['transition_share'], 0)} 的交易日。</p>
+    <p class="note md-ln">{rep_lines}<span>全段 override · 过热 {cov['override_hot']} 天 · 恐慌 {cov['override_panic']} 天</span><span>过渡态占 {pct(cov['transition_share'], 0)} 的交易日</span></p>
   </section>
   <section class="sec" aria-labelledby="ev-st">
     <h3 id="ev-st" class="st">切换稳定性（前段、后段，以及 {E(ev['first'])} 起全段）</h3>
-    <div class="cvs"><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>每年切换次数</span><span class="st-s">前段、后段、全段</span></figcaption><div class="ch" id="ch-sw" style="height:220px"></div></figure><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>5 日内切回次数</span><span class="st-s">{E(fb_sub)}</span></figcaption><div class="ch" id="ch-fb" style="height:220px"></div></figure></div>
+    <div class="cvs"><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>每年切换次数</span><span class="st-s">前段、后段、全段</span></figcaption><div class="ch" id="ch-sw" style="height:220px"></div></figure><figure class="cv ec-only" aria-hidden="true"><figcaption class="cv-t"><span>5 日内切回次数</span><span class="st-s md-ln">{fb_sub}</span></figcaption><div class="ch" id="ch-fb" style="height:220px"></div></figure></div>
     {t_st}
-    <p class="note">表头的前 / 后 / 全指前段、后段、全段。持续天数的单位是交易日；「5日切回」是切出去 5 个交易日内又切回原格的次数（区间累计）。</p>
+    <p class="note">前 / 后 / 全 = 前段 / 后段 / 全段 · 单位：交易日{tip(E(st_long), "表头怎么读")}</p>
   </section>
   <details class="disc" id="eval-mx"><summary>{icon("chevron")}转移矩阵（切换事件次数，行 = 切出格，列 = 切入格）</summary>
     <div class="toolbar tm-tools" hidden><div class="seg" role="group" aria-label="矩阵里显示的数">

@@ -71,6 +71,11 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function nameOf(code) { var c = byCode[code], n = c && c.querySelector(".lc-n"); return n ? n.textContent : ""; }
   function active() { return view.classList.contains("is-active"); }
+  // 导览、提示、「更多」菜单开着时，Esc 先关它们，不连抽屉一起关（12-09 复核 B）
+  function overlayOpen() {
+    if (document.querySelector("dialog[open]")) return true;
+    try { return !!document.querySelector(":popover-open"); } catch (e) { return false; }
+  }
 
   // ---------------------------------------------------------------- 数据加载（一个文件只加载一次；失败可重试）
   var pend = Object.create(null);
@@ -86,26 +91,29 @@
       q.forEach(function (f) { if (f[1]) f[1](); });
     });
   }
-  function withIdx(cb) {
-    need("idx", me.getAttribute("data-idx"), function () { IDX = window.MSLibIdx || null; return !!IDX; }, cb);
+  // 卡片切换数据（lib-index.js）加载失败时走 fail（12-09 L5：原来不传失败回调，抽屉骨架条一直在扫、几个筛选静默失效）
+  function withIdx(cb, fail) {
+    need("idx", me.getAttribute("data-idx"), function () { IDX = window.MSLibIdx || null; return !!IDX; }, cb, fail);
   }
   function withGroup(g, cb, fail) {
     withIdx(function () {
       var v = IDX.files[g] || "0", dir = me.getAttribute("data-dir") || "lib/";
       need("g:" + g, dir + encodeURIComponent(g) + ".js?v=" + v, function () { return !!D[g]; }, cb, fail);
-    });
+    }, fail);
   }
   function withBase(cb, fail) {
     withIdx(function () {
       var dir = me.getAttribute("data-dir") || "lib/";
       need("base", dir + "_base.js?v=" + (IDX.files._base || "0"), function () { BASE = window.MSLibBase || null; return !!BASE; }, cb, fail);
-    });
+    }, fail);
   }
+  var IDX_FAIL = "指标数据没有加载成功";
 
   // ---------------------------------------------------------------- 状态与地址栏（刷新、分享后还原）
   var S = { q: "", h: "20", t: "WA", dim: "", l1: "", star: "0", only: "", dens: "std" };
   var KEYS = { q: "lq", h: "lh", t: "lt", dim: "ld", l1: "l1", star: "ls", only: "lo", dens: "lz" };
   var DEF = { q: "", h: "20", t: "WA", dim: "", l1: "", star: "0", only: "", dens: "std" };
+  var drawn = { h: DEF.h, t: DEF.t };   // 卡片上现在画的是哪个持有期、标的（生成器按默认画）；加载失败时按钮退回这里（12-09 复核 B）
   var OK = { h: { 5: 1, 20: 1, 60: 1 }, t: { WA: 1, EW: 1 }, dim: { "": 1, "市场状态": 1, "超跌反弹": 1 }, star: { 0: 1, 1: 1, 2: 1, 3: 1 },
     only: { "": 1, hot: 1, strong: 1, sub: 1, pending: 1 }, dens: { std: 1, cmp: 1 } };
   (function readUrl() {
@@ -146,6 +154,7 @@
     if (pp && f) {
       var n = f[4] || 0;
       pp.setAttribute("aria-label", "证据 " + n + " 星（共 3 星）");
+      pp.title = "证据 " + n + " 星（共 3 星）· 依据见详情";
       [].forEach.call(pp.children, function (i, j) { i.classList.toggle("on", j < n); });
     }
     var tier = c.querySelector("[data-tier]");
@@ -172,9 +181,19 @@
       cell.querySelector("[data-ks]").textContent = s;
     };
     set("hot", k.hot, "低端 " + k.hot_lo + " · 高端 " + k.hot_hi + " · 触发 " + (k.hot - k.hot_lo - k.hot_hi));
+    var hc = view.querySelector('.lb-kc[data-k="hot"]');
+    if (hc) hc.classList.toggle("is-hot", k.hot > 0);   // 与生成器同一条件（12-09）
     set("strong", k.strong, "共 " + k.n + " 个独立指标");
+    // 侧栏和底部导航的 08 角标跟着持有期、标的一起变（与上面「极端档」同一个数）
+    [].forEach.call(document.querySelectorAll('.nv-b[data-badge="lib"]'), function (b) {
+      b.classList.toggle("is-hot", k.hot > 0);
+      b.firstChild.textContent = k.hot;
+      b.lastChild.textContent = "，极端档 " + k.hot + " 个";
+      b.title = "极端档 " + k.hot + " 个";
+    });
   }
   function paintAll() {
+    drawn.h = S.h; drawn.t = S.t;
     Object.keys(IDX.rows).forEach(paintCard);
     paintKpis();
     if (drawer.code) renderDrawer(drawer.code, false);
@@ -182,6 +201,12 @@
 
   // ---------------------------------------------------------------- 筛选（只隐藏，不打乱顺序）
   var qInput = $("lib-q"), cnt = $("lib-cnt"), l1Sel = $("lib-l1"), clr = $("lib-clr"), empty = $("lib-empty");
+  var ft = $("lib-ft"), ftn = $("lib-ftn");
+  if (ft) ft.addEventListener("click", function () {
+    var on = ft.getAttribute("aria-expanded") !== "true";
+    ft.setAttribute("aria-expanded", on ? "true" : "false");
+    ft.closest(".lb-tools").classList.toggle("is-open", on);
+  });
   function match(c) {
     var code = c.getAttribute("data-code");
     if (S.q) {
@@ -204,7 +229,12 @@
     return true;
   }
   function applyFilters(announce) {
-    if ((S.only === "hot" || S.only === "strong" || S.star !== "0") && !IDX) { withIdx(function () { applyFilters(announce); }); return; }
+    if ((S.only === "hot" || S.only === "strong" || S.star !== "0") && !IDX) {
+      withIdx(function () { applyFilters(announce); }, function () {   // 这几个筛选要用卡片切换数据；没加载成功就撤回，并说一声
+        S.only = ""; S.star = "0"; syncControls(); applyFilters(false); say(IDX_FAIL + "，这个筛选暂时用不了");
+      });
+      return;
+    }
     var n = 0, byG = Object.create(null);
     cards.forEach(function (c) {
       var on = match(c);
@@ -229,8 +259,19 @@
       var g = a.getAttribute("data-g"), m = byG[g] || 0;
       a.querySelector("[data-n]").textContent = m;
       a.classList.toggle("is-empty", !m);
+      // 筛掉后空的组：点了也跳不过去，标成不可用并移出 Tab 顺序（L15）
+      if (m) { a.removeAttribute("aria-disabled"); a.removeAttribute("tabindex"); } else { a.setAttribute("aria-disabled", "true"); a.tabIndex = -1; }
     });
     cnt.textContent = n + " / " + cards.length;
+    if (drawer && drawer.code && $("ldr-i")) {   // 抽屉开着时改筛选：「第几 / 共几」跟着变（12-09 复核 B）
+      var vl = visibleCodes(), di = vl.indexOf(drawer.code);
+      $("ldr-i").textContent = di >= 0 ? (di + 1) + " / " + vl.length : "";
+    }
+    if (ftn) {   // 手机上「筛选」按钮旁写收起的几组里有几项在起作用（L14）
+      var k = (S.dim ? 1 : 0) + (S.l1 ? 1 : 0) + (S.star !== "0" ? 1 : 0);
+      ftn.textContent = k ? String(k) : "";
+      ft.setAttribute("aria-label", "筛选" + (k ? "，" + k + " 项起作用" : ""));
+    }
     empty.hidden = n > 0;
     clr.hidden = !filtering();
     [].forEach.call(view.querySelectorAll(".lb-kb"), function (b) { b.setAttribute("aria-pressed", S.only === b.getAttribute("data-filter") ? "true" : "false"); });
@@ -246,6 +287,7 @@
   function syncControls() {
     qInput.value = S.q;
     l1Sel.value = S.l1;
+    if (l1Sel.value !== S.l1) { S.l1 = ""; l1Sel.value = ""; }   // 地址里的一级不在下拉框里：按全部显示（L15：原来下拉框空白、结果为 0）
     ["h", "t", "dim", "star", "dens"].forEach(function (k) { setSeg(k, S[k]); });
     view.classList.toggle("lib-cmp", S.dens === "cmp");
   }
@@ -268,7 +310,12 @@
       S[name] = v;
       setSeg(name, v);
       if (name === "h" || name === "t") {
-        withIdx(function () { paintAll(); applyFilters(false); say((name === "h" ? "持有期改为 " + v + " 日" : "统计标的改为 " + IDX.targets[v]) + "，卡片上的数已更新"); });
+        withIdx(function () { paintAll(); applyFilters(false); say((name === "h" ? "持有期改为 " + v + " 日" : "统计标的改为 " + IDX.targets[v]) + "，卡片上的数已更新"); },
+          function () {   // 按下状态退回卡片上实际画着的那一组（连点几下再失败时，不退到中间某一下）
+            if (S.h === drawn.h && S.t === drawn.t) return;
+            S.h = drawn.h; S.t = drawn.t; setSeg("h", S.h); setSeg("t", S.t);
+            say(IDX_FAIL + "，" + (name === "h" ? "持有期" : "统计标的") + "没有改");
+          });
       } else if (name === "dens") {
         view.classList.toggle("lib-cmp", v === "cmp");
         writeUrl();
@@ -351,7 +398,7 @@
 
   // ---------------------------------------------------------------- 详情抽屉
   var host = $("lib-drawer-host");
-  var drawer = { code: null, el: null, charts: [], range: "all", ret: null };
+  var drawer = { code: null, el: null, charts: [], range: "5y", ret: null };   // 走势图默认近 5 年，可切回全部（12-09 L13）
   function visibleCodes() { return cards.filter(function (c) { return !c.hidden; }).map(function (c) { return c.getAttribute("data-code"); }); }
   function build() {
     var a = el("div", "ldr");   // role=dialog 不能放在 aside 上（axe aria-allowed-role）
@@ -373,20 +420,23 @@
       else if (b.hasAttribute("data-range")) { drawer.range = b.getAttribute("data-range"); zoomRange(); }
     });
     a.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { e.preventDefault(); close(true); return; }
+      if (e.key === "Escape") { if (overlayOpen()) return; e.preventDefault(); close(true); return; }
       var t = e.target;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      if (t && t.closest && t.closest(".seg, .ldr-rg")) return;   // 按钮组自己用方向键
+      if (t && t.closest && t.closest(".seg, .ldr-rg, .tw")) return;   // 按钮组自己用方向键；可横向滚动的表格（.tw）留给浏览器滚动（L2）
       if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
       else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
     });
     return a;
   }
+  // 12-09 L6：当前指标被筛掉了（或从变淡的地图竖条打开）时，往后取第一个、往前取最后一个，不再失效。
+  // L15：焦点在抽屉头部（上一个 / 下一个按钮、标题）时留在原处，连按 Enter 照样能翻；焦点在会被重画的正文里才移到标题
   function step(d) {
     var list = visibleCodes(), i = list.indexOf(drawer.code);
-    if (i < 0) return;
-    var j = (i + d + list.length) % list.length;
-    go(list[j], true);
+    if (!list.length) return;
+    var j = i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length;
+    var f = document.activeElement, hd = drawer.el && drawer.el.querySelector(".ldr-h");
+    go(list[j], !(hd && f && hd.contains(f)));
   }
   function go(code, focus) {
     if (history.replaceState) history.replaceState(history.state, "", location.pathname + location.search + "#lib/" + code);
@@ -442,7 +492,10 @@
   function doOpen(code, focus) {
     var c = byCode[code];
     if (!drawer.el) drawer.el = build();
-    if (drawer.code !== code) drawer.ret = c.querySelector(".lc-a");
+    if (!drawer.code) {   // 从关着的状态打开：记下关上后焦点回哪（L15：从分位地图的竖条打开的，回那根竖条）
+      var f0 = document.activeElement, sq = f0 && f0.closest && f0.closest(".pm-s[data-code]");
+      drawer.ret = sq && sq.getAttribute("data-code") === code ? sq : c.querySelector(".lc-a");
+    } else if (drawer.code !== code) drawer.ret = (drawer.ret && drawer.ret.closest && drawer.ret.closest(".pm-s") && sqBy[code]) || c.querySelector(".lc-a");
     drawer.code = code;
     cards.forEach(function (x) { x.classList.toggle("is-sel", x === c); });
     doc.classList.add("ldr-open");
@@ -452,8 +505,9 @@
     // 卡片滚到可见处（抽屉盖住右侧时留在左边可见的部分）
     var r = c.getBoundingClientRect();
     if (r.top < 0 || r.bottom > window.innerHeight) c.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    // 焦点移到标题时读屏会读标题，不再另外播报（L15：原来两样都做，读两遍）；焦点留在原处时才播报
     if (focus !== false) $("ldr-t").focus({ preventScroll: true });
-    say("详情：" + code + " " + nameOf(code));
+    else say("详情：" + code + " " + nameOf(code));
   }
   function close(restore) {
     if (!drawer.el || drawer.el.hidden) return;
@@ -465,7 +519,8 @@
     var back = drawer.ret;
     drawer.code = null;
     if (history.replaceState && /^#lib\//.test(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + "#lib");
-    if (restore && back) back.focus({ preventScroll: false });
+    // 要回去的卡片或竖条已被筛掉（看不见）时，焦点回搜索框，不掉到 body（L6）
+    if (restore) (back && back.offsetParent !== null ? back : qInput).focus({ preventScroll: false });
   }
 
   function interp(code, r, row, f) {
@@ -501,7 +556,7 @@
       + "<div><dt>常规理解</dt><dd>" + esc(dir) + "</dd></div>"
       + "<div><dt>历史证据</dt><dd>" + esc(icTxt) + (read ? '<span class="ldr-sub">' + esc(read) + "</span>" : "") + "</dd></div>"
       + "<div><dt>两者是否一致</dt><dd>" + esc(dc || "—") + "</dd></div>"
-      + '<div><dt>证据星级</dt><dd><span class="pips" role="img" aria-label="证据 ' + stars + ' 星（共 3 星）">'
+      + '<div><dt>证据星级</dt><dd><span class="pips" role="img" aria-label="证据 ' + stars + ' 星（共 3 星）" title="证据 ' + stars + ' 星（共 3 星）">'
       + [0, 1, 2].map(function (i) { return "<i" + (i < stars ? ' class="on"' : "") + "></i>"; }).join("") + "</span>" + checksHtml(res) + "</dd></div>"
       + "</dl></section>";
   }
@@ -549,9 +604,12 @@
       }).join("") + "</ul></section>";
   }
 
+  // 每次重画领一个令牌，数据回来时令牌已经过时（期间又换了指标、持有期或标的，包括 A → B → A 连按）就不再写入（12-09 L6）
   function renderDrawer(code, fresh) {
     var c = byCode[code], r = IDX ? IDX.rows[code] : null;
     if (!c) return;
+    var tok = drawer.tok = (drawer.tok || 0) + 1;
+    var isCur = function () { return tok === drawer.tok && drawer.code === code; };
     var a = drawer.el, body = $("ldr-b");
     var list = visibleCodes(), i = list.indexOf(code);
     $("ldr-t").innerHTML = '<span class="lc-c">' + esc(code) + "</span>" + esc(nameOf(code));
@@ -559,27 +617,36 @@
     $("ldr-i").textContent = i >= 0 ? (i + 1) + " / " + list.length : "";
     disposeCharts();
     // 先放卡片上已有的读数（不等数据文件），数据到了再补全
-    var top = c.querySelector(".lc-a").cloneNode(true);
-    [].forEach.call(top.querySelectorAll(".lc-c, .lc-n, .lc-sp"), function (x) { x.remove(); });
+    // 读数块是普通的块，不是链接（L1：原来复制的是卡片的 <a>，去掉 href 后仍带链接的下划线，看着能点其实点不了）
+    var src = c.querySelector(".lc-a").cloneNode(true);
+    [].forEach.call(src.querySelectorAll(".lc-c, .lc-n, .lc-sp"), function (x) { x.remove(); });
+    var top = document.createElement("div");
+    top.className = "ldr-cardin";
+    while (src.firstChild) top.appendChild(src.firstChild);
     body.innerHTML = '<section class="ldr-s ldr-now"><div class="ldr-card"></div><p class="ldr-int" id="ldr-int"></p></section>'
       + '<div class="ldr-load" id="ldr-load"><p class="ldr-sk"></p><p class="ldr-sk"></p><p class="ldr-sk"></p></div>';
-    body.querySelector(".ldr-card").appendChild(top);
-    top.removeAttribute("href");
-    top.className = "ldr-cardin";
+    var box = body.querySelector(".ldr-card");
+    box.appendChild(top);
+    box.classList.toggle("is-hot", c.classList.contains("is-hot"));   // 极端档：与卡片同一种荧光黄描边
     if (fresh) body.scrollTop = 0;
-    if (!IDX) { withIdx(function () { if (drawer.code === code) renderDrawer(code, fresh); }); return; }
-    var g = r.g, sg = r.src_g, src = r.src;
     var fail = function () {
-      if (drawer.code !== code) return;
+      if (!isCur()) return;
       var ld = $("ldr-load");
       if (ld) ld.innerHTML = '<p class="ldr-err">' + icon("alert") + '<span>详情数据没有加载成功。</span><button type="button" class="lb-clr" id="ldr-retry">重试</button></p>';
       var rb = $("ldr-retry");
-      if (rb) rb.addEventListener("click", function () { renderDrawer(code, false); });
+      if (rb) rb.addEventListener("click", function () {
+        var t = $("ldr-t");   // 重画会删掉「重试」按钮：焦点先放到抽屉标题上，不掉到页面最前（12-09 复核 B）
+        if (t) t.focus({ preventScroll: true });
+        renderDrawer(code, false);
+      });
+      say("详情数据没有加载成功，可以点「重试」");
     };
+    if (!IDX) { withIdx(function () { if (isCur()) renderDrawer(code, fresh); }, fail); return; }   // L5：索引没加载成功也给「重试」
+    var g = r.g, sg = r.src_g, src = r.src;
     withGroup(g, function () {
       withGroup(sg, function () {
         withBase(function () {
-          if (drawer.code !== code) return;
+          if (!isCur()) return;
           fill(code, r, D[g][code], D[sg][src]);
         }, fail);
       }, fail);
@@ -697,7 +764,9 @@
     var same = 0;
     b.forEach(function (x) { if (x === kNow) same++; });
     if ($("ldr-s2")) $("ldr-s2").textContent = kNow == null ? "" : "区间内读数在这一档的有 " + same + " 天（点），线为" + IDX.targets[S.t] + "收盘。";
-    withEc(function (E) { ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r); }, function () { svgCharts(dates, v, p, b, close, kNow, unit, labels); });
+    // 图表库第一次加载期间又换了指标：旧指标的回调不再画（12-09 复核 B：原来会画进新指标的图框、和新图的配置合在一起）
+    var tk = drawer.tok, cur = function () { return tk === drawer.tok && drawer.code === code; };
+    withEc(function (E) { if (cur()) ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r); }, function () { if (cur()) svgCharts(dates, v, p, b, close, kNow, unit, labels); });
   }
   function baseOpt() {
     var c = colors();
@@ -717,6 +786,8 @@
   }
   function ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r) {
     var c = colors();
+    ["ldr-c1", "ldr-c2", "ldr-c3"].forEach(function (id) { var x = $(id), o = x && E.getInstanceByDom(x); if (o) o.dispose(); });   // 同一个图框上不留旧实例
+
     var hasP = r.kind === "pct" && p.length;
     // 图 1：读数（上）与分位（下），十字线联动；分位档用淡灰分层
     var box1 = $("ldr-c1");
@@ -845,7 +916,7 @@
     if (drawer.code && location.hash === "#lib/" + code) { e.preventDefault(); open(code, true); }
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && drawer.code && drawer.el && !drawer.el.contains(e.target) && active()) close(true);
+    if (e.key === "Escape" && drawer.code && drawer.el && !drawer.el.contains(e.target) && active() && !overlayOpen()) close(true);
   });
 
   // ---------------------------------------------------------------- 目录随滚动高亮当前二级（标签格越过工具条下沿即算进入）
@@ -872,12 +943,13 @@
         g = sec.getAttribute("data-g");
       }
       if (g === cur) return;
+      var a = g && links[g];
+      // 先读后写（12-09 L15）：原来先改 aria-current 再量位置，每次换组都多一次强制重算样式
+      var nr = a && nav.getBoundingClientRect(), ar = a && a.getBoundingClientRect();   // 只滚目录自己，不动页面
       if (cur && links[cur]) links[cur].removeAttribute("aria-current");
       cur = g;
-      var a = g && links[g];
       if (!a) return;
       a.setAttribute("aria-current", "true");
-      var nr = nav.getBoundingClientRect(), ar = a.getBoundingClientRect();   // 只滚目录自己，不动页面
       if (ar.top < nr.top) nav.scrollTop -= nr.top - ar.top + 8;
       else if (ar.bottom > nr.bottom) nav.scrollTop += ar.bottom - nr.bottom + 8;
     }
@@ -947,7 +1019,15 @@
   // ---------------------------------------------------------------- 起步
   doc.classList.add("lib-js");
   syncControls();
-  if (S.h !== DEF.h || S.t !== DEF.t || filtering()) withIdx(function () { paintAll(); applyFilters(false); });
+  if (S.h !== DEF.h || S.t !== DEF.t || filtering()) withIdx(function () { paintAll(); applyFilters(false); }, function () {
+    // 地址里带了持有期、标的或筛选，但卡片切换数据没加载成功：按钮退回卡片上画着的默认值，搜索词等照常生效（12-09 复核 B）
+    var chg = S.h !== drawn.h || S.t !== drawn.t;
+    S.h = drawn.h; S.t = drawn.t;
+    if (S.only === "hot" || S.only === "strong") S.only = "";
+    S.star = "0";
+    syncControls(); applyFilters(false);
+    if (chg) say(IDX_FAIL + "，卡片上是默认持有期和标的的数");
+  });
   else applyFilters(false);
   if (active()) withIdx(function () {});
   fromHash();

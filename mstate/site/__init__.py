@@ -12,13 +12,13 @@ import re
 from pathlib import Path
 
 from ..model import CIRCLED, cell_levels, neutral_name
-from .fmt import E
+from .fmt import E, reset_tips
 from .icons import icon, sprite, temp_mark, trend_mark
-from .views import (LIB_VIEW, REPO_URL, VIEWS, make_ctx, semantic_status, set_lib_links, small_groups, today_group_prefix, view_breakdown, view_eval,
-                    view_header, view_matrix, view_method, view_overview, view_timeline)
+from .views import (LIB_VIEW, REPO_URL, VIEWS, guide_html, make_ctx, semantic_status, set_lib_links, small_groups, today_group_prefix, view_breakdown,
+                    view_eval, view_header, view_matrix, view_method, view_overview, view_timeline)
 
 from .lib_payload import LIB_ASSETS, card_models, write_lib_assets
-from .lib_view import view_lib
+from .lib_view import _key as lib_key, counts as lib_counts, view_lib
 from .lowfreq_view import VIEW as LOWFREQ_VIEW, view_lowfreq, write_lowfreq_assets
 from .oversold_view import ASSETS as OVS_ASSETS, VIEW as OVS_VIEW, view_oversold, write_oversold_assets
 from .payload import chart_payload, to_js
@@ -52,17 +52,56 @@ def _now_chip(ctx, compact=False) -> str:
     sep = '<span class="sr">，</span>'
     st = (f'<span class="sr">，{E(ptxt)}</span>' if ptxt else "") if kind == "plain" else f'<span class="nc-s nc-{kind}">{sep}{E(ptxt)}</span>'
     return (f'<a class="nowchip{" compact" if compact else ""}" href="#today">'
-            f'<span class="nc-k">截止日<span class="sr">状态：</span></span><span class="nc-c">{trend_mark(tl)}{temp_mark(ml)}<b>{CIRCLED[c - 1]} {E(neutral_name(c))}</b></span>{st}</a>')
+            # 12-09 复核 A：原来只写「截止日」，下面却是状态不是日期 → 写成「截止日状态」
+            f'<span class="nc-k">截止日状态<span class="sr">：</span></span><span class="nc-c">{trend_mark(tl)}{temp_mark(ml)}<b>{CIRCLED[c - 1]} {E(neutral_name(c))}</b></span>{st}</a>')
 
 
-def _nav(cls: str, views, short=False) -> str:
-    items = "".join(
-        f'<li{" class=nv-lib" if vid == LIB_VIEW[0] else " class=nv-lq" if vid == LOWFREQ_VIEW[0] else " class=nv-ovs" if vid == OVS_VIEW[0] else ""}>'
-        f'<a href="#{vid}" data-view="{vid}">'
-        + (f'<span class="nv-n">{n}</span>' if not short else "")
-        + f'{icon(ic, "ic nv-i")}<span class="nv-t">{E(s if short else t)}</span></a></li>'
-        for vid, n, t, s, ic in views)
-    return f'<ol class="{cls}">{items}</ol>'
+def _badge(b) -> str:
+    """导航角标（12-09 我提议、用户审批计划时同意）：(看得见的数字, 读屏读的话, 是否需要注意)。需要注意的用荧光黄，与页内同一个数同源。"""
+    if not b:
+        return ""
+    txt, say, hot, key = b
+    # title：鼠标停在角标上看得到它是什么数（12-09 复核 A：「1」「28」没有单位）
+    return (f'<span class="nv-b{" is-hot" if hot else ""}" data-badge="{key}" title="{E(say)}"><span aria-hidden="true">{E(txt)}</span>'
+            f'<span class="sr">，{E(say)}</span></span>')
+
+
+def _li(v, short=False, badges=None) -> str:
+    vid, n, t, s, ic = v
+    cls = " class=nv-lib" if vid == LIB_VIEW[0] else " class=nv-lq" if vid == LOWFREQ_VIEW[0] else " class=nv-ovs" if vid == OVS_VIEW[0] else ""
+    return (f'<li{cls}><a href="#{vid}" data-view="{vid}">'
+            + (f'<span class="nv-n">{n}</span>' if not short else "")
+            + f'{icon(ic, "ic nv-i")}<span class="nv-t">{E(s if short else t)}</span>{_badge((badges or {}).get(vid))}</a></li>')
+
+
+def _nav(cls: str, views, short=False, badges=None) -> str:
+    return f'<ol class="{cls}">{"".join(_li(v, short, badges) for v in views)}</ol>'
+
+
+TAB_MAIN = ("today", "oversold", "lib", "timeline")   # 手机底部导航只放 4 页 + 「更多」（12-09：9 格每格只有 40px 宽，低于 44px 的触控下限）
+
+
+def _tabs(views, badges) -> str:
+    main = [v for k in TAB_MAIN for v in views if v[0] == k]
+    rest = [v for v in views if v[0] not in TAB_MAIN]
+    more = "".join(_li(v, False, badges) for v in rest)
+    return (f'<ol class="tabs">{"".join(_li(v, True, badges) for v in main)}'
+            f'<li class="tb-more"><button type="button" class="tb-mb" popovertarget="more-menu">'   # 不标 aria-haspopup：这是一组链接，不是带方向键的菜单；popovertarget 自带 aria-expanded（12-09 复核 B）
+            f'{icon("more", "ic nv-i")}<span class="nv-t">更多</span></button></li></ol>'
+            f'<div class="more-menu" id="more-menu" popover role="group" aria-label="其余页面"><ol>{more}</ol>'
+            f'<a class="mm-help" href="#help" data-guide>{icon("help", "ic nv-i")}<span>怎么看</span></a></div>')
+
+
+def _badges(oversold, cards) -> dict:
+    b = {}
+    if oversold is not None:
+        from .oversold_view import lv_name
+        lv = int(oversold.lv["level"].iloc[-1])
+        b[OVS_VIEW[0]] = (str(lv), f"今天{lv_name(oversold.cfg, lv)}" if lv else "今天未到超跌一级", lv > 0, "ovs")
+    if cards:
+        k = lib_counts(cards, lib_key())
+        b[LIB_VIEW[0]] = (str(k["hot"]), f"极端档 {k['hot']} 个", k["hot"] > 0, "lib")
+    return b
 
 
 def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None, oversold=None):
@@ -71,6 +110,7 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     lib：mstate.site.lib_payload.load_lib 的结果；没有时网站与以前相同。
     lowfreq：mstate.site.lowfreq_view.load_lowfreq 的结果；有它时在最后加「低频信号」页（用户 12-08 要求上线），没有时不加。"""
     docs.mkdir(parents=True, exist_ok=True)
+    reset_tips()   # 提示的 id 从 tip-1 起编，同样的输入每次生成逐字节相同
     ctx = make_ctx(out, ind, pct_df, ev, info, p)
     views = list(VIEWS)
     cards = card_models(lib) if lib is not None else []
@@ -117,9 +157,11 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     # newline="\n"：在 Windows 上生成也写 LF，两侧生成的文件逐字节相同（版本戳按文件字节算）
     (docs / "chart-data.js").write_text(to_js(chart_payload(ctx, extra)), encoding="utf-8", newline="\n")
     ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ASSETS}
+    badges = _badges(oversold, cards)
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())
             .replace("{{NOW}}", _now_chip(ctx)).replace("{{NOW_M}}", _now_chip(ctx, compact=True))
-            .replace("{{NAV}}", _nav("nav", views)).replace("{{TABS}}", _nav("tabs", views, short=True))
+            .replace("{{NAV}}", _nav("nav", views, badges=badges)).replace("{{TABS}}", _tabs(views, badges))
+            .replace("{{GUIDE}}", guide_html(views)).replace("{{HELP}}", icon("help"))
             .replace("{{LIBJS}}", (f'<script src="lib.js?v={ver["lib.js"]}" data-idx="lib-index.js?v={ver["lib-index.js"]}" '
                                    f'data-dir="lib/" defer onerror="document.documentElement.classList.add(\'lib-off\')"></script>')
                          if lib is not None else "")   # lib.js 加载失败：收起工具条，卡片里露出公式（同关掉脚本）
@@ -156,15 +198,19 @@ TEMPLATE = """<!doctype html>
     <div class="brand">{{MX}}<div><h1>A股全市场状态</h1><p>方案 v3.1 · 3×3&nbsp;网格</p></div></div>
     {{NOW}}
     <nav aria-label="视图">{{NAV}}</nav>
+    <a class="side-help" href="#help" data-guide>{{HELP}}<span>怎么看</span><kbd aria-hidden="true">?</kbd></a>
     <div class="side-foot">
+      <p class="sf-snap">{{CAL}}截至 {{ASOF}} · 一次性快照，不自动更新</p>
       <p><a class="lk" href="{{REPO}}">代码与说明{{EXT}}</a></p>
     </div>
   </aside>
   <header class="mtop">
     <div class="mtop-r"><h1 class="mtop-b">{{MX}}<b>A股全市场状态</b></h1><span class="mtop-d">截至 {{ASOF}} · 快照</span></div>
     {{NOW_M}}
+    <a class="mtop-help" href="#help" data-guide aria-label="怎么看">{{HELP}}</a>
   </header>
   <main id="main" class="main" tabindex="-1">
+{{GUIDE}}
 {{BODY}}
   </main>
   <script>(function(){var d=document.documentElement;try{var t=document.getElementById(decodeURIComponent(location.hash.slice(1))),v=t&&t.closest(".view"),a=document.querySelector(".view.is-active");if(v&&a&&v!==a){a.classList.remove("is-active");v.classList.add("is-active")}}catch(e){}d.classList.remove("deep")})()</script>

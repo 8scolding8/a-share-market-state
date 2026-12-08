@@ -473,8 +473,10 @@ def scale(lo, hi, v, zones, ticks, sign=False, exits=(), tick_note=None) -> str:
     tk = "".join(f'<i class="sc-t" style="left:{pos(u):.2f}%"></i>' for u in ticks)
     ex = "".join(f'<i class="sc-x" style="left:{pos(u):.2f}%"></i>' for u in exits)
     mk = "" if isnan(v) else f'<b class="sc-m" style="left:{min(max(pos(v), 0), 100):.2f}%"></b>'
+    # tick_note 放在 lo 处时左对齐（12-09 复核 A：「过渡区」原来居中在 0.15 处、正好压在大号读数下面，会被读成「现在在过渡区」）
+    n0 = ' class="sc-n0"' if tick_note and tick_note[0] <= lo else ""
     up = ("".join(f'<span style="left:{pos(u):.2f}%">退出 {num(u, 2, sign and u > 0)}</span>' for u in exits)
-          + (f'<span style="left:{pos(tick_note[0]):.2f}%">{E(tick_note[1])}</span>' if tick_note else ""))
+          + (f'<span{n0} style="left:{pos(tick_note[0]):.2f}%">{E(tick_note[1])}</span>' if tick_note else ""))
     lab = "".join(f'<span style="left:{pos(u):.2f}%">{num(u, 0 if u in (lo, hi) else 2, sign and u > 0)}</span>' for u in (lo, *ticks, hi))
     return (f'<div class="sc" aria-hidden="true"><div class="sc-u">{up}</div>'
             f'<div class="sc-tr"><span class="sc-zs">{z}</span>{tk}{ex}{mk}</div><div class="sc-l">{lab}</div></div>')

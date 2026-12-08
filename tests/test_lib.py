@@ -216,7 +216,8 @@ def test_view_has_every_code_once_and_quiet_pending(lib, cards):
         assert h.count(f'href="#lib/{c}"') == 2                      # 卡片一处、分位地图一处
     pend = re.search(r'<li id="lib/MS-20-02".*?</a>', h).group(0)   # 卡片正面（不含可展开的公式原文）
     assert "lc-v" not in pend and "分位" not in pend and "data-fact" not in pend and "待接入" in pend
-    assert 'class="lc is-hot"' in h and h.count("is-hot") == 4        # F1、F4、F8、F9
+    assert 'class="lc is-hot"' in h and h.count('class="lc is-hot"') == 4   # F1、F4、F8、F9
+    assert 'class="lb-kc is-hot" data-k="hot"' in h and h.count("is-hot") == 5   # 页头「极端档」格（12-09）
     stale = re.search(r'<li id="lib/MS-21-03".*?</li>', h).group(0)
     assert "数据到 2024-08-16" in stale and "部分覆盖" in stale
     assert "方向存疑" in re.search(r'<li id="lib/MS-01-03".*?</li>', h).group(0)

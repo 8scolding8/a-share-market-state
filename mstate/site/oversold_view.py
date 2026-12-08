@@ -5,6 +5,8 @@
 - 试算器（docs/oversold.js，用户 12-08 要求给经理自己调门槛）进到本页时才加载 docs/oversold-data.js，按所选门槛重算表格和图上的底色。
   图的几何参数写在 SVG 的 data-* 上，脚本按同一套公式重画，两边一致由 tests/test_oversold.py 和交付时的 node 对账保证。
 - 颜色只用 style.css 的令牌（ovs- 前缀），不写色值。
+- 文字（12-09 精简，用户要求删掉不必要的描述）：页面上只留级别、读数、门槛表、试算器和防误读的短标签；
+  说明原文一字不改收进提示（fmt.tip）或折叠，口径表和「请经理确认」收进折叠。读数行和摘要改成两行短事实，docs/oversold.js 同步。
 """
 from __future__ import annotations
 
@@ -14,13 +16,15 @@ from pathlib import Path
 
 import numpy as np
 
-from .fmt import E, isnan, num, pct, ret_cls, table
+from .fmt import E, isnan, num, pct, ret_cls, table, tip
 from .icons import icon
 from .views import state_mark
 
 VIEW = ("oversold", "超跌分级", "超跌", "oversold")   # id、标题、短名、图标；编号由 build_site 按位置给
 ASSETS = ("oversold.js", "oversold-data.js")
 CN_NUM = {1: "一", 2: "二", 3: "三"}
+# 图的操作说明（12-09 精简：页面上不再常驻；读屏经 #ovs-help 仍念得到，看得见的人点「图怎么操作」的 ⓘ）
+OPS = "鼠标移到图上看某一天；键盘聚焦图后用 ← → 逐日、Shift 加 ← → 每次 20 日、Home / End 到两头。"
 
 # 图的几何（viewBox 单位）；docs/oversold.js 从 SVG 的 data-* 读同一组数
 W, H = 960, 300
@@ -64,6 +68,17 @@ def applied(cfg: dict) -> dict:
     }
 
 
+def applied_cell(cfg: dict, n: int) -> str:
+    """框架对照表「看板现在的算法」一格：条件本身 + 防误读的短标签，出处那半句（applied 原文）进提示。"""
+    names = cfg["categories"]
+    l2 = "、".join(names[c] for c in cfg["level2_cats"])
+    q = lambda t: f'<span class="tag-q">{E(t)}</span>'  # noqa: E731
+    body = {1: E(f"任一类 ≥ {cfg['level1_min']} 个指标进入 {_tp(cfg['tail'])} 分位") + q("同原文"),
+            2: E(f"{l2}三类各 ≥ 1 个指标进入 {_tp(cfg['tail'])} 分位") + q("不看综合分位"),
+            3: E(f"≥ {cfg['level3_min']} 个指标进入 {_tp(cfg['extreme_tail'])} 分位") + q("x 待经理确认") + q("右侧确认暂缓")}[n]
+    return body + tip(E(applied(cfg)[n]), f"{CN_NUM[n]}级的算法和出处")
+
+
 def cond_short(cfg: dict, n: int, x=None, tail=None, ext=None) -> str:
     x = cfg["level3_min"] if x is None else x
     tail = cfg["tail"] if tail is None else tail
@@ -103,12 +118,13 @@ def _now(o) -> str:
     names = cfg["categories"]
     hit = [f"{names[c]} {int(k5[c])} 个" for c in o.cats if int(k5[c])]
     none = [names[c] for c in o.cats if not int(k5[c])]
-    s5 = ("进入 " + _tp(cfg["tail"]) + " 分位的：" + "、".join(hit) if hit else "没有指标进入 " + _tp(cfg["tail"]) + " 分位")
-    s0 = ("；" + "、".join(none) + "类没有" if hit and none else "")
+    s5 = ("进入 " + _tp(cfg["tail"]) + " 分位：" + "、".join(hit) if hit else "没有指标进入 " + _tp(cfg["tail"]) + " 分位")
+    s0 = (" · " + "、".join(none) + "类没有" if hit and none else "")
     big = lv_name(cfg, lv) if lv else "未到超跌一级"
+    # 原来一句话（分号连接），拆成两行短事实（12-09 精简），数字不变
     return (f'<div class="ovs-now ovs-l{lv}"><span class="ovs-badge" aria-hidden="true">{lv}</span>'
             f'<div><p class="ovs-now-k">截至 {E(o.asof)}</p><p class="ovs-now-v">{E(big)}</p>'
-            f'<p class="ovs-now-d">{E(s5 + s0)}；进入 {_tp(cfg["extreme_tail"])} 分位的 {n1} 个（三级要 ≥ {cfg["level3_min"]} 个）。</p></div></div>')
+            f'<p class="ovs-now-d md-ln"><span>{E(s5 + s0)}</span><span>进入 {_tp(cfg["extreme_tail"])} 分位 {n1} 个 · 三级要 ≥ {cfg["level3_min"]} 个</span></p></div></div>')
 
 
 def _frame_table(o) -> str:
@@ -120,7 +136,7 @@ def _frame_table(o) -> str:
     for x in cfg["frame"]["levels"]:
         n = int(x["level"])
         ok = bool(last[f"l{n}"])
-        rows.append([(f'{E(x["name"])}', "ovs-cur" if n == cur else ""), E(x["rule"]), E(ap[n]), E(x["action"]), state_mark(ok)])
+        rows.append([(f'{E(x["name"])}', "ovs-cur" if n == cur else ""), E(x["rule"]), applied_cell(cfg, n), E(x["action"]), state_mark(ok)])
     return table(["级别", "框架原文 · 标准", "看板现在的算法", "框架原文 · 操作", "今天"], rows, cls="ovs-ft", label="超跌分级：框架原文与看板算法")
 
 
@@ -143,8 +159,10 @@ def _check_table(o) -> str:
             f"一级\n本类 ≥ {cfg['level1_min']} 个进 {_tp(cfg['tail'])}", f"二级\n本类 ≥ 1 个进 {_tp(cfg['tail'])}"]
     t = table(head, rows, cls="narrow ovs-ck", num_cols=(1, 2, 3), label="今天的逐条条件")
     n1 = int(k1.sum())
-    l3 = (f'<p class="fig-sum">三级：进入 {_tp(cfg["extreme_tail"])} 分位的指标合计 <b>{n1}</b> 个，门槛 ≥ {cfg["level3_min"]} 个 → '
-          f'{"满足" if bool(last["l3"]) else "不满足"}。一级任一类满足即可，二级要三类都满足；右侧确认暂缓，不参与判定。</p>')
+    # 两行短事实（12-09 精简）；原来第二句原文进提示
+    l3 = (f'<p class="fig-sum md-ln"><span>三级：进入 {_tp(cfg["extreme_tail"])} 分位的指标合计 <b>{n1}</b> 个 · 门槛 ≥ {cfg["level3_min"]} 个 → '
+          f'{"满足" if bool(last["l3"]) else "不满足"}</span>'
+          f'<span>一级任一类满足即可 · 二级要三类都满足 · 右侧确认暂缓{tip(E("一级任一类满足即可，二级要三类都满足；右侧确认暂缓，不参与判定。"), "一级、二级怎么算满足")}</span></p>')
     return t + l3
 
 
@@ -170,7 +188,8 @@ def _cards(o, lib_codes) -> str:
         top, rest = mem[:5], mem[5:]
         more = (f'<details class="ovs-more"><summary>其余 {len(rest)} 个</summary><ul>{"".join(li(m) for m in rest)}</ul></details>' if rest else "")
         out.append(f'<div class="ovs-cat">{head}<ul>{"".join(li(m) for m in top)}</ul>{more}</div>')
-    return (f'<p class="fig-sum">每类按今天统一方向后的分位从小到大排（越小越超跌），{_tp(ext)} 以内加粗描边，{_tp(tail)} 以内加底色；点名字看 08 页的卡片。</p>'
+    long = f"每类按今天统一方向后的分位从小到大排（越小越超跌），{_tp(ext)} 以内加粗描边，{_tp(tail)} 以内加底色；点名字看 08 页的卡片。"
+    return (f'<p class="fig-sum">分位从小到大 · {_tp(ext)} 以内加粗描边 · {_tp(tail)} 以内加底色{tip(E(long), "这几列怎么读")}</p>'
             f'<div class="ovs-cats">{"".join(out)}</div>')
 
 
@@ -265,8 +284,9 @@ def _readout(o, i: int) -> str:
     lv = int(o.lv["level"].iloc[i])
     k5 = o.k[cfg["tail"]].iloc[i]
     parts = "、".join(f'{cfg["categories"][c]} {int(k5[c])}' for c in o.cats)
-    return (f'<b>{o.dates[i].date()}</b> · 中证全指 {num(float(o.close["WA"].iloc[i]), 0)} · {E(lv_name(cfg, lv) if lv else "未到一级")}'
-            f' · 进入 {_tp(cfg["tail"])}：{parts} · 进入 {_tp(cfg["extreme_tail"])}：{int(o.n_ext().iloc[i])} 个')
+    # 两行短事实（12-09 精简）；docs/oversold.js 的 readout() 同一写法
+    return (f'<span><b>{o.dates[i].date()}</b> · 中证全指 {num(float(o.close["WA"].iloc[i]), 0)} · {E(lv_name(cfg, lv) if lv else "未到一级")}</span>'
+            f'<span><span class="sr">，</span>进入 {_tp(cfg["tail"])}：{parts} · 进入 {_tp(cfg["extreme_tail"])}：{int(o.n_ext().iloc[i])} 个</span>')
 
 
 def stats_rows(o, tgt: str) -> list:
@@ -358,8 +378,9 @@ def summary_line(o) -> str:
     cfg = o.cfg
     s = o.st[3]
     lv = int(o.lv["level"].iloc[-1])
-    return (f'按现行门槛（{E(cond_short(cfg, 3))}；一级、二级看 {_tp(cfg["tail"])} 分位）：三级 {s["days"]} 天、{s["episodes"]} 段，'
-            f'每年约 {num(s["per_year"], 1)} 段；今天为{E(lv_name(cfg, lv) if lv else "未到一级")}。')
+    # 两行短事实（12-09 精简）；docs/oversold.js 改门槛后按同一写法重写
+    return (f'<span>按现行门槛（{E(cond_short(cfg, 3))} · 一级、二级看 {_tp(cfg["tail"])} 分位）</span><span>三级 {s["days"]} 天 · {s["episodes"]} 段 · '
+            f'每年约 {num(s["per_year"], 1)} 段 · 今天为{E(lv_name(cfg, lv) if lv else "未到一级")}</span>')
 
 
 def _method(o) -> str:
@@ -384,7 +405,10 @@ def _method(o) -> str:
                      f"统计按条件算，同一天满足二级和三级时两行都计入", "我定；进场与 08 页相同"],
         ["起止", f"{o.dates[0].date()}（四类都有分位的第一天）至 {o.asof}；{len(o.mem)} 个指标全部有分位从 {full.date()} 起，之前的日子参与的指标少一些", "数据"],
     ]
-    return table(["项目", "做法", "出处"], [[E(a), E(b), E(c)] for a, b, c in rows], cls="ovs-mt", label="超跌分级的口径与出处")
+    t = table(["项目", "做法", "出处"], [[E(a), E(b), E(c)] for a, b, c in rows], cls="ovs-mt", label="超跌分级的口径与出处")
+    # 口径表原样收进折叠（12-09 精简）；标题行写项目数
+    return (f'<details class="disc" id="ovs-med"><summary>{icon("chevron")}{len(rows)} 项做法<span class="st-s">每项写明出处</span></summary>'
+            f'{t}</details>')
 
 
 def _ask(o) -> str:
@@ -402,7 +426,11 @@ def _ask(o) -> str:
          f"它统一方向后为 {pct(float(u34), 1)}，在另一端。急跌日个股分化反而变大，要不要改方向或不计入。</li>") if not isnan(float(u34)) else "",
         f"<li><b>价格类偏重</b>：{names['OS-01']}类有 {npx} 个指标，其中加权与等权、不同天数的涨跌幅很接近，一次急跌常同时进好几个；三级的「x 个」因此偏向价格类。</li>",
     ]
-    return f'<ul class="rules">{"".join(items)}</ul>'
+    items = [x for x in items if x]
+    # 折叠的标题行列出各条的题目（12-09 精简：原文收进折叠，经理一眼看到有哪几件事）
+    titles = [x.split("<b>", 1)[1].split("</b>", 1)[0] for x in items]
+    return (f'<details class="disc" id="ovs-askd"><summary>{icon("chevron")}{len(items)} 条<span class="st-s">{" · ".join(titles)}</span></summary>'
+            f'<ul class="rules">{"".join(items)}</ul></details>')
 
 
 # ---------------------------------------------------------------------- 资源与页面
@@ -435,12 +463,14 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
             "口径按经理 12-08 通知；没有接入 01–06 的状态判断。")
     head = view_header(vid, n, title, desc, o.asof)
     tgt = "WA"
+    caveat = (f"门槛是用同一段历史挑的，段数也少（三级每年约一段），平均数容易被一两段左右；{str(cfg['oos_split'])[:4]} 年及以前的段数尤其少。"
+              "只陈述历史上的读数，不构成投资建议。")
     return (f'<section id="{vid}" class="view" aria-labelledby="h-{vid}" data-title="{title}">' + head + f"""
   <div class="doc ovs">
-  <section class="sec" aria-labelledby="ovs-h-now"><h3 id="ovs-h-now" class="st">今天</h3>
+  <section class="sec" aria-labelledby="ovs-h-now"><h3 id="ovs-h-now" class="st">今天<span class="ovs-n">口径按经理 12-08 通知 · 没有接入 01–06 的状态判断</span></h3>
   {_now(o)}
   {_frame_table(o)}
-  <p class="note">「框架原文」两列照《框架(1).xlsx》判定标准第 10–13 行抄录，不改字；「看板现在的算法」是实际计算用的口径，出处见页末。</p></section>
+  <p class="note">框架原文 = 《框架(1).xlsx》判定标准第 10–13 行{tip(E("「框架原文」两列照《框架(1).xlsx》判定标准第 10–13 行抄录，不改字；「看板现在的算法」是实际计算用的口径，出处见页末。"), "两列的出处")}</p></section>
   <section class="sec" aria-labelledby="ovs-h-ck"><h3 id="ovs-h-ck" class="st">逐条条件</h3>
   {_check_table(o)}
   {_cards(o, lib_codes)}</section>
@@ -448,19 +478,20 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
   {_legend(o)}
   <div class="ovs-fig" id="ovs-fig" tabindex="0" role="group" aria-label="超跌级别走势" aria-describedby="ovs-read">{_chart(o)}</div>
   <p class="ovs-read" id="ovs-read">{_readout(o, len(o.dates) - 1)}</p>
-  <p class="note ovs-js" id="ovs-help">鼠标移到图上看某一天；键盘聚焦图后用 ← → 逐日、Shift 加 ← → 每次 20 日、Home / End 到两头。</p></section>
-  <section class="sec" aria-labelledby="ovs-h-st"><h3 id="ovs-h-st" class="st">历史上的表现<span class="ovs-n">每段第一天次日收盘进场；只算已满期的段</span></h3>
+  <p class="sr" id="ovs-help">{E(OPS)}</p>
+  <p class="note ovs-js ovs-ops">图怎么操作{tip(E(OPS), "超跌级别走势怎么操作")}</p></section>
+  <section class="sec" aria-labelledby="ovs-h-st"><h3 id="ovs-h-st" class="st">历史上的表现<span class="ovs-n">每段第一天次日收盘进场 · 只算已满期的段</span></h3>
   {_controls(o)}
-  <p class="fig-sum" id="ovs-sum" aria-live="polite">{summary_line(o)}</p>
+  <p class="fig-sum md-ln" id="ovs-sum" aria-live="polite">{summary_line(o)}</p>
   <div id="ovs-stats">{table(stats_head(cfg), stats_rows(o, tgt), cls="ovs-st", num_cols=(1, 2, 3, 4, 5, 6, 7, 8), label="各级的历史表现")}</div>
   <div class="ovs-eps" id="ovs-eps">{_eps_table(o, 3, tgt)}{_eps_table(o, 2, tgt)}</div>
-  <p class="callout">{icon("info")}<span>门槛是用同一段历史挑的，段数也少（三级每年约一段），平均数容易被一两段左右；{str(cfg["oos_split"])[:4]} 年及以前的段数尤其少。只陈述历史上的读数，不构成投资建议。</span></p>
-  <h4 class="ovs-h4">三级的 x 取多少<span class="ovs-d">进入 {_tp(cfg['extreme_tail'])} 分位的指标 ≥ x 个；平均 · 上涨概率；加粗的是现行</span></h4>
+  <p class="note ovs-caveat"><span class="tag-q">样本少</span><span class="tag-q">门槛按同段历史挑</span>{tip(E(caveat), "读这张表要注意")}</p>
+  <h4 class="ovs-h4">三级的 x 取多少<span class="ovs-d">进入 {_tp(cfg['extreme_tail'])} 分位的指标 ≥ x 个 · 平均 · 上涨概率 · 加粗的是现行</span></h4>
   {_x_table(o)}</section>
   <section class="sec" aria-labelledby="ovs-h-me"><h3 id="ovs-h-me" class="st">口径与出处</h3>
   {_method(o)}</section>
   <section class="sec" aria-labelledby="ovs-h-ask"><h3 id="ovs-h-ask" class="st">请经理确认</h3>
   {_ask(o)}</section>
-  <p class="note">用户 12-08 要求把框架的超跌分级做进看板；经理 12-08 通知去掉综合分位、改二级和三级的写法。只陈述读数，不构成投资建议。</p>
+  <p class="note">只陈述读数 · 不构成投资建议{tip(E("用户 12-08 要求把框架的超跌分级做进看板；经理 12-08 通知去掉综合分位、改二级和三级的写法。只陈述读数，不构成投资建议。"), "这一页的来历")}</p>
   </div>
 </section>""")

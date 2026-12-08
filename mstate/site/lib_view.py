@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 from ..lib import evidence as EV
 from .charts import spark_svg
-from .fmt import E, num
+from .fmt import E, num, tip
 from .icons import icon
 from .lib_payload import DEFAULT, counts
 
@@ -40,7 +40,8 @@ def fact_text(f: dict, h: int, no_eval: bool = False) -> str:
 
 def pips(n: int) -> str:
     n = int(n or 0)
-    return (f'<span class="pips" role="img" aria-label="证据 {n} 星（共 3 星）">'
+    # title：鼠标悬停也看得到星数（12-09 L14）；依据在详情「常规理解与历史证据」里
+    return (f'<span class="pips" role="img" aria-label="证据 {n} 星（共 3 星）" title="证据 {n} 星（共 3 星）· 依据见详情">'
             + "".join(f'<i{" class=on" if i < n else ""}></i>' for i in range(3)) + "</span>")
 
 
@@ -209,9 +210,10 @@ def grid_html(cards: list[dict], l2: list[dict]) -> str:
         for g, cs in groups:
             n_re = sum(1 for c in cs if c["reuse"])
             cnt = f'{len(cs)} 个' + (f'（复用 {n_re}）' if n_re else "")
-            note = f'<p class="lb-gnt">{E(g.get("note") or "")}</p>' if g.get("note") else ""
+            # 12-09 精简：框架备注原文进提示；「维度 · 一级」与上面的一级标题重复，只留给读屏（L8，组头吸顶时只占一行）
+            note = tip(E(g["note"]), f'{g["code"]} 框架备注') if g.get("note") else ""
             head = (f'<div class="lb-gh" id="lib-g-{E(g["code"])}" data-g="{E(g["code"])}" tabindex="-1">'
-                    f'<p class="lb-gp">{E(g["dim"])}<span aria-hidden="true"> · </span>{E(g["l1"])}</p>'
+                    f'<p class="lb-gp sr">{E(g["dim"])} · {E(g["l1"])}</p>'
                     f'<h4 id="lgh-{E(g["code"])}"><span class="lb-gc">{E(g["code"])}</span>{E(g["l2"])}</h4>{note}'
                     f'<p class="lb-gn" data-tot="{len(cs)}">{cnt}</p></div>')   # 筛选时 lib.js 改写成「剩几 / 共几 个」，不筛选时恢复原文
             blocks.append(f'<section class="lb-g" aria-labelledby="lgh-{E(g["code"])}" data-g="{E(g["code"])}">{head}'
@@ -219,21 +221,31 @@ def grid_html(cards: list[dict], l2: list[dict]) -> str:
         n = sum(len(cs) for _, cs in groups)
         out.append(f'<section class="lb-l1" data-l1="{E(l1)}" {_l1_var(idx, l1)} aria-labelledby="lb-l1-{i}">'
                    f'<h3 class="lb-l1h" id="lb-l1-{i}">{E(l1)}<span class="lb-l1n">{n} 个</span></h3>{"".join(blocks)}</section>')
-    return f'<div class="lb-grid" id="lib-grid">{"".join(out)}</div>'
+    # 整张卡片网格只占一个 Tab 停留点（lib.js 的 rove）：读屏进来时先听到怎么操作（L3）
+    return (f'<div class="lb-grid" id="lib-grid" role="group" aria-label="指标卡片" aria-describedby="lib-grid-h">{"".join(out)}</div>'
+            '<p id="lib-grid-h" class="sr">方向键在卡片之间移动，Enter 打开详情</p>')
 
 
 def kpis_html(cards: list[dict]) -> str:
     k = counts(cards, _key())
+    # 12-09 复核 A：「极端档」个数是本页要回答的数，原来四格一样重，视线先落在地图的黄块上 → 有极端档时数字加荧光黄字晕（同卡片读数），
+    # 标签旁加提示写明怎么算、与 07 页的范围差在哪（07 只数超跌确认四类）
+    hot_tip = tip(E(f"{k['n']} 个独立指标里，按上面选的持有期和标的：分位在最低一档（≤ {EV.EDGES[1] * 100:g}%，低端）"
+                    f"或最高一档（≥ {EV.EDGES[-1] * 100:g}%，高端），且这一档历史事件 ≥ {EV.MIN_EP} 次；取值类指标出现规定的取值记「触发」。"
+                    "07 超跌分级只数超跌确认四类（OS-01～04）进入低分位的指标，门槛也按它自己的，所以个数不同。"), "极端档怎么算")
     cell = lambda key, lab, val, sub, act: (  # noqa: E731
-        f'<div class="lb-kc" data-k="{key}"><p class="lb-kl">{lab}</p><p class="lb-kv"><b data-kv>{val}</b>'
-        f'<span class="lb-ks" data-ks>{sub}</span></p>{act}</div>')
-    btn = lambda f: f'<button type="button" class="lb-kb" data-filter="{f}" aria-pressed="false">只看这些</button>'  # noqa: E731
+        f'<div class="lb-kc{" is-hot" if key == "hot" and val else ""}" data-k="{key}"><p class="lb-kl">{lab}{hot_tip if key == "hot" else ""}</p>'
+        f'<p class="lb-kv"><b data-kv>{val}</b><span class="lb-ks" data-ks>{sub}</span></p>{act}</div>')
+    # 四个按钮看起来都叫「只看这些」，读屏另读出是哪一类（L3）
+    btn = lambda f, lab: (f'<button type="button" class="lb-kb" data-filter="{f}" aria-pressed="false">只看这些'  # noqa: E731
+                          f'<span class="sr">：{lab}</span></button>')
+    pend = "待接入 · 补抓中" if k["fetching"] else "待接入"
     return ('<div class="lb-k" role="group" aria-label="指标库概况">'
-            + cell("hot", "极端档", k["hot"], f'低端 {k["hot_lo"]} · 高端 {k["hot_hi"]} · 触发 {k["hot"] - k["hot_lo"] - k["hot_hi"]}', btn("hot"))
-            + cell("strong", "证据 ≥ 2 星", k["strong"], f'共 {k["n"]} 个独立指标', btn("strong"))
-            + cell("sub", "替代 · 部分覆盖", k["sub"], f'共 {k["n"]}', btn("sub"))
-            + (cell("pending", "待接入 · 补抓中", k["pending"], f'补抓中 {k["fetching"]} · 共 {k["n"]}', btn("pending")) if k["fetching"]
-               else cell("pending", "待接入", k["pending"], f'共 {k["n"]}', btn("pending")))
+            + cell("hot", "极端档", k["hot"], f'低端 {k["hot_lo"]} · 高端 {k["hot_hi"]} · 触发 {k["hot"] - k["hot_lo"] - k["hot_hi"]}', btn("hot", "极端档"))
+            + cell("strong", "证据 ≥ 2 星", k["strong"], f'共 {k["n"]} 个独立指标', btn("strong", "证据 ≥ 2 星"))
+            + cell("sub", "替代 · 部分覆盖", k["sub"], f'共 {k["n"]}', btn("sub", "替代 · 部分覆盖"))
+            + (cell("pending", pend, k["pending"], f'补抓中 {k["fetching"]} · 共 {k["n"]}', btn("pending", pend)) if k["fetching"]
+               else cell("pending", pend, k["pending"], f'共 {k["n"]}', btn("pending", pend)))
             + "</div>")
 
 
@@ -248,13 +260,17 @@ def tools_html(cards: list[dict], l2: list[dict]) -> str:
             f'<label class="lb-s">{icon("search")}<span class="sr">搜索名称或编号</span>'
             '<input type="search" id="lib-q" placeholder="搜索名称或编号" autocomplete="off" spellcheck="false" aria-describedby="lib-cnt">'
             '<kbd aria-hidden="true">/</kbd></label>'
-            f'<output id="lib-cnt" class="lb-n" aria-live="polite">{len(cards)} / {len(cards)}</output>'
+            f'<span id="lib-cnt" class="lb-n">{len(cards)} / {len(cards)}</span>'   # 用 span 不用 <output>：<output> 自带 role=status 会再播一次；筛选结果只由 lib.js 的 say() 播一次整句（12-09 L15、复核 B）
             + seg("h", "持有期", [(h, f"{h}日") for h in EV.HORIZONS], DEFAULT[1])
             + seg("t", "统计标的", list(EV.TARGETS.items()), DEFAULT[0])
+            # 12-09 L14：手机上维度、一级、星级、密度四组收进「筛选」按钮（首屏不再被筛选控件占满）；宽屏上这一层 display: contents，照常排在一行里
+            + f'<button type="button" class="lb-ft" id="lib-ft" aria-expanded="false" aria-controls="lib-more">{icon("filter")}<span>筛选</span><span class="lb-ftn" id="lib-ftn"></span></button>'
+            + '<div class="lb-more" id="lib-more">'
             + seg("dim", "维度", [("", "全部"), ("市场状态", "市场状态"), ("超跌反弹", "超跌反弹")], "")
             + f'<label class="lb-sel"><span class="sr">一级分类</span><select id="lib-l1"><option value="">全部一级</option>{opt}</select></label>'
             + seg("star", "证据星级", [("0", "全部"), ("1", "≥1星"), ("2", "≥2星"), ("3", "3星")], "0")
             + seg("dens", "密度", [("std", "标准"), ("cmp", "紧凑")], "std")
+            + "</div>"
             + '<button type="button" class="lb-clr" id="lib-clr" hidden>清除筛选</button>'
             + "</div>")
 

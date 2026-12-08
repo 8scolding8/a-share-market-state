@@ -189,8 +189,9 @@
   function readout(i) {
     var lv = cur.lv[i], kt = K[R.tail];
     var parts = D.cats.map(function (c, j) { return D.catName[c] + " " + kt[j][i]; }).join("、");
-    return "<b>" + D.dates[i] + "</b> · 中证全指 " + num(D.close.WA[i], 0) + " · " + esc(lv ? nm(lv) : "未到一级") +
-      " · 进入 " + tp(R.tail) + "：" + parts + " · 进入 " + tp(R.ext) + "：" + cur.ne[i] + " 个";
+    // 两行短事实（12-09 精简，与 oversold_view._readout 同一写法）；读屏念时两行之间有一个逗号停顿
+    return "<span><b>" + D.dates[i] + "</b> · 中证全指 " + num(D.close.WA[i], 0) + " · " + esc(lv ? nm(lv) : "未到一级") +
+      '</span><span><span class="sr">，</span>进入 ' + tp(R.tail) + "：" + parts + " · 进入 " + tp(R.ext) + "：" + cur.ne[i] + " 个</span>";
   }
   // 读数：图下的那行字和读屏念的滑块值（aria-valuetext）取同一份；i < 0 时收起竖线，读数停在最后一天
   function show(i) {
@@ -244,9 +245,10 @@
         table(["开始", "结束", "触发\n天数", "之后 " + h1 + " 日", "之后 " + h2 + " 日", h2 + " 日最大\n不利幅度"], r, "narrow ovs-et", [2, 3, 4, 5], nm(k) + "的各段", nm(k) + "的各段") + "</div>";
     }).join("");
     var def = R.x === D.cfg.x && +R.ext === D.cfg.ext && +R.tail === D.cfg.tail, lv = cur.lv[G.n - 1];
-    sum.innerHTML = "按" + (def ? "现行门槛" : "所选门槛") + "（" + esc(cond(3)) + "；一级、二级看 " + tp(R.tail) + " 分位）：三级 " + S[3].days + " 天、" +
-      S[3].episodes + " 段，每年约 " + num(S[3].per_year, 1) + " 段；今天为" + esc(lv ? nm(lv) : "未到一级") + "。" +
-      (def ? "" : "（页面上方「今天」「逐条条件」仍按现行门槛。）");
+    // 两行短事实（12-09 精简，与 oversold_view.summary_line 同一写法，数字不变）
+    sum.innerHTML = "<span>按" + (def ? "现行门槛" : "所选门槛") + "（" + esc(cond(3)) + " · 一级、二级看 " + tp(R.tail) + " 分位）</span><span>三级 " + S[3].days + " 天 · " +
+      S[3].episodes + " 段 · 每年约 " + num(S[3].per_year, 1) + " 段 · 今天为" + esc(lv ? nm(lv) : "未到一级") + "</span>" +
+      (def ? "" : '<span class="ovs-sum-x">页面上方「今天」「逐条条件」仍按现行门槛</span>');
   }
   function update() {
     cur = levels(D, K, R);

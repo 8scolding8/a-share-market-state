@@ -95,8 +95,24 @@
   function route(fromUser) {
     var id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { id = ""; }
+    if (guideEl && guideEl.open && id !== "help") { guideNav = true; guideEl.close(); }   // 导览开着时后退或换页：先关导览
+    if (id === "help" && guideEl) {   // #help：打开导览，底下的页不变；直接带 #help 打开网站时底下是总览
+      openGuide();
+      if (!firstRoute) return;
+      id = "";
+    }
     var target = id ? document.getElementById(id) : null;
+    if (id && !target && /^lib\//.test(id) && (target = document.getElementById("lib"))) history.replaceState(history.state, "", "#lib");   // 不存在的指标编号：落到三级指标页（L15），不回总览
     if (id && !target) history.replaceState(history.state, "", "#today");   // 链接里的位置不存在：落到总览，地址栏不留错的锚点
+    if (target && !viewOf(target) && !firstRoute) {   // 「跳到正文」（#main）这类在各页外面的锚点：留在当前页，焦点进本页标题（12-09 复核 B：原来会切回总览）
+      var curV = document.querySelector("main > .view.is-active");
+      if (curV) {
+        history.replaceState(history.state, "", "#" + curV.id);
+        var h0 = curV.querySelector("h2");
+        if (fromUser && h0) h0.focus();
+        return;
+      }
+    }
     var view = viewOf(target) || views[0];
     if (!target || !viewOf(target)) target = view;
     var changed = firstRoute || !view.classList.contains("is-active");
@@ -113,6 +129,7 @@
       if (a.getAttribute("data-view") === view.id) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
+    if (moreBtn) moreBtn.classList.toggle("is-cur", !!(moreMenu && moreMenu.querySelector('a[aria-current="page"]')));   // 当前页收在「更多」里时，「更多」亮
     navBar();
     document.title = (view.getAttribute("data-title") || "") + " · " + baseTitle;
     if (changed && view.id === "timeline") Array.prototype.forEach.call(view.querySelectorAll(".fig:not(.js-hide)"), toEnd);
@@ -519,15 +536,119 @@
   window.addEventListener("hashchange", closeDef);
   window.addEventListener("scroll", closeDef, { passive: true });
 
+  // ---------------------------------------------------------------- ⓘ 提示（12-09）：开关由浏览器原生处理（popovertarget：点、回车、触屏轻点、Esc），
+  // 这里只做两件事：打开时贴在按钮旁边；鼠标悬停 120ms 打开、移开 200ms 关（悬停打开的再点一下就钉住，不会被点关）
+  function tipBtn(t) { return document.querySelector('[popovertarget="' + t.id + '"]'); }
+  function placeTip(b, t, fit) {
+    var r = b.getBoundingClientRect();
+    t.style.inset = "auto"; t.style.margin = "0";
+    var w = fit ? t.offsetWidth : 0, h = fit ? t.offsetHeight : 0;
+    var left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left - 8)), top = r.bottom + 6;
+    if (fit && top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 6);
+    t.style.left = left + "px"; t.style.top = top + "px";
+  }
+  document.addEventListener("beforetoggle", function (e) {
+    var t = e.target;
+    if (!t.classList || !t.classList.contains("tpi")) return;
+    var b = tipBtn(t);
+    if (b) b.classList.toggle("is-open", e.newState === "open");
+    if (e.newState === "open" && b) placeTip(b, t, false);   // 先按按钮位置放好，显示出来以后再按实际大小调一次
+  }, true);
+  var tipsOpen = 0;   // 开着的提示个数：滚动时只有开着提示才去查、去关（12-09 复核 B：原来每次滚动都查一遍全文）
+  document.addEventListener("toggle", function (e) {
+    var t = e.target;
+    if (!t.classList || !t.classList.contains("tpi")) return;
+    if (e.newState === "open") { tipsOpen++; var b = tipBtn(t); if (b) placeTip(b, t, true); }
+    else { tipsOpen = Math.max(0, tipsOpen - 1); t.removeAttribute("data-hover"); }
+  }, true);
+  var tipT = 0;
+  function openTips() { if (!canPop) return []; try { return document.querySelectorAll(".tpi:popover-open"); } catch (e) { return []; } }
+  document.addEventListener("pointerover", function (e) {
+    if (e.pointerType !== "mouse" || !e.target.closest) return;
+    var b = e.target.closest(".ti"), t = e.target.closest(".tpi");
+    if (t) { clearTimeout(tipT); return; }
+    if (!b) return;
+    var tp = document.getElementById(b.getAttribute("popovertarget"));
+    clearTimeout(tipT);
+    if (!canPop || !tp || tp.matches(":popover-open")) return;
+    tipT = setTimeout(function () { tp.showPopover(); tp.setAttribute("data-hover", ""); }, 120);
+  });
+  document.addEventListener("pointerout", function (e) {
+    if (e.pointerType !== "mouse" || !e.target.closest) return;
+    var from = e.target.closest(".ti, .tpi"), to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest(".ti, .tpi") : null;
+    if (!from || to) return;
+    clearTimeout(tipT);
+    tipT = setTimeout(function () {
+      Array.prototype.forEach.call(openTips(), function (t) { if (t.hasAttribute("data-hover")) t.hidePopover(); });
+    }, 200);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest(".ti");
+    if (!b) return;
+    var tp = document.getElementById(b.getAttribute("popovertarget"));
+    if (tp && tp.hasAttribute("data-hover") && tp.matches(":popover-open")) { e.preventDefault(); tp.removeAttribute("data-hover"); }   // 悬停打开的：点一下钉住
+  }, true);
+  function closeTips() { Array.prototype.forEach.call(openTips(), function (t) { t.hidePopover(); }); }
+  window.addEventListener("hashchange", closeTips);
+  window.addEventListener("scroll", function () { if (tipsOpen) closeTips(); }, { passive: true });
+
+  // ---------------------------------------------------------------- 「怎么看」导览（12-09）：侧栏按钮、手机顶栏「?」、键盘 ?、地址 #help 都能打开；
+  // 原生 <dialog> 圈住焦点、Esc 关；关掉后焦点回到打开它的地方，地址里的 #help 换回当前页（不多留一条历史）
+  var guideEl = document.getElementById("help"), guideFrom = null, guideNav = false;
+  var moreMenu = document.getElementById("more-menu"), moreBtn = document.querySelector(".tb-mb");
+  function closeMore() { if (moreMenu && canPop) { try { if (moreMenu.matches(":popover-open")) moreMenu.hidePopover(); } catch (e) { /* 旧浏览器 */ } } }
+  if (moreBtn && !canPop) moreBtn.addEventListener("click", function () { openGuide(); });   // 不支持弹出层：「更多」改开导览（菜单由 CSS 藏起，12-09 复核 B）
+  function openGuide() {
+    if (!guideEl || guideEl.open) return;
+    guideFrom = document.activeElement;
+    if (guideFrom && moreMenu && moreMenu.contains(guideFrom)) guideFrom = moreBtn;   // 从「更多」菜单里打开：菜单会收起，关导览后回到「更多」按钮
+    closeTips(); closeMore();
+    if (guideEl.showModal) guideEl.showModal(); else guideEl.setAttribute("open", "");
+  }
+  if (guideEl) {
+    guideEl.addEventListener("close", function () {
+      if (location.hash === "#help") {
+        var a = document.querySelector("main > .view.is-active");
+        history.replaceState(history.state, "", "#" + (a ? a.id : "today"));
+      }
+      var back = guideFrom && guideFrom !== document.body && guideFrom.focus && document.contains(guideFrom) ? guideFrom : null;
+      if (!back) { var av = document.querySelector("main > .view.is-active"); back = av && av.querySelector("h2"); }   // 带 #help 直接打开、或 Safari 点按钮不给焦点：回到本页标题，不落在页面最前（12-09 复核 B）
+      if (!guideNav && back) back.focus({ preventScroll: true });
+      guideNav = false;
+    });
+    guideEl.addEventListener("click", function (e) {
+      if (e.target === guideEl) {   // 点在对话框外面（遮罩）才关；点在对话框留白处不关
+        var r = guideEl.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) guideEl.close();
+        return;
+      }
+      if (e.target.closest && e.target.closest('a[href^="#"]')) { guideNav = true; guideEl.close(); }   // 点了某一页：关掉导览，交给路由
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-guide]");
+    if (!a || !guideEl) return;
+    e.preventDefault();
+    openGuide();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    e.preventDefault();
+    openGuide();
+  });
+  window.addEventListener("hashchange", closeMore);
+
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   // 浏览器会在加载完后按 #id 自己滚一次；直达视图或矩阵格时回到顶部，直达分区（如 #subitems-confirm）时保留
   window.addEventListener("load", function () {
     var t = null;
     try { t = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null; } catch (e) { t = null; }
-    if (!t || t.classList.contains("view") || t.classList.contains("mc")) window.scrollTo(0, 0);
+    if (!t || t.id === "help" || t.classList.contains("view") || t.classList.contains("mc")) window.scrollTo(0, 0);
   });
   route(false);
   checkScroll();
   window.addEventListener("hashchange", checkScroll);
-  document.addEventListener("toggle", checkScroll, true);  // 展开 <details> 后表格才有宽度
+  document.addEventListener("toggle", function (e) { if (e.target && e.target.tagName === "DETAILS") checkScroll(); }, true);  // 展开 <details> 后表格才有宽度（提示的开关不用重量，12-09 复核 B）
 })();
