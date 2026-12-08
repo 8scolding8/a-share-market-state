@@ -1,7 +1,9 @@
-"""读第 2 步补抓的数据（qe/data 下 etf-ms24、iv-sse、lib-extra），算 ETF 净申购、期权 PCR、期指基差等。
+"""读第 2 步补抓的数据（qe/data 下 tushare、etf-ts、etf-ms24、iv-sse、lib-extra），算 ETF 净申购、期权 PCR、期指基差等。
 
 目录（--extra 指到 qe/data）：
-  etf-ms24/   shares.parquet、close.parquet、universe.csv（scripts/fetch_etf_ms24.py）
+  etf-ts/     shares.parquet、close.parquet、universe.csv（scripts/fetch_tushare.py，12-08 起优先用）
+  tushare/    raw/fut_daily_cffex.parquet（期指逐合约日线，12-08 起优先用）、raw/opt_*（期权，见 iv.py）
+  etf-ms24/   shares.parquet、close.parquet、universe.csv（scripts/fetch_etf_ms24.py，没有 etf-ts 时用）
   iv-sse/     raw/sse_risk_<年>.parquet（scripts/fetch_iv.py）
   lib-extra/  raw/opt_stats_sse_<年>.parquet、opt_stats_szse_<年>.parquet、cffex_<年>.parquet、csi_style.parquet、
               sw_style.parquet、sw_clf.parquet、sw_l1.parquet、hs300_members.parquet（scripts/fetch_lib.py）
@@ -53,10 +55,13 @@ def etf_daily_flow(extra: Path, cal: pd.DatetimeIndex, codes: list[str] | None =
     - 新 ETF 从有份额的第二天起计入（上市前的首发募集不算申购）。
     - 份额折算（拆分、合并）当天不计入：份额变动 ≥ 50% 且收盘价反向变动、两者乘积与 1 相差不到 10%。
     - 同一 ETF 份额中间缺几天时，按相邻两次份额之差计入有份额的那天。
+    - 只用交易日的份额：tushare 份额表里有 35 个非交易日（多为季末，来自定期报告），这些天没有收盘价，
+      留着会让「前一交易日 → 非交易日」那段份额变化没有价格、被漏算。去掉后，变化并入下一个交易日。
     """
-    d = extra / "etf-ms24"
+    d = etf_dir(extra)
     sh = pd.read_parquet(d / "shares.parquet")
     px = pd.read_parquet(d / "close.parquet")
+    sh = sh[pd.DatetimeIndex(sh.index).isin(pd.DatetimeIndex(px.index))]   # 有收盘价的日子 = 交易日
     u = pd.read_csv(d / "universe.csv", dtype={"code": str})
     use = codes if codes is not None else list(u["code"])
     use = [c for c in use if c in sh.columns]
@@ -89,13 +94,20 @@ def etf_daily_flow(extra: Path, cal: pd.DatetimeIndex, codes: list[str] | None =
     rel = pd.Series(daily.to_numpy()[ok], index=cal[pos[ok]])
     out = rel.groupby(level=0).sum(min_count=1).reindex(cal)
     have = F.notna().sum(axis=1)
-    info = {"etfs": len(F.columns), "splits_excluded": splits, "first": str(F.index.min().date()) if len(F) else None,
+    info = {"source": d.name, "etfs": len(F.columns), "splits_excluded": splits,
+            "first": str(F.index.min().date()) if len(F) else None,
             "n_by_year_end": {int(y): int(g.iloc[-1]) for y, g in have.groupby(have.index.year)}}
     return out, info
 
 
+def etf_dir(extra: Path) -> Path:
+    """12-08 起 ETF 名单、份额、收盘价用 tushare（etf-ts，scripts/fetch_tushare.py）；没有时退回交易所抓取的 etf-ms24。"""
+    t = extra / "etf-ts"
+    return t if (t / "shares.parquet").exists() and (t / "close.parquet").exists() else extra / "etf-ms24"
+
+
 def etf_universe(extra: Path) -> pd.DataFrame:
-    return pd.read_csv(extra / "etf-ms24" / "universe.csv", dtype={"code": str})
+    return pd.read_csv(etf_dir(extra) / "universe.csv", dtype={"code": str})
 
 
 # ---------------------------------------------------------------- 期权 PCR（MS-14）
@@ -128,11 +140,22 @@ def option_pcr(extra: Path, cal: pd.DatetimeIndex) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------- 期指基差（MS-16）
+def cffex_daily(extra: Path) -> tuple[pd.DataFrame, str]:
+    """股指期货逐合约日线（symbol, date, close）。12-08 起用 tushare fut_daily（ts_code 如 IF2212.CFX）；没有时退回 akshare 抓的 lib-extra/cffex。"""
+    p = extra / "tushare" / "raw" / "fut_daily_cffex.parquet"
+    if p.exists():
+        x = pd.read_parquet(p, columns=["ts_code", "trade_date", "close"])
+        return pd.DataFrame({"symbol": x["ts_code"].astype(str).str.split(".").str[0],
+                             "date": pd.to_datetime(x["trade_date"].astype(str), format="%Y%m%d"),
+                             "close": x["close"]}), "tushare fut_daily"
+    return _years(extra / "lib-extra", "cffex"), "akshare cffex"
+
+
 def futures_basis(extra: Path, cal: pd.DatetimeIndex, index_close: dict[str, pd.Series]) -> tuple[pd.DataFrame, dict]:
     """B_t = (F_t / S_t − 1) × 365 / D_t；F 为距到期不少于 7 个自然日的最近月份合约收盘价，到期日 = 合约月第三个星期五（遇节假日顺延）。"""
-    raw = _years(extra / "lib-extra", "cffex")
+    raw, src = cffex_daily(extra)
     out = pd.DataFrame(index=cal)
-    info = {}
+    info = {"source": src}
     if raw.empty:
         return out, info
     raw = raw.assign(date=pd.to_datetime(raw["date"]), close=_num(raw["close"]).to_numpy(), symbol=raw["symbol"].astype(str).str.upper())

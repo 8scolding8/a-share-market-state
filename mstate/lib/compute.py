@@ -19,7 +19,8 @@ from ..data import Data, coverage_start, trading_calendar
 from ..inputs import _avg_corr, _delisting_mask, _listed_days, index_block, limit_pct, round_cents
 from ..pct import rolling_pct
 from . import extra as X
-from .iv import iv30, load_risk, load_user
+from . import valuation as V
+from .iv import iv30, load_risk, load_user, load_user_contracts
 
 END = X.END
 MICRO_N = 400
@@ -302,7 +303,11 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     sm = np.where(has_m & (sgn != 0) & ~np.isnan(sgn), same.sum(axis=1) / MICRO_N, np.nan)
     out["SM"] = sm
     out.loc[~has_m, "MS-36-06_d"] = np.nan
-    if pb is not None:
+    H = X.hs300_members(extra, codes, dates)
+    if H is not None:
+        info["hs300_members_mean"] = float(H.sum(axis=1)[H.any(axis=1)].mean())
+    use_ts_val = V.available(extra)          # 12-08 起：有 tushare 个股总市值和财报时，估值按 P0-1 公式算（见下面行业块之后）
+    if pb is not None and not use_ts_val:   # 退路：流通市值加权的替代写法（初版）
         def _harm(member, x, positive_only):
             okx = member & ~np.isnan(fmv) & ~np.isnan(x) & ((x > 0) if positive_only else (x != 0))
             num = np.where(okx, fmv, 0).sum(axis=1)
@@ -310,18 +315,18 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
             return np.where(okx.any(axis=1) & (den > 0), num / np.where(den > 0, den, 1), np.nan)
         out["MS-36-12"] = _harm(M, pb, True)
         out["MS-36-13"] = _harm(M, pe, False)
-        H = X.hs300_members(extra, codes, dates)
         if H is not None:
             out["PB_HS300"] = _harm(H & trading, pb, True)
             out["MS-36-14"] = out["MS-36-12"] / out["PB_HS300"] - 1
-            info["hs300_members_mean"] = float(H.sum(axis=1)[H.any(axis=1)].mean())
     info["micro_first"] = str(dates[first_m].date()) if first_m < T else None
 
     # ---- 申万一级行业流通市值权重（个股流通市值按 2021 版行业归属加总）
     log("行业权重 …")
     mem, minfo = X.sw_membership(extra, codes, dates)
     info["sw_membership"] = minfo
+    fin = None
     if mem is not None:
+        fin = (mem == V.FIN_L1[0]) | (mem == V.FIN_L1[1])   # 申万一级银行、非银金融（MS-27-03/04 剔除）
         inds = sorted(set(X.SW21.values()))
         W = {}
         fw = np.nan_to_num(fmv_ff)
@@ -337,6 +342,14 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
         info["sw_weight_unmapped_share"] = float(1 - (tot / np.nansum(fw, axis=1)).mean())
     else:
         out_w = None
+
+    # ---- 估值（12-08 第二批：tushare 个股总市值、财报和 GDP，按 P0-1 公式；见 valuation.py 的口径说明）
+    if use_ts_val:
+        log("估值（tushare 个股总市值和财报）…")
+        res, vinfo = V.compute(extra, dates, codes, UA, M, (H & trading) if H is not None else None, fin, log)
+        for k, s in res.items():
+            out[k] = s
+        info["valuation"] = vinfo
     info["bad_ret_share"] = float(bad[U].mean())
     ctx = {"weights": out_w}
     return out, {**info, **{"_ctx": ctx}}
@@ -479,15 +492,20 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
     # ---- 估值（序列按公布日）
     pe_csi = data.series_pit("pe_ttm_csi_all", cal)
     y10 = data.series_pit("cn_bond_10y", cal)
-    v["MS-27-01"] = pe_csi
-    v["MS-27-02"] = data.series_pit("pb_csi_all", cal)
-    v["MS-28-01"] = data.series_pit("mv_to_gdp", cal)
+    if "MS-27-01" in v:                     # 12-08 起由个股数据按 P0-1 算（stock_core → valuation.py）
+        v["MS-32-01"] = v["DY_A"] - y10
+        src.update({k: "tushare" for k in ("MS-27-01", "MS-27-02", "MS-27-03", "MS-27-04", "MS-28-01", "MS-32-01") if k in v})
+    else:                                   # 退路：初版的替代序列
+        v["MS-27-01"] = pe_csi
+        v["MS-27-02"] = data.series_pit("pb_csi_all", cal)
+        v["MS-28-01"] = data.series_pit("mv_to_gdp", cal)
+        v["MS-32-01"] = data.series_pit("dividend_yield_csi_all", cal) - y10
+        src.update({"MS-27-01": "pe_ttm_csi_all", "MS-27-02": "pb_csi_all", "MS-28-01": "mv_to_gdp", "MS-32-01": "dividend_yield_csi_all"})
+    v["PE_CSI"] = pe_csi                    # 中证指数公司公布的中证全指滚动市盈率（MS-29-01 用它，P0-1 原文如此）
     erp = 100 / pe_csi - y10
     v["MS-29-01"] = erp
     mn = math.ceil(0.4 * 2520)
     v["MS-30-01"] = (erp - erp.rolling(2520, min_periods=mn).mean()) / erp.rolling(2520, min_periods=mn).std(ddof=1)
-    v["MS-32-01"] = data.series_pit("dividend_yield_csi_all", cal) - y10
-    src.update({"MS-27-01": "pe_ttm_csi_all", "MS-27-02": "pb_csi_all", "MS-28-01": "mv_to_gdp", "MS-32-01": "dividend_yield_csi_all"})
 
     # ---- 风格与相对强弱（指数）
     idx_close = {k: _bar_close(data, b) for k, b in
@@ -583,14 +601,18 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
         if f"B_{vv}" in fb:
             v[code] = _ma(fb[f"B_{vv}"], 20)
     iv_src = {}
-    risk = load_risk(extra)
+    spots = {und: _bar_close(data, "sh" + und) for und in IV_UNDER.values()}
+    risk, uinfo = load_user_contracts(extra)   # 12-08 起：用户提供的合约级 IV；没有时退回上交所公布值
+    src = "user_contracts"
+    info["iv_user_contracts"] = uinfo
+    if not len(risk):
+        risk, src = load_risk(extra), "sse_risk"
     user = load_user(extra)
     for code, und in IV_UNDER.items():
         s = None
         if len(risk):
-            spot = _bar_close(data, "sh" + und)
-            s = iv30(risk, und, spot, cal)["iv30"]
-            iv_src[code] = "sse_risk"
+            s = iv30(risk, und, spots[und], cal)["iv30"]
+            iv_src[code] = src
         if user is not None and und in user:
             u = user[und].reindex(cal)
             if s is None or s.notna().sum() == 0:

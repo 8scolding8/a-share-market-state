@@ -15,7 +15,7 @@ from .compute import END, compute_lib
 from .lppl import os_06_01
 
 AUX = ["WA", "EW", "AD", "N_U", "N_UL", "MICRO", "A", "FMV", "D", "DM", "PB_HS300", "ETF_FLOW", "PCR_N_UNDER", "SW_N_IND",
-       "MS-15-01_user", "MS-15-02_user", "MS-15-04_user", "touch_n", "break_n"]
+       "MS-15-01_user", "MS-15-02_user", "MS-15-04_user", "touch_n", "break_n", "DY_A", "PE_CSI"]
 
 
 def _jd(o):

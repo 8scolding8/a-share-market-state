@@ -70,7 +70,9 @@ def tags(card: dict, f: dict) -> str:
         t.append(f'<span class="lb-t lb-tq">{E(card["status_cn"])}</span>')
     if card.get("stale"):
         t.append(f'<span class="lb-t lb-tq">数据到 {E(card["stale"])}</span>')
-    if card["v31"]:
+    if card["v31"] and card.get("v31_diff"):
+        t.append('<span class="lb-t lb-tq" title="读数与 04 页（方案 v3.1）不同，原因见详情里的数据状态">v3.1 用到 · 读数不同</span>')
+    elif card["v31"]:
         t.append('<span class="lb-t">v3.1 用到</span>')
     if f and f.get("dir_check") == "相反·存疑":
         t.append('<span class="lb-t lb-tq" data-dirq>方向存疑</span>')

@@ -6,7 +6,7 @@
   F3 MS-02-01  多头排列                                             → 不是触发型取值，安静
   F4 OS-11-01  确认、4 次                                           → 触发（需要注意）
   F5 MS-20-02  待接入                                               → 不出任何读数
-  F6 MS-36-12  替代口径、分位 45%                                    → 安静，标「替代口径」
+  F6 MS-20-01  替代口径、分位 45%                                    → 安静，标「替代口径」
   F7 MS-21-03  部分覆盖、数据到 2024-08-16                           → 标「数据到 2024-08-16」，没有当前档
   F8 OS-01-17  复用 MS-03-01                                        → 跟着 F1 需要注意，但页头只按独立指标计数
   F9 MS-30-01  标准分 −1.90、3 次                                    → 极端档（需要注意）
@@ -32,7 +32,7 @@ from mstate.site import lib_view as LV
 from mstate.site.views import view_header
 
 ROOT = Path(__file__).resolve().parents[1]
-PENDING = {"MS-20-02", "MS-25-01", "MS-25-04", "MS-26-01", "MS-27-03", "MS-27-04", "MS-31-01"}
+PENDING = {"MS-20-02", "MS-25-01", "MS-25-04", "MS-26-01", "MS-31-01"}   # MS-27-03/04 12-08 起由 tushare 数据计算
 
 
 # ---------------------------------------------------------------------- P0-1 目录
@@ -113,7 +113,7 @@ def test_fact_text():
 
 
 # ---------------------------------------------------------------------- 固定测试数据
-FIX = {"MS-01-03", "MS-02-01", "MS-03-01", "MS-20-02", "MS-21-03", "MS-30-01", "MS-36-12", "OS-01-17", "OS-11-01"}
+FIX = {"MS-01-03", "MS-02-01", "MS-03-01", "MS-20-02", "MS-21-03", "MS-30-01", "MS-20-01", "OS-01-17", "OS-11-01"}
 ASOF = "2026-12-01"
 
 
@@ -146,21 +146,21 @@ def lib():
     vals["MS-01-03"] = 0.05 * np.cos(t / 29.0)
     vals["MS-02-01"] = np.sign(wave)
     vals["OS-11-01"] = (t % 97 == 0).astype(float)
-    vals["MS-36-12"] = 2.0 + 0.3 * wave
+    vals["MS-20-01"] = 2.0 + 0.3 * wave
     vals["MS-21-03"] = np.where(cal <= pd.Timestamp("2024-08-16"), 0.06 + 0.01 * wave, np.nan)
     vals["MS-30-01"] = 1.2 * wave
-    vals.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-02-01", "OS-11-01", "MS-36-12", "MS-30-01"]] = [-0.18, 0.12, 1.0, 1.0, 1.85, -1.90]
+    vals.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-02-01", "OS-11-01", "MS-20-01", "MS-30-01"]] = [-0.18, 0.12, 1.0, 1.0, 1.85, -1.90]
     pc = pd.DataFrame(index=cal)
-    for c in ("MS-03-01", "MS-01-03", "MS-36-12", "MS-21-03"):
+    for c in ("MS-03-01", "MS-01-03", "MS-20-01", "MS-21-03"):
         pc[c] = vals[c].rank(pct=True)
-    pc.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-36-12"]] = [0.031, 0.972, 0.45]
+    pc.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-20-01"]] = [0.031, 0.972, 0.45]
     B = EV.BUCKET_CN
     ev = {"indicators": {
         "MS-03-01": _ind("pct", B, _now(0, 6, 0.71, 0.53, 2, B[0])),
         "MS-01-03": _ind("pct", B, _now(6, 2, 0.40, 0.53, 1, B[6])),
         "MS-02-01": _ind("label", ["空头排列", "其他", "多头排列"], _now(2, 9, 0.58, 0.53, 0, "多头排列")),
         "OS-11-01": _ind("label", ["未确认", "确认"], _now(1, 4, 0.75, 0.53, 1, "确认")),
-        "MS-36-12": _ind("pct", B, _now(3, 12, 0.52, 0.53, 0, B[3])),
+        "MS-20-01": _ind("pct", B, _now(3, 12, 0.52, 0.53, 0, B[3])),
         "MS-21-03": _ind("pct", B, {"bucket": None}),                 # 最后一档早于截止日 120 天以上：没有当前档
         "MS-30-01": _ind("z", EV.Z_CN, _now(0, 3, 0.80, 0.53, 2, EV.Z_CN[0])),
     }, "clusters": {"MS-03-01": [["MS-01-03", 0.81]]},
@@ -190,7 +190,7 @@ def test_attention_rules(cards):
     assert by["MS-02-01"]["hot"] == ""             # 多头排列不是触发型取值
     assert by["OS-11-01"]["hot"] == "hot"          # R2：确认
     assert by["MS-30-01"]["hot"] == "hot"
-    assert by["MS-36-12"]["hot"] == "" and by["MS-36-12"]["status"] == "substitute"
+    assert by["MS-20-01"]["hot"] == "" and by["MS-20-01"]["status"] == "substitute"
     assert by["OS-01-17"]["hot"] == "hot"
     f7 = by["MS-21-03"]
     assert f7["stale"] == "2024-08-16" and f7["facts"]["WA_20"]["k"] is None and f7["hot"] == ""   # R3
@@ -289,18 +289,100 @@ def test_real_lib_cards_and_page():
             assert c["last"] is not None, f'{c["code"]} 没有任何读数'
     for p in [c for c in cards if c["pending"]]:
         assert p["value"] == "—" and p["code"] not in lib.vals
+    # 与 04 页读数不同的卡片标「读数不同」，其余 v3.1 用到的照旧
+    assert h.count("v3.1 用到 · 读数不同") == sum(1 for c in cards if c["v31"] and c["v31_diff"]) >= 3
+
+
+# 指标库按 P0-1 用了比方案 v3.1 更全的数据、读数有意不同的编号（12-08）：
+#   MS-27-01：v3.1 用中证全指滚动市盈率代替；指标库按 P0-1 由个股总市值和归母净利润算（tushare）。
+#   OS-07-01、OS-08-01：v3.1 的深交所 3 只只有 2 天份额；指标库用 tushare 的全部历史份额（计划 2b）。
+# 这几个编号的口径说明里必须写明与方案 v3.1 不同；其余重合编号仍要求逐位相同。
+V31_DIFFERS = {"MS-27-01", "OS-07-01", "OS-08-01"}
 
 
 @needs_lib
 def test_real_lib_matches_v31_on_overlap():
-    """与方案 v3.1 重合的编号，数值与 derived/indicators.parquet 完全相同（计划验收）。"""
+    """与方案 v3.1 重合的编号，数值与 derived/indicators.parquet 完全相同（计划验收）；有意不同的几个要在口径说明里写明。"""
     ind = pd.read_parquet(DER / "indicators.parquet")
     vals = pd.read_parquet(DER / "lib_values.parquet")
     common = [c for c in ind.columns if c in vals.columns and re.fullmatch(r"(MS|OS)-\d{2}-\d{2}", c)]
     assert common
+    notes = {it["code"]: str(it.get("note") or "") for it in C.items()}
+    assert {it["code"] for it in C.independent() if it.get("v31_differs")} == V31_DIFFERS   # 状态表标记与这里一致（卡片上标「读数不同」）
     for c in common:
+        if c in V31_DIFFERS:
+            assert "方案 v3.1" in notes[c], c
+            continue
         a, b = ind[c].dropna(), vals[c].reindex(ind.index)
         b = b.loc[a.index]
         # 逐位相同；唯一例外是滚动标准差在指数日线加长后的浮点累积误差（12-08 实测 MS-10-01 最大差 6.7e-16），
         # 所以容差只放到 1e-12（远小于页面显示精度）
         assert np.allclose(a.to_numpy(dtype=float), b.to_numpy(dtype=float), rtol=1e-12, atol=1e-15, equal_nan=True), c
+
+
+# ---------------------------------------------------------------------- 估值（valuation.py）：构造数据
+def test_valuation_ttm_falls_back_and_uses_first_announcement():
+    from mstate.lib import valuation as V
+    inc = pd.DataFrame({"code": ["A"] * 5, "end": [20230630, 20231231, 20240331, 20240630, 20241231],
+                        "eff": pd.to_datetime(["2023-08-20", "2024-03-20", "2024-04-25", "2024-08-20", "2025-03-25"]),
+                        "v": [40.0, 100.0, 30.0, 70.0, 120.0]})
+    ev = V.ttm_events(inc).set_index("eff")["v"]
+    assert np.isnan(ev[pd.Timestamp("2023-08-20")])          # 只有半年报、缺上年年报：算不出
+    assert ev[pd.Timestamp("2024-03-20")] == 100             # 年报直接用
+    assert ev[pd.Timestamp("2024-04-25")] == 100             # 一季报缺上年一季报：退回 2023 年报
+    assert ev[pd.Timestamp("2024-08-20")] == 70 + 100 - 40   # 半年报 + 上年年报 − 上年半年报
+    assert ev[pd.Timestamp("2025-03-25")] == 120
+
+
+def test_valuation_clean_fin_takes_update_but_first_date():
+    from mstate.lib import valuation as V
+    raw = pd.DataFrame({"ts_code": ["600000.SH"] * 3, "end_date": ["20231231", "20231231", "20240331"],
+                        "ann_date": ["20240320", "20250320", "20240331"], "f_ann_date": ["20240320", "20240320", "20240331"],
+                        "update_flag": ["0", "1", "0"], "x": [100.0, 98.0, 30.0]})
+    out, info = V.clean_fin(raw, "x")
+    a = out.set_index("end")
+    assert a.loc[20231231, "v"] == 98.0 and a.loc[20231231, "eff"] == pd.Timestamp("2024-03-20")
+    assert a.loc[20240331, "eff"] == pd.Timestamp("2024-04-01")   # 公告日不晚于报告期末：改按次日
+    assert info["periods_revised"] == 1 and info["early_ann_fixed"] == 1 and set(out["code"]) == {"600000"}
+
+
+def test_valuation_latest_and_asof():
+    from mstate.lib import valuation as V
+    bs = pd.DataFrame({"code": ["A"] * 3, "end": [20231231, 20240630, 20221231],
+                       "eff": pd.to_datetime(["2024-03-20", "2024-06-01", "2024-07-01"]), "v": [8.0, 10.0, 5.0]})
+    ev = V.latest_events(bs)
+    assert list(ev["end"]) == [20231231, 20240630]                # 晚到的旧报告期不改变「最新报告期」
+    dates = pd.bdate_range("2024-03-18", "2024-07-05")
+    w = V.asof_wide(ev, dates, pd.Index(["A", "B"]))
+    s = pd.Series(w[:, 0], index=dates)
+    assert np.isnan(s["2024-03-19"]) and s["2024-03-20"] == 8.0   # 公告当天起可用
+    assert s["2024-05-31"] == 8.0 and s["2024-06-03"] == 10.0     # 周六公告顺延到周一
+    assert s["2024-07-05"] == 10.0 and np.isnan(w[:, 1]).all()
+
+
+def test_valuation_ratio_whole_method():
+    from mstate.lib import valuation as V
+    mask = np.ones((2, 2), dtype=bool)
+    good = np.array([True, True])
+    mv = np.array([[10.0, 10.0], [10.0, 10.0]])
+    ni = np.array([[1.0, -0.5], [1.0, -2.0]])
+    pe = V._ratio(mask, mv, ni, False, good)
+    assert pe[0] == 40.0 and np.isnan(pe[1])                     # 亏损计入；分母合计 ≤ 0 记空
+    bv = np.array([[5.0, -1.0], [np.nan, 4.0]])
+    pb = V._ratio(mask, mv, bv, True, good)
+    assert pb[0] == 2.0 and pb[1] == 2.5                         # 只取净资产 > 0 的股票
+    assert np.isnan(V._ratio(mask, mv, bv, True, np.array([False, True]))[0])
+
+
+def test_valuation_gdp4_release_lag(tmp_path):
+    from mstate.lib import valuation as V
+    d = tmp_path / "tushare" / "raw" / "fin"
+    d.mkdir(parents=True)
+    pd.DataFrame({"quarter": ["2023Q1", "2023Q2", "2023Q3", "2023Q4", "2024Q1", "2024Q2"],
+                  "gdp": [10.0, 25.0, 45.0, 70.0, 12.0, 30.0]}).to_parquet(d / "cn_gdp.parquet")
+    dates = pd.bdate_range("2024-01-02", "2024-08-30")
+    s, info = V.gdp4(tmp_path, dates)
+    assert s["2024-01-30"] == 0 or np.isnan(s["2024-01-30"])     # 2023Q4 次月底（1-31）才公布，之前四季不全
+    assert s["2024-01-31"] == 70e8                               # 2023 全年 10+15+20+25
+    assert s["2024-04-29"] == 70e8 and s["2024-04-30"] == 72e8   # 2024Q1 公布：15+20+25+12
+    assert s["2024-07-31"] == 75e8 and info["last_quarter"] == "2024Q2"

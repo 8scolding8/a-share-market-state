@@ -225,6 +225,8 @@ def stage_overview(data: Path, out: Path):
     codes = sorted(set(sse["基金代码"].astype(str)) | set(lst.loc[lst["index"].isin(TARGET_CODES), "code"]))
     p = raw / "overview.parquet"
     old = pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=["code"])
+    if "error" in old:  # 上次出错的代码重跑时再试，不当作已抓
+        old = old[old["error"].isna()]
     have = set(old["code"].astype(str))
     rows = old.to_dict("records")
     todo = [c for c in codes if c not in have]
@@ -289,6 +291,8 @@ def stage_px(data: Path, out: Path):
     u.to_csv(out / "universe.csv", index=False, encoding="utf-8-sig")
     p = out / "raw" / "px.parquet"
     old = pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=["code"])
+    if "date" in old:  # 上次失败（只留了空日期占位）的代码重跑时再试
+        old = old[old["date"].notna()]
     parts = [old] if len(old) else []
     have = set(old["code"].astype(str)) if len(old) else set()
     for i, x in u.iterrows():

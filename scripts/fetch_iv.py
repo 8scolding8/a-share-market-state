@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -22,6 +23,15 @@ import requests
 
 START, END = "2015-02-09", "2026-12-01"
 UA = {"User-Agent": "Mozilla/5.0"}
+_tl = threading.local()
+
+
+def _session() -> requests.Session:
+    """每个线程复用一个会话：每次 requests.get 都重新加载 CA 证书，在这台机器上一次要 4 秒 CPU，几个线程还抢同一把 GIL（12-08 实测）。"""
+    s = getattr(_tl, "s", None)
+    if s is None:
+        s = _tl.s = requests.Session()
+    return s
 RISK_COLS = {"TRADE_DATE": "交易日期", "SECURITY_ID": "合约编码", "CONTRACT_ID": "合约交易代码", "CONTRACT_SYMBOL": "合约简称",
              "DELTA_VALUE": "Delta", "THETA_VALUE": "Theta", "GAMMA_VALUE": "Gamma", "VEGA_VALUE": "Vega", "RHO_VALUE": "Rho",
              "IMPLC_VOLATLTY": "隐含波动率"}
@@ -100,7 +110,7 @@ def day_loop(out: Path, prefix: str, days, fetch, sleep=0.25, workers=1):
 def sse_risk(t: pd.Timestamp) -> pd.DataFrame:
     p = {"isPagination": "false", "trade_date": t.strftime("%Y%m%d"), "sqlId": "SSE_ZQPZ_YSP_GGQQZSXT_YSHQ_QQFXZB_DATE_L",
          "contractSymbol": ""}
-    r = requests.get("https://query.sse.com.cn/commonQuery.do", params=p, timeout=60,
+    r = _session().get("https://query.sse.com.cn/commonQuery.do", params=p, timeout=60,
                      headers={**UA, "Referer": "https://www.sse.com.cn/"})
     df = pd.DataFrame(r.json()["result"])
     if df.empty:
@@ -111,8 +121,11 @@ def sse_risk(t: pd.Timestamp) -> pd.DataFrame:
     return df.astype({"交易日期": str, "合约编码": str, "合约交易代码": str, "合约简称": str})
 
 
+WORKERS = 3  # --workers 可改；上交所 ETF 份额抓完后提到 6，同一接口的总并发不超过两者同时跑时的 9
+
+
 def stage_sse(data: Path, out: Path, _user):
-    day_loop(out, "sse_risk", tdays(data), sse_risk, sleep=0.5, workers=3)
+    day_loop(out, "sse_risk", tdays(data), sse_risk, sleep=0.5, workers=WORKERS)
 
 
 def stage_user(data: Path, out: Path, user: Path):
@@ -143,7 +156,10 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--stage", required=True, choices=["sse", "user"])
     ap.add_argument("--user-dir", default="")
+    ap.add_argument("--workers", type=int, default=3)
     a = ap.parse_args()
+    global WORKERS
+    WORKERS = max(1, min(a.workers, 6))
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()

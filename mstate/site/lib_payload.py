@@ -184,6 +184,8 @@ def card_models(lib: Lib) -> list[dict]:
         m = {"code": code, "src": src, "reuse": bool(it.get("reuse_of")), "l2_code": it["l2_code"], "dim": it["dim"], "l1": it["l1"],
              "l2": it["l2"], "name": it["name"], "status": it["status"], "status_cn": C.STATUS_CN[it["status"]], "unit": it.get("unit", ""),
              "dir": short_dir(it.get("direction", "")), "dir_sign": it.get("dir_sign"), "v31": src in lib.v31 or code in lib.v31,
+             "v31_diff": bool(it.get("v31_differs")),   # 指标库按 P0-1 用了更全的数据，读数与 04 页（方案 v3.1）不同
+
              "formula": it.get("formula", ""), "formula_text": it.get("formula_text", ""), "note": it.get("note", ""),
              "source": it.get("source", "")}
         if it["status"] in C.NO_VALUE or src not in lib.vals:
