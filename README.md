@@ -4,7 +4,8 @@
 
 - 网站（一次性快照，不自动更新）：<https://8scolding8.github.io/a-share-market-state/>
 - 评估报告：[docs/评估报告.md](docs/评估报告.md)
-- 口径核对（与旧系统 v0.3 对照、按 P0-1 公式独立复算）：[docs/口径核对.md](docs/口径核对.md)
+- 口径核对（与旧系统 v0.3 对照、按 P0-1 公式独立复算、08 三级指标与 v0.3 逐列对照）：[docs/口径核对.md](docs/口径核对.md)
+- 三级指标数据状态（138 个独立指标逐条）：[docs/三级指标数据状态.md](docs/三级指标数据状态.md)
 - 产品背景（用户、用途、硬约束）：[PRODUCT.md](PRODUCT.md)
 - 看板设计规范（令牌、语义色、组件、交互与无障碍）：[DESIGN.md](DESIGN.md)
 
@@ -58,9 +59,10 @@
 
 - 按 P0-1 最终版 153 行（138 个独立指标 + 15 个复用）逐条计算。分类、顺序、公式取 `config/p01_catalog.json`（`scripts/build_catalog.py` 由 xlsx 生成）；每个指标的单位、数据状态、来源和口径说明在 `config/p01_status.yaml`。
 - 计算：`python -m mstate lib --data <工作数据目录> --extra <补充数据目录>`，写 `derived/lib_values.parquet`、`lib_pct.parquet`、`lib_eval.json`、`lib_meta.json`，不动方案 v3.1 原有的 5 个文件。代码在 `mstate/lib/`，页面在 `mstate/site/lib_view.py`、`lib_payload.py` 和 `docs/lib.js`。
-- 数据状态（截至 2026-12-01）：按 P0-1 计算 128，替代口径 1（MS-20-01），部分覆盖 4（MS-21-01、MS-21-03：北向数据 2024-08 起不再公布；MS-35-02、MS-35-11：申万大类风格指数公开数据 2022-12 起），待接入 5（MS-20-02、MS-25-01、MS-25-04、MS-26-01、MS-31-01）。
+- 数据状态（截至 2026-12-01）：按 P0-1 计算 128，替代口径 1（MS-20-01），部分覆盖 4（MS-21-01、MS-21-03：北向数据 2024-08 起不再公布；MS-35-02、MS-35-11：申万大类风格指数公开数据 2022-12 起），待接入 5（MS-20-02、MS-25-01、MS-25-04、MS-26-01、MS-31-01）。逐条的状态、来源、有值区间见 [docs/三级指标数据状态.md](docs/三级指标数据状态.md)，由 `scripts/status_table.py --data <工作数据目录> --extra <补充数据目录>` 从目录和状态表生成。
 - 补充数据来源（2026-12-08 起）：
   - **tushare**（用户提供 token）：场内 ETF 份额和日线（MS-24、OS-07、OS-08），中金所期指逐合约日线（MS-16），个股每日总市值和股息率、合并报表归母净利润和归母净资产、季度名义 GDP（MS-27-01～04、MS-28-01、MS-32-01、MS-36-12～14）。脚本 `scripts/fetch_tushare.py` 直接调 HTTPS 接口，token 运行时从文件读进内存，不写盘、不打印，不用 tushare 包（它的 `set_token` 会把 token 存到用户目录）。
+    - 深交所 ETF 份额与深交所公布值逐只核对：tushare 精确到 1 份、深交所精确到 100 份，按 100 份容差全部一致。tushare 2025-07-08 的深交所 ETF 份额原样照抄了 07-07，有深交所数据可对照的 22 只按深交所修正（`szse_fix`，修了哪些记在 `check.json`）；没有对照的 36 只不修，这一天的变化并进下一个交易日。
   - **期权 IV**（MS-15-01、02、04，OS-14-01）：用户提供的 iFinD 合约级日频 IV（由期权收盘价反推），按 P0-1 插值成 30 日平值 IV，剔除非标准合约。2015-02～2021-06 与上交所公布的 IV 对比：50ETF 相关系数 0.999、差值中位数 −0.19 个百分点；300ETF 相关系数 0.985。原始文件不在仓库里。
 - 估值的落地口径（`mstate/lib/valuation.py` 开头有全文）：财报从首次公告日起可用；归母净利润 TTM = 最新报告期累计 + 上年年报 − 上年同期累计；亏损公司计入。核对：抽 6 个日子，97%～99.5% 的个股 TTM 净利润与 tushare 滚动市盈率反推的值相差不到 1%。
 - 与方案 v3.1 读数有意不同的编号：MS-27-01（v3.1 用中证全指公布的滚动市盈率代替；指标库按 P0-1 含亏损公司计算，2026-12-01 为 19.9，中证公布值为 16.4），OS-07-01、OS-08-01（v3.1 的深交所 3 只 ETF 只有 2 天份额）。这几张卡片的口径说明里写明；其余重合编号由测试 `test_real_lib_matches_v31_on_overlap` 要求逐位相同。
@@ -85,7 +87,7 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 
 字体：数字和西文用 Oxanium（SIL OFL 1.1），是 npm 包 `@fontsource-variable/oxanium` 5.3.1 里的拉丁子集可变字重文件，放在 `docs/vendor/fonts/`，协议文件在同一目录；中文用系统字体。这个文件同样不要改，测试里记着它的 SHA-256。配色、发光和动效的规则见 [DESIGN.md](DESIGN.md)（用户 2026-12-08 定的冰蓝·荧光黄风格）。
 
-`scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`。
+`scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`；第 4 节（08 三级指标与 v0.3 逐列对照）另需 `derived/lib_values.parquet`，没有时不出这一节。
 
 「09 低频信号」页是另一项研究的结果：反推约两三年触发一次的极端行情信号（经理 12-04 通知的任务，用户 12-08 要求上线）。这一页不接入 01–06 的状态判断。
 - 先用 `scripts/sync_lowfreq.py --src <研究目录> --ev3 <第 3 步作业目录> --ev4 <第 4 步作业目录> --data <工作数据目录>` 把结果文件复制到 `<data>/derived/lowfreq/`。脚本会记下每个文件的 SHA-256，文本里出现本机路径就停下。

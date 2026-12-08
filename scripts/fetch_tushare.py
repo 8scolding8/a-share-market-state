@@ -11,6 +11,7 @@ MS-16 用的股指期货逐合约日线。期权隐含波动率 tushare 没有�
     raw/fut_basic_cffex.parquet    中金所期货合约表
     raw/fut_daily_cffex.parquet    IF、IH、IC、IM 各合约日线（原样），fut_daily_done.json
   build 阶段写 <qe>/data/etf-ts/：universe.csv、shares.parquet（份）、close.parquet、check.json（口径同 etf-ms24）。
+    份额按深交所逐只规模订正日期错位（只有 2025-07-08 一天，见 szse_fix），订正记录写进 check.json 的 szse_fixes。
     raw/daily_basic/<年>.parquet   个股每日指标（--years 分段，几个进程并行），raw/fin/ 利润表、资产负债表（按报告期）和季度 GDP
 - 阶段：probe | fund_basic | fund_share | fund_daily | fut | daily_basic | fin | build，都可中断续跑。
 用法：python -I -X utf8 fetch_tushare.py --token-file <文件> --qe <qe 目录> --stage <阶段> [<阶段> ...]
@@ -334,6 +335,45 @@ def stage_fin(ts: TS, out: Path, qe: Path):
 
 
 # ---------------------------------------------------------------- 宽表与核对
+def _szse_ref(qe: Path) -> pd.DataFrame | None:
+    """深交所逐只规模（etf-ms24/raw/szse_jjgm，万份，两位小数）→ 日期 × 代码的份额宽表（份）。"""
+    zp = qe / "data" / "etf-ms24" / "raw" / "szse_jjgm.parquet"
+    if not zp.exists():
+        return None
+    z = pd.read_parquet(zp).dropna(subset=["size_date"])
+    r = pd.DataFrame({"date": pd.to_datetime(z["size_date"]), "code": z["code"].astype(str),
+                      "shares": pd.to_numeric(z["current_size"].astype(str).str.replace(",", ""), errors="coerce") * 1e4}).dropna()
+    return r.drop_duplicates(["date", "code"], keep="last").pivot(index="date", columns="code", values="shares").sort_index()
+
+
+def szse_fix(shares: pd.DataFrame, qe: Path) -> tuple[pd.DataFrame, list]:
+    """按深交所逐只规模订正 tushare 份额里的日期错位（第二阶段 6，12-08 查明）。
+
+    - 深交所只公布到 0.01 万份（100 份），tushare 是整份，所以同一只 ETF 两者每天差一个固定的零头（28 只都在 100 份以内）。
+    - 某天偏离这个零头超过 1000 份，就以深交所为准：订正值 = 深交所当天的份额 + 该只的固定零头。
+    - 2015-01 到 2026-12-01 全历史只有 2025-07-08 一天：tushare 当天深交所 ETF 的份额全部沿用了 07-07 的值
+      （深交所 58 只当天无一变化，上交所 94 只里 53 只照常变化）。
+    - 没有深交所逐只数据的代码（含国家队的 159919、159845、159915）没法按交易所数据订正，保持原样：
+      它们 07-08 的份额变化在净申购里会落到 07-09，效果等于缺一天。
+    """
+    ref = _szse_ref(qe)
+    if ref is None:
+        return shares, []
+    out, fixes = shares.copy(), []
+    for c in ref.columns.intersection(out.columns):
+        j = pd.concat([out[c].rename("ts"), ref[c].rename("ref")], axis=1, join="inner").dropna()
+        if j.empty:
+            continue
+        gap = j["ts"] - j["ref"]
+        g0 = float(gap.median())
+        for d in gap.index[(gap - g0).abs() > 1000]:
+            new = float(round(j.at[d, "ref"] + g0))
+            fixes.append({"code": c, "date": str(d.date()), "tushare": float(j.at[d, "ts"]),
+                          "szse": round(float(j.at[d, "ref"])), "fixed": new})
+            out.at[d, c] = new
+    return out, fixes
+
+
 def stage_build(ts, out: Path, qe: Path):
     raw = out / "raw"
     dst = qe / "data" / "etf-ts"
@@ -346,6 +386,7 @@ def stage_build(ts, out: Path, qe: Path):
     shares = fs.dropna(subset=["shares"]).drop_duplicates(["date", "code"], keep="last") \
         .pivot(index="date", columns="code", values="shares").sort_index()
     shares = shares[shares.index <= pd.Timestamp(END)]
+    shares, fixes = szse_fix(shares, qe)
     fd = pd.read_parquet(raw / "fund_daily.parquet")
     fd = fd.assign(date=pd.to_datetime(fd["trade_date"]), code=fd["ts_code"].str[:6], close=pd.to_numeric(fd["close"], errors="coerce"))
     close = fd.dropna(subset=["close"]).drop_duplicates(["date", "code"], keep="last") \
@@ -357,7 +398,8 @@ def stage_build(ts, out: Path, qe: Path):
     u["shares_last"] = u["code"].map(shares.apply(lambda s: s.last_valid_index()))
     u["px_first"] = u["code"].map(close.apply(lambda s: s.first_valid_index()))
     u.drop(columns=["ts_code"]).to_csv(dst / "universe.csv", index=False, encoding="utf-8-sig")
-    chk: dict = {"source": "tushare fund_basic / fund_share / fund_daily", "n_universe": int(len(u))}
+    chk: dict = {"source": "tushare fund_basic / fund_share / fund_daily", "n_universe": int(len(u)),
+                 "szse_fixes": fixes}
 
     def compare(ref: pd.DataFrame, name: str):
         """ref: date, code, shares（份）。同日比较，并看 tushare 错开一个交易日是否更吻合。"""
@@ -373,6 +415,8 @@ def stage_build(ts, out: Path, qe: Path):
             rel0 = (j0["ts"] / j0["ref"] - 1).abs()
             rel1 = (j1["ts"] / j1["ref"] - 1).abs()
             res[c] = {"overlap": int(len(j0)), "match_1e-6": float((rel0 <= 1e-6).mean()) if len(j0) else None,
+                      # 深交所只公布到 100 份：小规模 ETF 的固定零头（几十份）就会超过 1e-6，按 100 份比更合适
+                      "match_100shares": float(((j0["ts"] - j0["ref"]).abs() <= 100).mean()) if len(j0) else None,
                       "match_shift1": float((rel1 <= 1e-6).mean()) if len(j1) else None,
                       "max_rel": float(rel0.max()) if len(j0) else None,
                       "ref_days_missing_in_ts": int(len(r.index.difference(n.index)))}
@@ -380,6 +424,7 @@ def stage_build(ts, out: Path, qe: Path):
         chk[name] = {"codes": len(res), "codes_missing_in_ts": [c for c, v in res.items() if not v.get("in_tushare", True)],
                      "median_match": float(pd.Series([v["match_1e-6"] for v in ok]).median()) if ok else None,
                      "median_match_shift1": float(pd.Series([v["match_shift1"] for v in ok]).median()) if ok else None,
+                     "min_match_100shares": float(pd.Series([v["match_100shares"] for v in ok]).min()) if ok else None,
                      "worst": sorted(((c, v["match_1e-6"]) for c, v in res.items() if v.get("overlap")), key=lambda t: t[1])[:10],
                      "detail": res}
 

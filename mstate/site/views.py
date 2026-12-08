@@ -649,7 +649,7 @@ def view_matrix(ctx: Ctx, asof) -> str:
                 ["20 日后均值", (pct(x["mean20"], 2, True), ret_cls(x["mean20"])), (pct(y["mean20"], 2, True), ret_cls(y["mean20"]))],
                 ["20 日胜率", (pct(x["win20"], 0), ""), (pct(y["win20"], 0), "")]]
         t1 = table(["", f"前段\n{tr[0][:7]} ~ {tr[1][:7]}", f"后段\n{te[0][:7]} ~ {te[1][:7]}"], rows, num_cols=(1, 2), cls="compact", first_sticky=False,
-                   label=f"{CIRCLED[c - 1]} 前段与后段对照")
+                   label=f"{CIRCLED[c - 1]} 前段与后段对照", blank_head="指标")
         extra = ""
         if c in (3, 9):
             srows = []

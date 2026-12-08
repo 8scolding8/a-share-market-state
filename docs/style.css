@@ -1008,7 +1008,9 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .pm-s:active { background: linear-gradient(to top, var(--fill) var(--h, 0%), var(--active) 0); border-radius: var(--r-xs); }
 .pm-s:hover { box-shadow: 0 0 0 1px var(--main); }
 .pm-s:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-xs); }
-.pm-s.pm-hot { --fill: var(--hot); box-shadow: 0 0 0 1px var(--hot), 0 0 6px color-mix(in srgb, var(--hot) 50%, transparent); }   /* 极端档：荧光黄 */
+/* 极端档：荧光黄。轨道底也混进荧光黄（32%），分位很低时实心部分很短，整根竖条仍和高端一样亮（第二阶段 F2） */
+.pm-s.pm-hot { --fill: var(--hot); background: linear-gradient(to top, var(--fill) var(--h, 0%), color-mix(in srgb, var(--hot) 32%, var(--track)) 0);
+  box-shadow: 0 0 0 1px var(--hot), 0 0 6px color-mix(in srgb, var(--hot) 50%, transparent); }
 .pm-s.pm-thin { box-shadow: inset 0 0 0 1px var(--ink-2); }
 .pm-s.pm-lab { background: radial-gradient(circle at 50% 50%, var(--ink-3) 0 2px, transparent 2.5px), var(--track); }
 .pm-s.pm-lab.pm-hot { background: radial-gradient(circle at 50% 50%, var(--hot) 0 3px, transparent 3.5px), var(--track); }
@@ -1024,8 +1026,9 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .pm-lg .pm-s { width: 7px; height: 16px; }
 
 /* 目录 + 卡片网格 */
-.lb-body { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: var(--sp-4); align-items: start; transition: margin-right var(--dur-3) var(--ease); }
-.lb-o { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto; font-size: var(--fs-xs); padding-right: var(--sp-1); scrollbar-width: thin; }
+.lb-body { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+/* 目录吸在工具条下面：--lb-th 是工具条高度（lib.js 量出） */
+.lb-o { position: sticky; top: calc(var(--lb-th, 56px) + var(--sp-2)); max-height: calc(100vh - var(--lb-th, 56px) - var(--sp-5)); overflow-y: auto; font-size: var(--fs-xs); padding-right: var(--sp-1); scrollbar-width: thin; }
 .lb-o ol { list-style: none; margin: 0; padding: 0; }
 .lb-o > ol > li + li { margin-top: var(--sp-3); }
 .lb-od { display: flex; justify-content: space-between; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); padding: 0 var(--sp-1); }
@@ -1074,9 +1077,11 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 /* 卡片：静止时暗色，左上角一个一级色角标；只有极端档发荧光黄。
    悬停和键盘聚焦同一套：放大 1.04、上移 2px（只动 transform，回弹缓动 150 ms）；外圈泛光是 ::after 那一层，只渐变透明度；
    光斑 ::before 跟着指针（--mx / --my 由 lib.js 每帧最多写一次） */
-.lc { position: relative; isolation: isolate; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); scroll-margin: 96px 0 24px;
+.lc { position: relative; isolation: isolate; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
   transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), transform var(--dur-2) var(--ease-spring); }
 .lc[hidden] { display: none; }
+/* 键盘移到一张卡片、或滚到它时，停在吸顶的工具条和组头下面，不被压住（--lb-th、--lb-ghh 由 lib.js 量出；第二阶段 F4） */
+.lc, .lc-a { scroll-margin: calc(var(--lb-th, 56px) + var(--lb-ghh, 64px) + var(--sp-2)) 0 var(--sp-5); }
 /* 卡片内容压在光斑上面（光斑画在内容后面，不给字蒙一层色）；isolation 让这层叠只在卡片内部，不压到吸顶的组头上 */
 .lc-a { position: relative; z-index: 1; }
 .lc-a::before { content: ""; position: absolute; left: -1px; top: -1px; width: 10px; height: 10px; border-top: 2px solid var(--l1); border-left: 2px solid var(--l1); border-radius: var(--r-md) 0 0 0; pointer-events: none; }
@@ -1155,14 +1160,25 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .lib-cmp .lc-a { padding: var(--sp-1) var(--sp-2) var(--sp-2); gap: var(--sp-0); }
 .lib-cmp .lc-n { min-height: 0; -webkit-line-clamp: 1; }
 
-/* 详情抽屉：从右侧滑出盖在网格上；≥ 1600px 时网格让出位置（推开而不是盖住） */
+/* 详情抽屉（第二阶段 F1 改）：
+   ≥ 1200px 与页面并排：整页（工具条、分位地图、卡片区）让出抽屉的宽度，什么都不盖，抽屉是非模态的侧栏，Tab 照常走完页面；
+   < 1200px 盖在内容上：被盖住的部分由 lib.js 设 inert 并压暗（点压暗处关闭），Tab 不会进到看不见的控件；侧栏和底部标签栏不被盖，照常可用。
+   让位直接生效，不做 margin 过渡（过渡期间每帧重排整页） */
+:root { --ldr-w: min(600px, max(440px, 38vw)); }
 .ldr { position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--z-bar); width: min(600px, 100vw); display: flex; flex-direction: column;
   background: var(--surface); border-left: 1px solid var(--main-line); box-shadow: var(--shadow), -8px 0 24px color-mix(in srgb, var(--main) 8%, transparent); animation: ldr-in var(--dur-3) var(--ease); }
 .ldr[hidden] { display: none; }
 @keyframes ldr-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (min-width: 1600px) {
-  html.ldr-open .view-lib .lb-body { margin-right: 600px; }
-  .ldr { width: 600px; }
+@media (min-width: 1200px) {
+  html.ldr-open .view-lib { margin-right: var(--ldr-w); }
+  .ldr { width: var(--ldr-w); }
+}
+@media (min-width: 1200px) and (max-width: 1599.98px) {   /* 让位后页面变窄：抽屉开着时目录收起，卡片区多留一列 */
+  html.ldr-open .view-lib .lb-body { grid-template-columns: minmax(0, 1fr); }
+  html.ldr-open .view-lib .lb-o { display: none; }
+}
+@media (max-width: 1199.98px) {
+  html.ldr-open .view-lib > [inert] { filter: brightness(.45) saturate(.7); }   /* 被抽屉盖住、不可操作的部分压暗（不用透明度：吸顶工具条半透明会透出底下的卡片） */
 }
 .ldr-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "p nav" "t nav"; gap: var(--sp-0) var(--sp-3); align-items: center;
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--main-line); background: color-mix(in srgb, var(--main) 5%, var(--sunken)); }
@@ -1243,6 +1259,7 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
   .lb-cards { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); padding: var(--sp-2); }
   .lb-grid { gap: var(--sp-5); } .lb-l1 { gap: var(--sp-4); }
   .lb-gh { top: 0; padding: var(--sp-2); }   /* 手机上工具条不吸顶，组头吸在最上面 */
+  .lc, .lc-a { scroll-margin-top: calc(var(--lb-ghh, 64px) + var(--sp-2)); }
   .lb-g { border-left-width: 3px; }
   .lc-sp { display: none; }
   .ldr-dl > div { grid-template-columns: minmax(0, 1fr); gap: 0; }

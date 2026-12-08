@@ -11,7 +11,7 @@ import re
 
 import pandas as pd
 
-from ..model import CIRCLED, cell_no, label
+from ..model import CIRCLED, cell_no, label, neutral_name
 from .fmt import E, isnan, num, pct, ret_cls
 
 TREND_NAME = {2: "上行", 1: "走平", 0: "下行"}
@@ -549,8 +549,11 @@ def mini_matrix(o: pd.DataFrame, wait: bool = False) -> str:
             sh = float(share.get(c, 0))
             cur = c == today
             now = (" now wait" if wait else " now") if cur else ""
-            cells.append(f'<a class="mm-cell{now}" href="#grid-c{c}" aria-label="{label(c)}，历史占比 {pct(sh, 0)}{("，截止日所在格" + ("，未确认" if wait else "")) if cur else ""}">'
-                         f'<span class="mm-no">{CIRCLED[c - 1]}</span><span class="mm-sh">{pct(sh, 0)}</span></a>')
+            # 读屏名称由内容生成：可见的「⑨」「13%」之间和之后补只给读屏的文字（不用 aria-label，免得与可见文字不一致）
+            tail = ("，截止日所在格" + ("，未确认" if wait else "")) if cur else ""
+            cells.append(f'<a class="mm-cell{now}" href="#grid-c{c}">'
+                         f'<span class="mm-no">{CIRCLED[c - 1]}</span><span class="sr"> {E(neutral_name(c))}，历史占比</span>'
+                         f'<span class="mm-sh">{pct(sh, 0)}</span>{f"<span class={chr(34)}sr{chr(34)}>{tail}</span>" if tail else ""}</a>')
         rows.append(f'<span class="mm-r">{trend_mark(tl)}{TREND_NAME[tl]}</span>' + "".join(cells))
     return f'<div class="mm">{head}{"".join(rows)}</div>'
 

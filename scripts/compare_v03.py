@@ -4,6 +4,8 @@
 2. 从原始个股文件按 P0-1 公式独立复算若干日期。这里不调用 mstate 的任何代码，逐只股票、逐日按定义算，
    用来核对宽表向量化实现。
 3. ST、破净率的来源对照：baostock 日度数据 vs 当前名称近似 / 乐咕乐股序列。
+4. 08 三级指标（derived/lib_values.parquet）与 v0.3 逐列对照：只配公式对得上的，配不上的单列并写明原因。
+   没有 lib_values.parquet 时不出这一节。
 
 用法：
   python -I scripts/compare_v03.py --data ~/data/a-share-market-state --old <v0.3 的 output/history.parquet> \
@@ -12,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 from pathlib import Path
 
@@ -239,6 +242,156 @@ def source_checks(root: Path, ind: pd.DataFrame, pb_source: str) -> str:
     return "\n".join(L)
 
 
+# ---------------------------------------------------------------- 4. 08 三级指标与 v0.3
+_SAME = "相同"
+_EW = "EW 成分：P0-1 要求上市满 60 个交易日，v0.3 为 20 日"
+_MA = "窗口内有效价门槛：08 为 75%，v0.3 为 80%；股票池细节"
+_HL = "窗口内有效价门槛：08 为 75%，v0.3 要求满窗口，窗口越长差别越大"
+_ND = "分母：08 为 U_t 的全部个股（P0-1 的 N_t），v0.3 只算当日收益有效的个股"
+_UA = "股票池：08 按 P0-1 为当日有成交的全部 A 股（含上市不满 60 日的新股），v0.3 只算上市满 60 日的个股"
+_ST = "ST：08 用 baostock 逐日 isST，v0.3 用当前名称近似"
+_BASIS = ("近月合约都取距到期不少于 7 天的；v0.3 在约 2019 年底以前没有逐合约数据，用主力连续合约近似，"
+          "08 全程用 tushare 逐合约日线；到期日 08 遇节假日顺延")
+_PCT100 = "08 按 P0-1 乘 100，表中已除以 100"
+_MICRO = "微盘 400 都按前一日流通市值选：08 在 U^L 里选（上市满 60 日，剔除当日 ST 和退市整理期），v0.3 在上市满 60 日的个股里选、不剔除 ST"
+_NT = ("单位：08 为元，表中已换算成亿元；v0.3 只有上交所份额，缺深交所 159919、159845、159915 三只，"
+       "08 按 P0-1 计入全部 10 只")
+_UNCHECKED = "个别日子不同，未逐日核对"
+
+# （08 编号, v0.3 列, 把 08 读数换算成 v0.3 单位的系数, 差异来源）。只放公式对得上的。
+LIB_PAIRS = [
+    ("MS-01-01", "wa_ma20_pos", 1, _SAME), ("MS-01-02", "wa_ma60_pos", 1, _SAME),
+    ("MS-01-03", "wa_ma120_pos", 1, _SAME), ("MS-01-04", "wa_ma250_pos", 1, _SAME),
+    ("MS-01-05", "ew_ma20_pos", 1, _EW), ("MS-01-06", "ew_ma60_pos", 1, _EW),
+    ("MS-01-07", "ew_ma120_pos", 1, _EW), ("MS-01-08", "ew_ma250_pos", 1, _EW),
+    ("MS-02-01", "wa_ma_align", 1, _SAME), ("MS-02-02", "wa_ma_spread", 1, _SAME),
+    ("MS-02-03", "ew_ma_align", 1, _EW), ("MS-02-04", "ew_ma_spread", 1, _EW),
+    ("MS-02-05", "wa_ma60_slope", 1, _SAME), ("MS-02-06", "ew_ma60_slope", 1, _EW),
+    ("MS-03-01", "wa_mom60", 1, _SAME), ("MS-03-02", "wa_mom120", 1, _SAME), ("MS-03-03", "ew_mom60", 1, _EW),
+    ("MS-04-01", "wa_ew_spread20", 1, _EW), ("MS-04-02", "wa_gz2000_spread20", 1, _SAME),
+    ("MS-04-03", "wa_csi2000_spread20", 1, _SAME),
+    ("MS-05-01", "above_ma20", 1, _MA), ("MS-05-02", "above_ma60", 1, _MA), ("MS-05-03", "above_ma120", 1, _MA),
+    ("MS-06-01", "new_high_20", 1, _HL), ("MS-06-02", "new_high_60", 1, _HL), ("MS-06-03", "new_high_250", 1, _HL),
+    ("MS-06-04", "new_low_20", 1, _HL), ("MS-06-05", "new_low_60", 1, _HL), ("MS-06-06", "new_low_250", 1, _HL),
+    ("MS-07-01", "adv_ratio_1", 1, _ND), ("MS-07-02", "adv_ratio_20", 1, "同 MS-07-01"),
+    ("MS-08-01", "ad_line", 1, "累计起点不同：08 从 {ad08} 起算（P0-1：数据起始日 AD = 0），v0.3 从 {ad03} 起算，"
+                               "两条线差一个近似常数（2016 年起 5%～95% 分位 {adoff}）；每日增量的差别同 MS-07-01"),
+    ("MS-08-02", "ad_line_mom20", 1, "每日增量的分母同 MS-07-01"),
+    ("MS-08-03", "ad_divergence", 1, "相同（v0.3 参数写作 n = 60、近段 10，即前段 50 日，与 P0-1 一致）"),
+    ("MS-09-02", "industry_up_ratio", 1, "行业指数来源不同（08：申万宏源研究；v0.3：万得静态导入）；v0.3 当日至少 15 个行业有行情才出值"),
+    ("MS-10-01", "rv20_wa", 1, _SAME), ("MS-10-02", "rv60_wa", 1, _SAME),
+    ("MS-11-01", "avg_corr20", 1, "P0-1 为两两相关系数等权平均（精确）；v0.3 用波动率加权的近似式"),
+    ("MS-12-01", "dispersion20", 1, "08 按 P0-1 先把当日收益截尾到 1%、99% 分位，用总体标准差；v0.3 不截尾，用样本标准差"),
+    ("MS-16-01", "basis_if20", 1, _BASIS), ("MS-16-03", "basis_ic20", 1, _BASIS),
+    ("MS-16-04", "basis_im20", 1, "IM 2022 年才上市，两边都用逐合约数据；差在数据来源（08：tushare；v0.3：新浪）和到期日遇节假日是否顺延"),
+    ("MS-17-01", "amount_1d", 1, _UA), ("MS-17-02", "amount_ma20", 1, _UA),
+    ("MS-18-02", "turnover20", 1, "股票池同 MS-17-01（分子、分母都是全部 A 股）"),
+    ("MS-19-01", "margin_balance", 1, _SAME),
+    ("MS-19-02", "margin_bal_chg20", 1, "同一来源（交易所两融汇总）；" + _UNCHECKED),
+    ("MS-19-03", "margin_buy_share5", 1, "分母成交额的股票池同 MS-17-01"),
+    ("MS-20-01", "fund_new_issue20", 1, "两边是同一种替代口径（东方财富新成立基金，含全部混合型；P0-1 为股票型与偏股混合型）；"
+                                        "08 在成立后第 2 天计入；" + _UNCHECKED),
+    ("MS-21-01", "northbound20", 1, "同一来源（东方财富当日成交净买额），两边都只到 2024-08-16；08 把港股通休市日按 0 计；" + _UNCHECKED),
+    ("MS-21-02", "southbound20", 1, "同一来源（东方财富当日成交净买额）；08 把港股通休市日按 0 计；" + _UNCHECKED),
+    ("MS-23-01", "insider_net20", 1, "同一来源（东方财富股东增减持明细）；" + _UNCHECKED),
+    ("MS-29-01", "erp", 1, _SAME),
+    ("MS-32-01", "div_minus_10y", 1, "股息率来源不同：v0.3 用中证指数公司公布的中证全指股息率，08 按 P0-1 对全部 A 股自算（tushare 个股股息率和总市值）"),
+    ("MS-33-01", "sz50_csi1000_rs20", 1, _SAME), ("MS-33-02", "hs300_gz2000_rs20", 1, _SAME),
+    ("MS-34-01", "growth_value_rs20", 1, _SAME), ("MS-34-02", "g300_v300_rs20", 1, _SAME),
+    ("MS-36-07", "micro_turnover20", 1, _MICRO),
+    ("MS-36-15", "micro_mom20", 1, "微盘指数成分：08 同 MS-36-07；v0.3 在上市满 20 日的个股里选、按当前名称剔除 ST"),
+    ("OS-01-06", "ret20_ew", 1, _EW), ("OS-01-08", "boll_dev_ew", 1, _EW),
+    ("OS-01-09", "drawdown_wa", 1, _SAME), ("OS-01-10", "drawdown_ew", 1, _EW),
+    ("OS-01-11", "bias20_wa", 0.01, _PCT100 + "；其余相同"), ("OS-01-13", "bias20_ew", 0.01, _PCT100 + "；" + _EW),
+    ("OS-01-14", "bias60_ew", 0.01, _PCT100 + "；" + _EW), ("OS-01-18", "ret5_ew", 1, _EW),
+    ("OS-02-03", "dec_ratio", 1, _ND),
+    ("OS-04-01", "limit_down_count", 1, _ST), ("OS-04-02", "limit_down_ratio", 1, _ST),
+    ("OS-04-03", "pb_below_one", 1, "08：baostock 个股 PB 按 P0-1 公式自算；v0.3：乐咕乐股序列"),
+    ("OS-04-04", "broken_board5", 1, _ST + "；触板数少，个别股票的差别会放大"),
+    ("OS-04-05", "amount_spike", 1, "成交额的股票池同 MS-17-01，比值抵消了大部分差别"),
+    ("OS-07-01", "nt_flow1", 1e-8, _NT), ("OS-08-01", "nt_flow20", 1e-8, _NT),
+    ("OS-10-01", "rsi14_wa", 1, _SAME), ("OS-12-01", "above_ma5", 1, _MA),
+    ("OS-13-01", "limit_up_count", 1, _ST), ("OS-13-02", "limit_up_ratio", 1, _ST),
+]
+
+# （08 编号或空, v0.3 列, 不配对的原因）。名字相近或走势相近、但公式不同的列。
+LIB_UNPAIRED = [
+    ("MS-14-01", "pcr1", "品种不同：v0.3 为上交所全部 ETF 期权，P0-1 固定 50ETF 和沪、深两只 300ETF 期权"),
+    ("MS-14-02", "pcr5", "同 MS-14-01"),
+    ("MS-17-03", "amount_trend", "窗口不同：v0.3 为 20 日均 ÷ 120 日均，P0-1 为 5 日均 ÷ 20 日均"),
+    ("MS-24-01", "etf_flow5", "对象不同：v0.3 只算国家队重仓的宽基 ETF（上交所份额），P0-1 为跟踪 7 个宽基指数的全部 ETF"),
+    ("MS-27-01", "pe_all", "v0.3 用中证指数公司公布的中证全指滚动市盈率；08 按 P0-1 整体法由个股总市值和归母净利润 TTM 自算（亏损公司计入）"),
+    ("MS-28-01", "mv_gdp", "v0.3 用乐咕乐股的序列，GDP 的取法未公开；08 按 P0-1 由个股总市值和已公布的最近四个季度 GDP 自算"),
+    ("MS-36-06", "small_amount_share", "定义不同：v0.3 为流通市值最小 20% 个股的成交额占比，P0-1 为微盘 400 只的成交额占全 A 比例"),
+    ("", "lg_high60_count", "乐咕乐股的创 60 日新高家数（个数，口径未公开）；P0-1 的 MS-06 是占比"),
+    ("", "lg_low60_count", "同上，新低"),
+    ("", "erp_hs300", "沪深300 股债利差（乐咕乐股）；P0-1 只有中证全指 ERP（MS-29-01）"),
+    ("", "pe_median_all", "全 A 个股 PE 中位数；P0-1 没有中位数口径"),
+    ("", "pb_median_all", "全 A 个股 PB 中位数；P0-1 没有中位数口径"),
+    ("", "style_sync20", "7 个指数里 20 日上涨的比例；P0-1 的 MS-35-02、MS-35-10 指数组不同"),
+    ("", "hs300_micro_rs20", "沪深300 − 微盘的 20 日收益差；P0-1 的 MS-33 没有这一对"),
+    ("", "congestion", "成交额前 5% 个股的成交额占比（乐咕乐股）；P0-1 没有这个指标"),
+    ("", "decline_days_wa", "距 250 日高点的交易日数；P0-1 没有这个指标"),
+    ("", "ret1_ew", "等权全 A 当日涨跌幅；P0-1 的涨跌幅最短 5 日（OS-01-18）"),
+]
+
+
+def lib_section(root: Path, old: pd.DataFrame, catalog: Path, day: str = "2026-11-23") -> str | None:
+    lp = root / "derived" / "lib_values.parquet"
+    if not lp.exists():
+        return None
+    lib = pd.read_parquet(lp)
+    old = old.apply(pd.to_numeric, errors="coerce")
+    items = json.loads(catalog.read_text(encoding="utf-8"))["items"]
+    name = {x["code"]: x["name"] for x in items}
+    d = pd.Timestamp(day)
+    since = lambda j: j[j.index >= "2016-01-01"]
+
+    ad = since(pd.concat([lib["MS-08-01"], old["ad_line"]], axis=1, keys=["n", "o"], sort=True).dropna())
+    off = (ad["n"] - ad["o"]).quantile([0.05, 0.95])
+    ctx = {"ad08": lib["MS-08-01"].first_valid_index().date(), "ad03": old["ad_line"].first_valid_index().date(),
+           "adoff": f"{off.iloc[0]:.1f}～{off.iloc[1]:.1f}"}
+
+    rows, n_same = [], 0
+    for code, col, k, note in LIB_PAIRS:
+        if code not in lib or col not in old:
+            rows.append([code, name.get(code, ""), f"`{col}`", "—", "—", "—", "缺列"])
+            continue
+        n, o = lib[code] * k, old[col]
+        j = since(pd.concat([n, o], axis=1, keys=["n", "o"], sort=True).dropna())
+        corr = j["n"].corr(j["o"])
+        same = float(((j["n"] - j["o"]).abs() <= 1e-6 * np.maximum(1, j["o"].abs())).mean()) if len(j) else math.nan
+        n_same += same == 1
+        same_s = "—" if math.isnan(same) else ("100%" if same == 1 else f"{min(same, 0.999):.1%}")
+        rows.append([code, name.get(code, ""), f"`{col}`", f"{fmt(n.get(d))} / {fmt(o.get(d))}",
+                     fmt(corr, 4), same_s, note.format(**ctx)])
+    t1 = table(["08 编号", "名称", "v0.3 列", f"{day}（08 / v0.3）", "相关系数", "逐日相同", "差异来源"], rows, right=(4, 5))
+
+    paired = {c for _, c, _, _ in LIB_PAIRS}
+    urows = []
+    for code, col, why in LIB_UNPAIRED:
+        corr = "—"
+        if code and code in lib and col in old:
+            j = since(pd.concat([lib[code], old[col]], axis=1, keys=["n", "o"], sort=True).dropna())
+            corr = fmt(j["n"].corr(j["o"]), 4) if len(j) > 2 else "—"
+        urows.append([code or "—", f"`{col}`", corr, why.format(**ctx)])
+    t2 = table(["08 编号", "v0.3 列", "相关系数", "不配对的原因"], urows, right=(2,))
+    listed = paired | {c for _, c, _ in LIB_UNPAIRED}
+    rest = [c for c in old.columns if c not in listed]
+    return "\n".join([
+        "\n## 4. 08 三级指标与旧看板 v0.3 对照\n",
+        "08 页的三级指标（`derived/lib_values.parquet`）与 v0.3 的 `history.parquet` 逐列对照。只把公式对得上的配成一对；"
+        f"名字或走势相近、但公式不同的单列在后面，不凑。{day} 是 v0.3 的最后一天。相关系数和“逐日相同”只算 2016 年起两边都有值的日子，"
+        "“逐日相同”指两边之差不超过 1e−6（读数绝对值大于 1 时按相对差）。单位不同的，已把 08 的读数换算成 v0.3 的单位。\n",
+        t1,
+        f"\n公式对得上的 {len(rows)} 对里，{n_same} 对 2016 年起逐日相同；其余的差别都在数据范围或细节口径上，见最后一列。\n",
+        "### 没有配对的列\n",
+        t2,
+        f"\nv0.3 其余 {len(rest)} 列在 P0-1 表里没有公式相同的指标（海外、宏观、日历、事件等），不列入："
+        + "、".join(f"`{c}`" for c in rest) + "。",
+    ])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -262,9 +415,12 @@ def main(argv=None):
          "EW 当日收益 = U_t 内个股当日收益的等权平均；平均相关性按“所有股票对的相关系数取平均”直接算，没有用等价公式。\n",
          recompute(root, a.dates, ind, not a.no_fund),
          "\n## 3. 数据来源对照\n",
-         source_checks(root, ind, str(info.get("pb_source", ""))),
-         ""]
-    Path(a.out).write_text("\n".join(L) + "\n", encoding="utf-8")
+         source_checks(root, ind, str(info.get("pb_source", "")))]
+    sec4 = lib_section(root, old, Path(__file__).resolve().parents[1] / "config" / "p01_catalog.json")
+    if sec4:
+        L.append(sec4)
+    L.append("")
+    Path(a.out).write_text("\n".join(L) + "\n", encoding="utf-8", newline="\n")   # 固定 LF：Windows 上生成的与 Linux 上逐字节相同
     print(f"已写入 {a.out}")
 
 

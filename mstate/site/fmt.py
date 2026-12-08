@@ -43,12 +43,15 @@ def ret_cls(x, eps=5e-5):
     return "up" if x > eps else ("dn" if x < -eps else "")
 
 
-def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True, label=None, labelledby=None):
-    """head: 列名；rows: 每行若干 (文本, 额外 class) 或文本；num_cols: 右对齐的列序号。表放在可横向滚动的容器里，首列固定。"""
+def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True, label=None, labelledby=None, blank_head=None):
+    """head: 列名；rows: 每行若干 (文本, 额外 class) 或文本；num_cols: 右对齐的列序号。表放在可横向滚动的容器里，首列固定。
+    blank_head：列名为空的表头格给读屏的文字（只读屏可见，页面上仍是空格），避免空表头。"""
     nc = ' class="num"'
 
     def th(c):  # 列名里的换行：第二行是小字说明（如区间）
         a, _, b = str(c).partition("\n")
+        if not a and not b and blank_head:
+            return f'<span class="sr">{E(blank_head)}</span>'
         return E(a) + (f'<span class="th-s">{E(b)}</span>' if b else "")
     h = "".join(f'<th scope="col"{nc if i in num_cols else ""}>{th(c)}</th>' for i, c in enumerate(head))
     body = []

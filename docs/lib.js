@@ -408,10 +408,37 @@
       });
       var done = function () { var h = drawer.el && drawer.el.querySelector(".ldr-h"); if (h) h.style.viewTransitionName = ""; c.style.viewTransitionName = ""; };
       t.finished.then(done, done);
+      if (t.ready) t.ready.catch(function () {});   // 过渡被中止（如手机上视口尺寸变化）时抽屉照常打开，不留未处理的报错
+
       return;
     }
     doOpen(code, focus);
   }
+  // 窄于 1200px 时抽屉盖在页面上：被盖住的部分（本页除抽屉外的各块、手机顶栏、「跳到正文」链接）设 inert，Tab 和读屏都进不去，样式上压暗；
+  // 侧栏和底部标签栏不被盖，照常可用，所以抽屉仍是非模态（aria-modal=false）。≥ 1200px 页面让位并排，不设 inert。
+  var wide = window.matchMedia ? window.matchMedia("(min-width: 1200px)") : null;
+  var inerted = [];
+  function setInert(on) {
+    inerted.forEach(function (n) { n.inert = false; });
+    inerted = [];
+    if (!on) return;
+    var list = [].slice.call(view.children).filter(function (n) { return n !== host; });
+    [].forEach.call(document.querySelectorAll(".mtop, a.skip"), function (n) { list.push(n); });
+    list.forEach(function (n) { if (!n.inert) { n.inert = true; inerted.push(n); } });
+  }
+  function syncInert() { setInert(!!(drawer.el && !drawer.el.hidden) && !(wide && wide.matches)); }
+  if (wide) {
+    var onWide = function () {
+      var f = document.activeElement;
+      syncInert();
+      if (drawer.code && f && f.closest && f.closest("[inert]")) $("ldr-t").focus({ preventScroll: true });   // 变窄时焦点若落在被盖住的地方，移回抽屉
+    };
+    if (wide.addEventListener) wide.addEventListener("change", onWide); else if (wide.addListener) wide.addListener(onWide);
+  }
+  // 点压暗的地方（inert 的块不接收点击，点击落到本页容器上）关闭抽屉
+  view.addEventListener("click", function (e) {
+    if (inerted.length && drawer.code && e.target === view) close(true);
+  });
   function doOpen(code, focus) {
     var c = byCode[code];
     if (!drawer.el) drawer.el = build();
@@ -420,6 +447,7 @@
     cards.forEach(function (x) { x.classList.toggle("is-sel", x === c); });
     doc.classList.add("ldr-open");
     drawer.el.hidden = false;
+    syncInert();
     renderDrawer(code, true);
     // 卡片滚到可见处（抽屉盖住右侧时留在左边可见的部分）
     var r = c.getBoundingClientRect();
@@ -432,6 +460,7 @@
     disposeCharts();
     drawer.el.hidden = true;
     doc.classList.remove("ldr-open");
+    setInert(false);   // 先解除 inert，焦点才能回到原卡片
     cards.forEach(function (x) { x.classList.remove("is-sel"); });
     var back = drawer.ret;
     drawer.code = null;
@@ -862,11 +891,20 @@
     window.addEventListener("hashchange", function () { setTimeout(pick, 0); });
   })();
 
-  // ---------------------------------------------------------------- 组头吸在工具条下面：量出工具条的高度写进 --lb-th
+  // ---------------------------------------------------------------- 组头吸在工具条下面：量出工具条的高度写进 --lb-th；
+  // 组头最高的那个写进 --lb-ghh（卡片的 scroll-margin 用：键盘移到卡片时停在工具条和组头下面，第二阶段 F4）
   (function () {
     var tools = view.querySelector(".lb-tools");
     if (!tools || !window.ResizeObserver) return;
-    new ResizeObserver(function () { view.style.setProperty("--lb-th", tools.offsetHeight + "px"); }).observe(tools);
+    var heads = [].slice.call(view.querySelectorAll(".lb-gh"));
+    var ro = new ResizeObserver(function () {
+      view.style.setProperty("--lb-th", tools.offsetHeight + "px");
+      var h = 0;
+      for (var i = 0; i < heads.length; i++) h = Math.max(h, heads[i].offsetHeight);
+      if (h) view.style.setProperty("--lb-ghh", h + "px");
+    });
+    ro.observe(tools);
+    if (heads[0]) ro.observe(heads[0]);   // 各组头同宽，宽度一变就重量一次
   })();
 
   // ---------------------------------------------------------------- 从目录跳到某个二级：落点那一组的边框亮一下（600 ms，只一次；减弱动效时不闪）

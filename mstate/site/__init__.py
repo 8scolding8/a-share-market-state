@@ -48,9 +48,11 @@ def _now_chip(ctx, compact=False) -> str:
     c = ctx.c
     tl, ml = cell_levels(c)
     kind, ptxt, _ = semantic_status(ctx)
-    st = "" if kind == "plain" else f'<span class="nc-s nc-{kind}">{E(ptxt)}</span>'
-    return (f'<a class="nowchip{" compact" if compact else ""}" href="#today" aria-label="截止日状态：{CIRCLED[c - 1]} {neutral_name(c)}，{ptxt}">'
-            f'<span class="nc-k">截止日</span><span class="nc-c">{trend_mark(tl)}{temp_mark(ml)}<b>{CIRCLED[c - 1]} {E(neutral_name(c))}</b></span>{st}</a>')
+    # 读屏名称由可见文字生成（不用 aria-label，免得与可见文字不一致）；「状态」和逗号只给读屏
+    sep = '<span class="sr">，</span>'
+    st = (f'<span class="sr">，{E(ptxt)}</span>' if ptxt else "") if kind == "plain" else f'<span class="nc-s nc-{kind}">{sep}{E(ptxt)}</span>'
+    return (f'<a class="nowchip{" compact" if compact else ""}" href="#today">'
+            f'<span class="nc-k">截止日<span class="sr">状态：</span></span><span class="nc-c">{trend_mark(tl)}{temp_mark(ml)}<b>{CIRCLED[c - 1]} {E(neutral_name(c))}</b></span>{st}</a>')
 
 
 def _nav(cls: str, views, short=False) -> str:
