@@ -1316,9 +1316,9 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ovs-d { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--fs-2xs); white-space: nowrap; }
 .ovs-now { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface); max-width: 760px; }
 .ovs-badge { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-md); font-size: var(--fs-3xl); font-weight: 600; border: 1px solid var(--line-2); color: var(--ink-3); }
-.ovs-l1 .ovs-badge { background: var(--ov1); border-color: var(--warn); color: var(--ink); }
-.ovs-l2 .ovs-badge { background: var(--ov2); border-color: var(--warn); color: var(--ink); }
-.ovs-l3 .ovs-badge { background: var(--ov3); border-color: var(--warn); color: var(--ink); }
+.ovs-l1 .ovs-badge { background: var(--ov1); color: var(--ink); }
+.ovs-l2 .ovs-badge { background: var(--ov2); color: var(--ink); }
+.ovs-l3 .ovs-badge { background: var(--ov3); color: var(--ink); }
 .ovs-now-k { font-size: var(--fs-xs); color: var(--ink-3); }
 .ovs-now-v { font-size: var(--fs-xl); font-weight: 600; }
 .ovs-now-d { font-size: var(--fs-prose); color: var(--ink-2); line-height: var(--lh-prose); text-wrap: pretty; }
@@ -1326,8 +1326,9 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ovs-ft tr:has(.ovs-cur) > * { background: var(--raised); }
 .ovs-ft tbody th.ovs-cur { box-shadow: inset 3px 0 0 var(--warn); font-weight: 600; }
 /* 今天所在的级别（1–3 级）是「需要注意」：徽标和框架对照表里今天那一行加荧光黄外晕（全站只有这里和 08 的极端档发荧光黄，用户 12-08 定配色）。
-   0 级不加；x 对照表（.ovs-xt）里「现行」那一行是现行门槛，不是今天的级别，也不加 */
-.ovs-now:is(.ovs-l1, .ovs-l2, .ovs-l3) .ovs-badge { box-shadow: var(--glow-hot); }
+   0 级不加；x 对照表（.ovs-xt）里「现行」那一行是现行门槛，不是今天的级别，也不加。
+   徽标边框也用荧光黄（同 08 的 .lc.is-hot），不再叠一圈琥珀色：琥珀边框挨着黄晕，黄色不够跳（第二阶段设计复核 A6） */
+.ovs-now:is(.ovs-l1, .ovs-l2, .ovs-l3) .ovs-badge { border-color: var(--hot); box-shadow: var(--glow-hot); }
 .ovs-ft tbody tr:has(th.ovs-cur) { outline: 1px solid var(--hot); outline-offset: -1px; box-shadow: 0 0 14px color-mix(in srgb, var(--hot) 35%, transparent); }
 .ovs-ck td.ovs-tot, .ovs-ck th.ovs-tot { border-top: 1px solid var(--line-2); font-weight: 600; }
 .ovs-ck .cs { margin-left: var(--sp-1); }
@@ -1362,11 +1363,14 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ovs-px { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .ovs-n1 { fill: none; stroke: var(--ink-2); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .ovs-thr { stroke: var(--band); stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
-.ovs-thr-t { fill: var(--ink-2); font-size: 11px; text-anchor: end; }
+.ovs-thr-t { fill: var(--ink-2); font-size: var(--fs-2xs); text-anchor: end; }
 .ovs-g { stroke: var(--guide); vector-effect: non-scaling-stroke; }
 .ovs-axis { stroke: var(--line-2); vector-effect: non-scaling-stroke; }
-.ovs-yl { fill: var(--ink-3); font-size: 11px; text-anchor: end; }
-.ovs-xl { fill: var(--ink-3); font-size: 11px; text-anchor: middle; }
+.ovs-yl { fill: var(--ink-3); font-size: var(--fs-2xs); text-anchor: end; }
+.ovs-xl { fill: var(--ink-3); font-size: var(--fs-2xs); text-anchor: middle; }
+/* 上下两图各有各的纵轴：中间一条分隔线，左上角写面板名（描一圈底色，压在价格线和底色上也读得清；第二阶段设计复核 A8） */
+.ovs-sep { stroke: var(--line-2); vector-effect: non-scaling-stroke; }
+.ovs-pn { fill: var(--ink-2); font-size: var(--fs-2xs); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 .ovs-today { stroke: var(--ink-2); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .ovs-cur { stroke: var(--ink); vector-effect: non-scaling-stroke; pointer-events: none; }
 .ovs-read { margin-top: var(--sp-2); min-height: 3.2em; font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; text-wrap: pretty; }

@@ -28,6 +28,7 @@ L, R = 56, 948
 BT = 10            # 级别底色的上沿（也是价格图的上沿）
 PB = 186           # 价格图的下沿
 NT, NB = 202, 266  # 下图：进入极端分位的指标个数
+SEP = (PB + NT) // 2   # 上下两图之间的分隔线
 AX = 284           # 年份标签的基线
 
 
@@ -237,6 +238,7 @@ def _chart(o) -> str:
     attrs = f'data-l="{L}" data-r="{R}" data-bt="{BT}" data-nt="{NT}" data-nb="{NB}" data-nmax="{nmax}" data-n="{n}"'
     return (f'<svg class="ovs-svg" id="ovs-svg" viewBox="0 0 {W} {H}" role="img" aria-label="{E(aria)}" {attrs}>'
             f'<g class="ovs-bands">{bands(lvl, n)}</g>{yt}'
+            f'<line class="ovs-sep" x1="{L}" x2="{R}" y1="{SEP}" y2="{SEP}"/>'
             f'<line class="ovs-axis" x1="{L}" x2="{R}" y1="{NB}" y2="{NB}"/>'
             f'<polyline class="ovs-px" points="{pts}"/>'
             f'<path class="ovs-n1" d="{bars(cnt, n, nmax)}"/>'
@@ -244,6 +246,8 @@ def _chart(o) -> str:
             f'<text class="ovs-thr-t" x="{R}" y="{ty - 4:.1f}">x = {x}</text>'
             f'<text class="ovs-yl" x="{L - 6}" y="{NB + 4}">0</text><text class="ovs-yl" x="{L - 6}" y="{NT + 4}">{nmax}</text>'
             f'{"".join(xt)}'
+            f'<text class="ovs-pn" x="{L + 6}" y="{BT + 14}">中证全指（对数刻度）</text>'
+            f'<text class="ovs-pn" id="ovs-pn2" x="{L + 6}" y="{NT + 12}">进入 {_tp(cfg["extreme_tail"])} 分位的指标个数</text>'
             f'<line class="ovs-today" x1="{_x(n - 1, n):.1f}" x2="{_x(n - 1, n):.1f}" y1="{BT}" y2="{NB}"/>'
             f'<line class="ovs-cur" x1="0" x2="0" y1="{BT}" y2="{NB}" visibility="hidden"/>'
             "</svg>")
@@ -253,7 +257,7 @@ def _legend(o) -> str:
     cfg = o.cfg
     sw = "".join(f'<span class="ovs-lg"><i class="ovs-sw ovs-sw{k}"></i>{E(lv_name(cfg, k))}</span>' for k in (1, 2, 3))
     return (f'<p class="ovs-legend">{sw}<span class="ovs-lg"><i class="ovs-sw ovs-swl"></i>中证全指（对数刻度）</span>'
-            f'<span class="ovs-lg"><i class="ovs-sw ovs-swn"></i>进入 {_tp(cfg["extreme_tail"])} 分位的指标个数（下图，满格 {len(o.mem)} 个）</span></p>')
+            f'<span class="ovs-lg"><i class="ovs-sw ovs-swn"></i>进入 <span id="ovs-lg-ext">{_tp(cfg["extreme_tail"])}</span> 分位的指标个数（下图，满格 {len(o.mem)} 个）</span></p>')
 
 
 def _readout(o, i: int) -> str:
@@ -442,9 +446,9 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
   {_cards(o, lib_codes)}</section>
   <section class="sec" aria-labelledby="ovs-h-hist"><h3 id="ovs-h-hist" class="st">放在历史上看<span class="ovs-n">{o.dates[0].date()} 起</span></h3>
   {_legend(o)}
-  <div class="ovs-fig" id="ovs-fig" tabindex="0" role="group" aria-label="超跌级别走势；开脚本时可用左右键逐日查看" aria-describedby="ovs-read">{_chart(o)}</div>
+  <div class="ovs-fig" id="ovs-fig" tabindex="0" role="group" aria-label="超跌级别走势" aria-describedby="ovs-read">{_chart(o)}</div>
   <p class="ovs-read" id="ovs-read">{_readout(o, len(o.dates) - 1)}</p>
-  <p class="note ovs-js">鼠标移到图上看某一天；键盘聚焦图后用 ← → 逐日、Shift 加 ← → 每次 20 日、Home / End 到两头。</p></section>
+  <p class="note ovs-js" id="ovs-help">鼠标移到图上看某一天；键盘聚焦图后用 ← → 逐日、Shift 加 ← → 每次 20 日、Home / End 到两头。</p></section>
   <section class="sec" aria-labelledby="ovs-h-st"><h3 id="ovs-h-st" class="st">历史上的表现<span class="ovs-n">每段第一天次日收盘进场；只算已满期的段</span></h3>
   {_controls(o)}
   <p class="fig-sum" id="ovs-sum" aria-live="polite">{summary_line(o)}</p>

@@ -181,6 +181,10 @@
     var y = Y1(R.x).toFixed(1), t = svg.querySelector(".ovs-thr"), tt = svg.querySelector(".ovs-thr-t");
     t.setAttribute("y1", y); t.setAttribute("y2", y);
     tt.setAttribute("y", (Y1(R.x) - 4).toFixed(1)); tt.textContent = "x = " + R.x;
+    // 下图画的是所选极端分位的个数：面板名和图例跟着改
+    var pn = document.getElementById("ovs-pn2"), lg = document.getElementById("ovs-lg-ext");
+    if (pn) pn.textContent = "进入 " + tp(R.ext) + " 分位的指标个数";
+    if (lg) lg.textContent = tp(R.ext);
   }
   function readout(i) {
     var lv = cur.lv[i], kt = K[R.tail];
@@ -188,17 +192,30 @@
     return "<b>" + D.dates[i] + "</b> · 中证全指 " + num(D.close.WA[i], 0) + " · " + esc(lv ? nm(lv) : "未到一级") +
       " · 进入 " + tp(R.tail) + "：" + parts + " · 进入 " + tp(R.ext) + "：" + cur.ne[i] + " 个";
   }
+  // 读数：图下的那行字和读屏念的滑块值（aria-valuetext）取同一份；i < 0 时收起竖线，读数停在最后一天
   function show(i) {
-    var c = svg.querySelector(".ovs-cur");
+    var c = svg.querySelector(".ovs-cur"), j = i < 0 ? G.n - 1 : i;
     at = i;
-    if (i < 0) { c.setAttribute("visibility", "hidden"); read.innerHTML = readout(G.n - 1); return; }
-    c.setAttribute("x1", X(i).toFixed(1)); c.setAttribute("x2", X(i).toFixed(1)); c.setAttribute("visibility", "visible");
-    read.innerHTML = readout(i);
+    if (i < 0) c.setAttribute("visibility", "hidden");
+    else { c.setAttribute("x1", X(i).toFixed(1)); c.setAttribute("x2", X(i).toFixed(1)); c.setAttribute("visibility", "visible"); }
+    read.innerHTML = readout(j);
+    fig.setAttribute("aria-valuenow", String(j + 1));
+    fig.setAttribute("aria-valuetext", read.textContent);
   }
+  // 指针位置换算成第几天：图的屏幕位置只在进入图、横滑、改窗口大小后重新量一次，移动时不再读布局
+  var box = null;
   function idxAt(cx) {
-    var r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
-    var x = (cx - r.left) / r.width * vb.width;
+    if (!box) { var r = svg.getBoundingClientRect(); box = { left: r.left, width: r.width, vw: svg.viewBox.baseVal.width }; }
+    var x = (cx - box.left) / box.width * box.vw;
     return Math.max(0, Math.min(G.n - 1, Math.round((x - G.l) / (G.r - G.l) * (G.n - 1))));
+  }
+  // 窄屏上图要横滑：键盘移到的那一天滚进可见范围
+  function keepIn(i) {
+    if (fig.scrollWidth <= fig.clientWidth + 1) return;
+    if (i === 0 || i === G.n - 1) { fig.scrollLeft = i ? fig.scrollWidth : 0; return; }   // 到两头时连纵轴刻度一起露出来
+    var s = svg.getBoundingClientRect(), f = fig.getBoundingClientRect(), px = s.left + X(i) / svg.viewBox.baseVal.width * s.width, pad = 24;
+    if (px < f.left + pad) fig.scrollLeft -= f.left + pad - px;
+    else if (px > f.right - pad) fig.scrollLeft += px - (f.right - pad);
   }
 
   // ---------------------------------------------------------------- 表
@@ -262,14 +279,35 @@
       }
       update();
     });
-    svg.addEventListener("pointermove", function (e) { show(idxAt(e.clientX)); });
-    svg.addEventListener("pointerleave", function () { if (document.activeElement !== fig) show(-1); });
+    // 开脚本后图才是可操作的滑块（同 03 页的时间线）：读屏随方向键念出当天的读数；不开脚本时它是一张带文字说明的图
+    fig.setAttribute("role", "slider");
+    fig.setAttribute("aria-label", "超跌级别走势：选中的交易日");
+    fig.setAttribute("aria-valuemin", "1");
+    fig.setAttribute("aria-valuemax", String(G.n));
+    fig.setAttribute("aria-describedby", "ovs-svg ovs-help");
+    // 指针移动按帧合并：一帧最多重画一次读数
+    var raf = 0, lastX = 0;
+    svg.addEventListener("pointerenter", function () { box = null; });
+    svg.addEventListener("pointermove", function (e) {
+      lastX = e.clientX;
+      if (raf) return;
+      raf = requestAnimationFrame(function () { raf = 0; show(idxAt(lastX)); });
+    });
+    svg.addEventListener("pointerdown", function (e) { box = null; show(idxAt(e.clientX)); });   // 轻点：显示点到的那天
+    svg.addEventListener("pointerleave", function () {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (document.activeElement !== fig) show(-1);
+    });
+    fig.addEventListener("scroll", function () { box = null; }, { passive: true });
+    window.addEventListener("resize", function () { box = null; }, { passive: true });
     fig.addEventListener("keydown", function (e) {
-      var s = e.shiftKey ? 20 : 1, i = at < 0 ? G.n - 1 : at;
-      var j = e.key === "ArrowLeft" ? i - s : e.key === "ArrowRight" ? i + s : e.key === "Home" ? 0 : e.key === "End" ? G.n - 1 : null;
+      var s = e.shiftKey ? 20 : 1, i = at < 0 ? G.n - 1 : at, k = e.key;
+      var j = k === "ArrowLeft" || k === "ArrowDown" ? i - s : k === "ArrowRight" || k === "ArrowUp" ? i + s :
+        k === "PageDown" ? i - 20 : k === "PageUp" ? i + 20 : k === "Home" ? 0 : k === "End" ? G.n - 1 : null;
       if (j === null) return;
       e.preventDefault();
-      show(Math.max(0, Math.min(G.n - 1, j)));
+      j = Math.max(0, Math.min(G.n - 1, j));
+      show(j); keepIn(j);
     });
     fig.addEventListener("blur", function () { show(-1); });
     update();
