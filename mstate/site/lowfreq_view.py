@@ -25,7 +25,7 @@ GROUPS = [
     ("文档", [
         ("结论.md", "第 1–4 步的结论（本页的完整版）"),
         ("事件类型说明.md", "事件类型的定义，按新闻定性的对照与来源"),
-        ("候选信号清单.md", "第 2 步：31 条候选怎么选出来的"),
+        ("候选信号清单.md", "第 2 步：候选信号怎么选出来的"),
         ("第三步检验.md", "第 3 步：保守期望、组合、稳健性、失败案例的全部表格"),
         ("监控表.md", "第 4 步：冻结后各信号的最新读数"),
     ]),
@@ -391,14 +391,15 @@ def view_lowfreq(lf: LowFreq, n: str, view_header) -> str:
   <section class="sec" aria-labelledby="lq-mx"><h3 id="lq-mx" class="st">指标矩阵<span class="lq-n">点图看原图；60 日的两张在下面「文件下载」里</span></h3>
   {_figs(lf)}</section>
   <section class="sec" aria-labelledby="lq-fail"><h3 id="lq-fail" class="st">失败案例与失效条件</h3>
-  <p class="fig-sum">亏损或期间最大不利幅度超过 15% 的触发算失败。价格类信号集中失败在 2008 年初到年中、2015-06 到 07、2018 年上半年。事先写定的失效条件里，只有估值是否便宜有区分度。</p>
+  <p class="fig-sum">亏损或期间最大不利幅度超过 15% 的触发算失败。价格类信号集中失败在 2008 年初到年中、2011 年、2015-06 到 07、2018 年上半年。事先写定的失效条件里，只有估值是否便宜有区分度。</p>
   {_fail_table(lf)}</section>
   <section class="sec" aria-labelledby="lq-me"><h3 id="lq-me" class="st">做法</h3>
   {_method(lf, sigs, combos)}</section>
   <section class="sec" aria-labelledby="lq-lim"><h3 id="lq-lim" class="st">局限</h3>
   <ul class="rules">
     <li>阈值是用同一批事件反推的，期望偏乐观；整体校正后都不显著。</li>
-    <li>个股宽度类和择时系统面板只有 2015 年以后的触发，没经历过 2008 年；2005–2014 年的个股数据还在补抓，补齐后重跑第 2–4 步，清单和哈希会变，旧的冻结清单存档不覆盖。</li>
+    <li>择时系统面板只有 2015 年以后的触发，没经历过 2008 年。2005 年到 2014-04 的个股数据来自 tushare 全市场日线（12-08 补齐后重跑了第 2–4 步并重新冻结，第一版存档不用），这一段没有逐日 ST 标记。</li>
+    <li>保守下界在 0 附近的信号，分在哪一档会随抽样的随机数变动，不要看得太重。</li>
     <li>「同类环境」基准用全样本算，只作对照。</li>
     <li>很多触发落在同一段行情里，独立样本比表面上的次数少。</li>
   </ul></section>
