@@ -8,8 +8,16 @@
 
   var cs = getComputedStyle(document.documentElement);
   function tk(n) { return cs.getPropertyValue(n).trim(); }
+  // 令牌色加透明度：Canvas 不认 color-mix()，所以把 #rgb / #rrggbb 换成 rgba()；不是十六进制的原样返回
+  function alpha(hex, a) {
+    var h = (hex || "").replace("#", "");
+    if (h.length === 3) h = h.replace(/./g, "$&$&");
+    if (!/^[0-9a-f]{6}$/i.test(h)) return hex;
+    return "rgba(" + parseInt(h.slice(0, 2), 16) + "," + parseInt(h.slice(2, 4), 16) + "," + parseInt(h.slice(4, 6), 16) + "," + a + ")";
+  }
   var C = {
     ink: tk("--ink"), ink2: tk("--ink-2"), ink3: tk("--ink-3"), line: tk("--line"), line2: tk("--line-2"),
+    bg: tk("--bg"), main: tk("--main"),
     surface: tk("--surface"), sunken: tk("--sunken"), raised: tk("--raised"), band: tk("--band"),
     t: [tk("--t0"), tk("--t1"), tk("--t2")], m: [tk("--m0"), tk("--m1"), tk("--m2")],
     up: tk("--up"), dn: tk("--dn"), warn: tk("--warn")
@@ -221,7 +229,12 @@
           animation: false, connectNulls: false, lineStyle: st, itemStyle: { color: st.color },
           emphasis: { focus: "series", lineStyle: { width: st.width } }, blur: { lineStyle: { opacity: 0.3 } } };
       };
-      var wa = line("wa", "加权全A", 0, reb(D.wa, s), { color: C.ink, width: 1.5 });
+      // 加权全A 是图上的主线：浅色线芯加一圈冰蓝外晕，线下一块从 18% 渐隐到 0 的冰蓝面积（用户 12-08 定的荧光风格）。
+      // 外晕只给这一条线（Canvas 上 shadowBlur 很耗时）；等权全A 仍是虚线、不加面积；趋势分、温度分靠档位底色表达，不加发光。
+      // 区间超过一年（约 260 个交易日）时外晕和面积都不画：十字线每动一下整张图都要重画，全区间 2272 天时改版前单帧已在 50 ms 上下，
+      // 外晕和面积再加 3–6 ms（12-08 实测，qe/_jobs/20261208-81-skin-baseline 的 *perf* 各三轮）
+      var wa = line("wa", "加权全A", 0, reb(D.wa, s), waLine(s, e));
+      wa.areaStyle = waArea(s, e);
       var ew = line("ew", "等权全A", 0, reb(D.ew, s), { color: C.ink2, width: 1.2, type: [5, 3] });
       var offs = endOffsets();
       [wa, ew].forEach(function (x, k) {
@@ -284,17 +297,17 @@
             axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, interval: 0 } },
           yv(2, -1, 1, [-1, tp.down, tp.up, 1], true), yv(3, 0, 1, [0, mp.low, mp.high, 1], false)],
         // 类目轴的十字线本来就落在交易日上（图表库对类目轴不做 snap），和点选用的是同一个「像素 → 第几个交易日」的换算
-        tooltip: { trigger: "axis", showContent: false, axisPointer: { type: "line", animation: false, lineStyle: { color: C.ink2, width: 1, type: "solid" } } },
-        axisPointer: { link: [{ xAxisIndex: "all" }], label: { backgroundColor: C.raised, color: C.ink, borderColor: C.line2, borderWidth: 1, fontSize: 11, fontFamily: FONT, padding: [3, 6] } },
+        tooltip: { trigger: "axis", showContent: false, axisPointer: { type: "line", animation: false, lineStyle: { color: C.main, width: 1, type: "solid" } } },
+        axisPointer: { link: [{ xAxisIndex: "all" }], label: { backgroundColor: C.raised, color: C.ink, borderColor: alpha(C.main, 0.45), borderWidth: 1, fontSize: 11, fontFamily: FONT, padding: [3, 6] } },
         toolbox: { show: true, top: -60, feature: { dataZoom: { xAxisIndex: ids, yAxisIndex: false } } },
         dataZoom: [
           { id: "dzi", type: "inside", xAxisIndex: ids, startValue: s, endValue: e, minValueSpan: 20, zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false, preventDefaultMouseMove: false },
           { id: "dzs", type: "slider", xAxisIndex: ids, startValue: s, endValue: e, minValueSpan: 20, left: G.L, right: G.R, top: G.slTop, height: G.sl,
-            borderColor: C.line2, backgroundColor: C.sunken, fillerColor: "rgba(230,232,235,.07)", brushSelect: true, showDetail: true, moveHandleSize: 6,
+            borderColor: C.line2, backgroundColor: C.sunken, fillerColor: alpha(C.main, 0.08), brushSelect: true, showDetail: true, moveHandleSize: 6,
             dataBackground: { lineStyle: { color: C.ink3, width: 0.6, opacity: 0.8 }, areaStyle: { color: C.ink3, opacity: 0.14 } },
             selectedDataBackground: { lineStyle: { color: C.ink2, width: 0.8 }, areaStyle: { color: C.ink2, opacity: 0.2 } },
             handleStyle: { color: C.raised, borderColor: C.ink3 }, moveHandleStyle: { color: C.ink3, opacity: 0.5 },
-            emphasis: { handleStyle: { borderColor: C.ink }, moveHandleStyle: { color: C.ink2, opacity: 0.8 } },
+            emphasis: { handleStyle: { borderColor: C.main }, moveHandleStyle: { color: C.main, opacity: 0.8 } },
             textStyle: { color: C.ink2, fontSize: 11, fontFamily: FONT } }]
       };
     }
@@ -311,10 +324,18 @@
     }
     // 区间变了要跟着改的东西：指数按新起点重算、时间轴刻度、右端名字的错开量、前后段分界线。
     // 一次 setOption 写完，图表库只重画一遍；zoom 为真时连区间本身一起写（预设、键盘、跳转）
+    function waLine(s, e) {
+      var on = e - s <= 260;
+      return { color: C.ink, width: 1.5, shadowBlur: on ? 8 : 0, shadowColor: on ? alpha(C.main, 0.6) : "transparent" };
+    }
+    function waArea(s, e) {   // 透明度 0 时图表库整块跳过不画
+      return { origin: "start", opacity: e - s <= 260 ? 1 : 0,
+        color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(C.main, 0.18) }, { offset: 1, color: alpha(C.main, 0) }]) };
+    }
     function windowPatch(zoom) {
       calcTicks();
       var s = win[0], e = win[1], off = endOffsets();
-      var o = { series: [{ id: "wa", data: reb(D.wa, s), endLabel: { offset: [0, off[0]] }, markLine: { data: splitLine() } },
+      var o = { series: [{ id: "wa", data: reb(D.wa, s), lineStyle: waLine(s, e), areaStyle: waArea(s, e), endLabel: { offset: [0, off[0]] }, markLine: { data: splitLine() } },
         { id: "ew", data: reb(D.ew, s), endLabel: { offset: [0, off[1]] } }],
         xAxis: [xAxis(0), xAxis(1), xAxis(2), xAxis(3, true)] };
       if (zoom) o.dataZoom = [{ id: "dzi", startValue: s, endValue: e }, { id: "dzs", startValue: s, endValue: e }];
@@ -621,8 +642,9 @@
   // ================================================================= 02 状态矩阵：所选格 20 日后收益的分布（直方图）
   function sgn(v) { return v > 0 ? "+" + v : v < 0 ? "−" + (-v) : "0"; }
   function tipStyle() {
-    return { backgroundColor: C.raised, borderColor: C.line2, borderWidth: 1, padding: [6, 10], textStyle: { color: C.ink, fontSize: 12, fontFamily: FONT },
-      extraCssText: "box-shadow: 0 6px 18px rgba(0,0,0,.35); border-radius: 6px;" };
+    // 实色底、冰蓝细边加一圈淡外晕（同页面上的 .tip），不用模糊滤镜
+    return { backgroundColor: C.raised, borderColor: alpha(C.main, 0.45), borderWidth: 1, padding: [6, 10], textStyle: { color: C.ink, fontSize: 12, fontFamily: FONT },
+      extraCssText: "box-shadow: 0 0 12px " + alpha(C.main, 0.18) + ", 0 6px 18px " + alpha(C.bg, 0.55) + "; border-radius: 6px;" };
   }
   var dist = {};
   // 上下两个小图共用横轴：上面是空心的一组（前段 / 未确认），下面是实心的一组（后段 / 经确认）。
@@ -710,12 +732,12 @@
     return { show: true, top: 0, right: 0, itemWidth: 10, itemHeight: 10, itemGap: 12, selectedMode: false, textStyle: { color: C.ink2, fontSize: 11, fontFamily: FONT }, data: data };
   }
   var HOLLOW = function (c) { return { color: "rgba(0,0,0,0)", borderColor: c || C.ink, borderWidth: 1 }; };
-  var HATCH = { dashArrayX: [1, 0], dashArrayY: [2, 3], rotation: -Math.PI / 4, color: "rgba(230,232,235,.55)" };
+  var HATCH = { dashArrayX: [1, 0], dashArrayY: [2, 3], rotation: -Math.PI / 4, color: alpha(C.ink, 0.55) };
   function bar(name, data, style, extra) {
     return Object.assign({ name: name, type: "bar", data: data, itemStyle: style, emphasis: { disabled: true }, barGap: "12%", barCategoryGap: "32%" }, extra || {});
   }
   function base(o) { return Object.assign({ animation: false, backgroundColor: "transparent", textStyle: TXT }, o); }
-  function tipAxis(f) { return Object.assign({ trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: "rgba(230,232,235,.06)" } }, formatter: f }, tipStyle()); }
+  function tipAxis(f) { return Object.assign({ trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: alpha(C.main, 0.07) } }, formatter: f }, tipStyle()); }
   function initEval() {
     if (evalDone) return;
     var ev = M.ev, X = M.x || {};

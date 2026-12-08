@@ -19,6 +19,7 @@
   var sqBy = Object.create(null);
   squares.forEach(function (s) { sqBy[s.getAttribute("data-code")] = s; });
   var heads = [].slice.call(view.querySelectorAll(".lb-g"));
+  var l1Blocks = [].slice.call(view.querySelectorAll(".lb-l1"));
   var reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   var noEc = /[?&]static=1(&|$)/.test(location.search) || !!(window.matchMedia && window.matchMedia("(forced-colors: active)").matches) || !appJs;
 
@@ -214,7 +215,16 @@
       var sq = sqBy[c.getAttribute("data-code")];
       if (sq) sq.classList.toggle("pm-off", !on);
     });
-    heads.forEach(function (h) { h.hidden = !byG[h.getAttribute("data-g")]; });
+    // 组头的个数：筛选时写「剩几 / 共几 个」，不筛选时恢复生成器写的原文；一个组都不剩的一级块整块藏起
+    var fl = filtering();
+    heads.forEach(function (h) {
+      var m = byG[h.getAttribute("data-g")] || 0, gn = h.querySelector(".lb-gn");
+      h.hidden = !m;
+      if (!gn) return;
+      if (gn.__t0 == null) gn.__t0 = gn.textContent;   // 生成器写的原文（数字和「个」之间是不换行空格），第一次改写前存下
+      gn.textContent = fl && m ? m + " / " + gn.getAttribute("data-tot") + " 个" : gn.__t0;
+    });
+    l1Blocks.forEach(function (b) { b.hidden = !b.querySelector(".lb-g:not([hidden])"); });
     [].forEach.call(view.querySelectorAll(".lb-o a[data-g]"), function (a) {
       var g = a.getAttribute("data-g"), m = byG[g] || 0;
       a.querySelector("[data-n]").textContent = m;
@@ -382,9 +392,28 @@
     if (history.replaceState) history.replaceState(history.state, "", location.pathname + location.search + "#lib/" + code);
     open(code, focus);
   }
+  // 从关着的状态打开详情时，卡片「变成」抽屉头部（View Transitions）：给被点的卡片和抽屉头部先后设同一个 view-transition-name。
+  // 浏览器不支持、开了减弱动效、或抽屉已经开着（上一个 / 下一个）时照常直接打开
   function open(code, focus) {
     var c = byCode[code];
     if (!c) return;
+    var fresh = !drawer.el || drawer.el.hidden;
+    if (fresh && !reduce && document.startViewTransition && active() && c.offsetParent !== null) {
+      c.style.viewTransitionName = "lib-card";
+      var t = document.startViewTransition(function () {
+        c.style.viewTransitionName = "";
+        doOpen(code, focus);
+        var h = drawer.el && drawer.el.querySelector(".ldr-h");
+        if (h) h.style.viewTransitionName = "lib-card";
+      });
+      var done = function () { var h = drawer.el && drawer.el.querySelector(".ldr-h"); if (h) h.style.viewTransitionName = ""; c.style.viewTransitionName = ""; };
+      t.finished.then(done, done);
+      return;
+    }
+    doOpen(code, focus);
+  }
+  function doOpen(code, focus) {
+    var c = byCode[code];
     if (!drawer.el) drawer.el = build();
     if (drawer.code !== code) drawer.ret = c.querySelector(".lc-a");
     drawer.code = code;
@@ -571,8 +600,20 @@
   var C = null;
   function colors() {
     if (!C) C = { ink: tk("--ink"), ink2: tk("--ink-2"), ink3: tk("--ink-3"), line: tk("--line"), line2: tk("--line-2"), surface: tk("--surface"),
-      raised: tk("--raised"), band: tk("--band"), track: tk("--track"), up: tk("--up"), dn: tk("--dn"), font: tk("--font") };
+      raised: tk("--raised"), band: tk("--band"), track: tk("--track"), up: tk("--up"), dn: tk("--dn"), font: tk("--font"), main: tk("--main"), bg: tk("--bg") };
     return C;
+  }
+  // 令牌色加透明度（Canvas 不认 color-mix()，同 charts.js 的 alpha）
+  function alpha(hex, a) {
+    var h = (hex || "").replace("#", "");
+    if (h.length === 3) h = h.replace(/./g, "$&$&");
+    if (!/^[0-9a-f]{6}$/i.test(h)) return hex;
+    return "rgba(" + parseInt(h.slice(0, 2), 16) + "," + parseInt(h.slice(2, 4), 16) + "," + parseInt(h.slice(4, 6), 16) + "," + a + ")";
+  }
+  function tipBox() {
+    var c = colors();
+    return { backgroundColor: c.raised, borderColor: alpha(c.main, 0.45), borderWidth: 1, textStyle: { color: c.ink, fontSize: 12 }, confine: true,
+      extraCssText: "box-shadow: 0 0 12px " + alpha(c.main, 0.18) + ", 0 6px 18px " + alpha(c.bg, 0.55) + "; border-radius: 6px;" };
   }
   var ecState = 0, ecQ = [];
   function withEc(cb, fail) {
@@ -632,8 +673,7 @@
   function baseOpt() {
     var c = colors();
     return { animation: false, backgroundColor: "transparent", textStyle: { fontFamily: c.font, color: c.ink2, fontSize: 12 },
-      aria: { enabled: false }, tooltip: { trigger: "axis", backgroundColor: c.raised, borderColor: c.line2, textStyle: { color: c.ink, fontSize: 12 },
-        axisPointer: { type: "line", lineStyle: { color: c.ink3 }, link: [{ xAxisIndex: "all" }] }, confine: true } };
+      aria: { enabled: false }, tooltip: Object.assign({ trigger: "axis", axisPointer: { type: "line", lineStyle: { color: c.main }, link: [{ xAxisIndex: "all" }] } }, tipBox()) };
   }
   function axisX(dates, gi, show) {
     var c = colors();
@@ -666,7 +706,10 @@
         if (b[i] != null && labels) s += "<br>档 " + esc(labels[b[i]]);
         return s;
       };
-      o.series = [{ type: "line", data: v, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, lineStyle: { width: 1.3, color: c.ink }, connectNulls: false,
+      // 读数是这张图的主线：同时间线的加权全A，浅色线芯加冰蓝外晕、线下渐隐面积；分位线不加
+      o.series = [{ type: "line", data: v, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, connectNulls: false,
+        lineStyle: { width: 1.3, color: c.ink, shadowBlur: 8, shadowColor: alpha(c.main, 0.6) },
+        areaStyle: { origin: "start", color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(c.main, 0.18) }, { offset: 1, color: alpha(c.main, 0) }]) },
         step: unit === "label" ? "end" : false }];
       if (hasP) {
         var edges = [0, 0.05, 0.2, 0.4, 0.6, 0.8, 0.95, 1];
@@ -703,11 +746,11 @@
       var ch3 = E.init(box3, null, { renderer: "canvas" });
       drawer.charts.push(ch3);
       var o3 = baseOpt();
-      o3.tooltip = { trigger: "item", backgroundColor: c.raised, borderColor: c.line2, textStyle: { color: c.ink, fontSize: 12 }, confine: true,
+      o3.tooltip = Object.assign(tipBox(), { trigger: "item",
         formatter: function (q) {
           var x = bk[q.dataIndex];
           return esc(x.label) + "<br>上涨概率 " + fpct(x.win, 0) + "（" + (x.lo == null ? "—" : fpct(x.lo, 0) + " ~ " + fpct(x.hi, 0)) + "）<br>" + (x.ep || 0) + " 次 · " + (x.n || 0) + " 天";
-        } };
+        } });
       o3.grid = [{ left: 92, right: 72, top: 8, bottom: 28 }];
       o3.xAxis = [{ type: "value", min: 0, max: 1, interval: 0.25, axisLabel: { color: c.ink3, formatter: function (x) { return Math.round(x * 100) + "%"; } },
         splitLine: { lineStyle: { color: c.line } } }];
@@ -777,16 +820,22 @@
   });
 
   // ---------------------------------------------------------------- 目录随滚动高亮当前二级（标签格越过工具条下沿即算进入）
+  // 二级组头会吸在工具条下面（改版 12-08），停住的位置随工具条高度变：判定线取工具条下沿再往下 24px，至少 96px。
+  // 吸住的组头进出时不一定有交叉变化，所以不用 IntersectionObserver，改为滚动时每帧最多判一次（只读位置，有变化才写）
   (function spy() {
     var nav = view.querySelector(".lb-o");
-    if (!nav || !("IntersectionObserver" in window)) return;
+    if (!nav) return;
     var heads = [].slice.call(view.querySelectorAll(".lb-gh"));
     var links = {};
     [].forEach.call(nav.querySelectorAll("a[data-g]"), function (a) { links[a.getAttribute("data-g")] = a; });
-    var cur = null, LINE = 96;
+    var cur = null, tools = view.querySelector(".lb-tools"), ticking = false;
+    function line() {
+      var b = tools && getComputedStyle(tools).position === "sticky" ? tools.getBoundingClientRect().bottom : 0;
+      return Math.max(96, b + 24);
+    }
     function pick() {
       if (!active()) return;
-      var g = null;
+      var g = null, LINE = line();
       for (var i = 0; i < heads.length; i++) {
         var sec = heads[i].parentNode;
         if (sec.hidden) continue;
@@ -803,9 +852,58 @@
       if (ar.top < nr.top) nav.scrollTop -= nr.top - ar.top + 8;
       else if (ar.bottom > nr.bottom) nav.scrollTop += ar.bottom - nr.bottom + 8;
     }
-    var io = new IntersectionObserver(pick, { rootMargin: "-" + LINE + "px 0px -55% 0px" });
-    heads.forEach(function (h) { io.observe(h); });
+    function soonPick() {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () { ticking = false; pick(); });
+    }
+    window.addEventListener("scroll", soonPick, { passive: true });
+    window.addEventListener("resize", soonPick);
     window.addEventListener("hashchange", function () { setTimeout(pick, 0); });
+  })();
+
+  // ---------------------------------------------------------------- 组头吸在工具条下面：量出工具条的高度写进 --lb-th
+  (function () {
+    var tools = view.querySelector(".lb-tools");
+    if (!tools || !window.ResizeObserver) return;
+    new ResizeObserver(function () { view.style.setProperty("--lb-th", tools.offsetHeight + "px"); }).observe(tools);
+  })();
+
+  // ---------------------------------------------------------------- 从目录跳到某个二级：落点那一组的边框亮一下（600 ms，只一次；减弱动效时不闪）
+  view.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest(".lb-o a[data-g]");
+    if (!a || reduce) return;
+    var sec = view.querySelector('.lb-g[data-g="' + a.getAttribute("data-g") + '"]');
+    if (!sec) return;
+    sec.classList.remove("is-flash");
+    void sec.offsetWidth;   // 连点同一组时重新开始
+    sec.classList.add("is-flash");
+    setTimeout(function () { sec.classList.remove("is-flash"); }, 700);
+  });
+
+  // ---------------------------------------------------------------- 卡片光斑（参考 Magic UI 的 Magic Card 做法，自己写）
+  // 指针在哪张卡片上，就把指针相对卡片的位置写进它的 --mx / --my，CSS 在那里画一团冰蓝的径向光；每帧最多写一次。
+  // 只在有精确指针、能悬停、没开减弱动效时挂；离开卡片就把变量删掉（光斑消失）
+  (function () {
+    if (reduce || !window.matchMedia || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    var ev = null, raf = 0, last = null;
+    function clear() { if (last) { last.style.removeProperty("--mx"); last.style.removeProperty("--my"); last = null; } }
+    function paint() {
+      raf = 0;
+      var c = ev && ev.target && ev.target.closest ? ev.target.closest(".lc") : null;
+      if (c !== last) clear();
+      if (!c) return;
+      var r = c.getBoundingClientRect(), k = c.offsetWidth / (r.width || 1);   // 悬停时卡片放大了 4%，换回卡片自身的坐标
+      c.style.setProperty("--mx", Math.round((ev.clientX - r.left) * k) + "px");
+      c.style.setProperty("--my", Math.round((ev.clientY - r.top) * k) + "px");
+      last = c;
+    }
+    grid.addEventListener("pointermove", function (e) {
+      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      ev = e;
+      if (!raf) raf = requestAnimationFrame(paint);
+    }, { passive: true });
+    grid.addEventListener("pointerleave", function () { ev = null; if (raf) { cancelAnimationFrame(raf); raf = 0; } clear(); });
   })();
 
   // ---------------------------------------------------------------- 起步

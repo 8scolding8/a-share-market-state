@@ -83,6 +83,8 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 - 改了 `docs/` 下任何一个样式、脚本或数据文件，都要重新运行 `mstate site`：页面按文件内容的哈希引用它们，测试会核对。
 - 图表库只在进到有图的视图时才加载。关掉脚本、图表库加载失败、强制颜色模式，或在地址后加 `?static=1`，页面都退回生成时画好的静态图和表格。
 
+字体：数字和西文用 Oxanium（SIL OFL 1.1），是 npm 包 `@fontsource-variable/oxanium` 5.3.1 里的拉丁子集可变字重文件，放在 `docs/vendor/fonts/`，协议文件在同一目录；中文用系统字体。这个文件同样不要改，测试里记着它的 SHA-256。配色、发光和动效的规则见 [DESIGN.md](DESIGN.md)（用户 2026-12-08 定的冰蓝·荧光黄风格）。
+
 `scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`。
 
 「09 低频信号」页是另一项研究的结果：反推约两三年触发一次的极端行情信号（经理 12-04 通知的任务，用户 12-08 要求上线）。这一页不接入 01–06 的状态判断。

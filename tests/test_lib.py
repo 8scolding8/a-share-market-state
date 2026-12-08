@@ -237,6 +237,60 @@ def test_view_header_cells_and_map(lib, cards):
     assert not re.search(r"\bnan\b|NaN|\bNone\b|\binf\b", h)
 
 
+def _l1_blocks(h):
+    """按出现顺序返回 [(一级名, 分组色编号, [该块里的二级编号…])]，并核对每个二级框都直接放在一级块里（用户 12-08：二级各自成框，按一级分色）。"""
+    out, stack = [], []
+    h = h[h.index('id="lib-grid"'):]          # 只看卡片网格；网格之后的区块（别的视图）不算
+    for m in re.finditer(r'<section class="([^"]*)"([^>]*)>|</section>', h):
+        if m.group(0) == "</section>":
+            if not stack:
+                break                          # 走出了网格所在的视图
+            stack.pop()
+            continue
+        kind, attrs = m.group(1), m.group(2)
+        if kind not in ("lb-l1", "lb-g"):
+            assert not stack, f"一级块、二级框里不应再有别的区块：{kind}"
+            break
+        if kind == "lb-l1":
+            assert not stack, "一级块不能套在别的区块里"
+            n = re.search(r'style="--l1:var\(--l1-(\d+)\)"', attrs)
+            out.append((re.search(r'data-l1="([^"]*)"', attrs).group(1), int(n.group(1)) if n else None, []))
+        else:
+            assert stack == ["lb-l1"], "二级框必须直接放在一级块里"
+            out[-1][2].append(re.search(r'data-g="([^"]*)"', attrs).group(1))
+        stack.append(kind)
+    assert not stack
+    return out
+
+
+def test_view_two_level_groups(lib, cards):
+    h = _view(lib, cards)
+    blocks = _l1_blocks(h)
+    l1_of = {g["code"]: g["l1"] for g in lib.l2}
+    assert [g for _, _, gs in blocks for g in gs] == list(dict.fromkeys(c["l2_code"] for c in cards))   # 二级顺序同 P0-1
+    for i, (l1, n, gs) in enumerate(blocks, 1):
+        assert n == i and all(l1_of[g] == l1 for g in gs)
+        head = re.search(rf'<h3 class="lb-l1h" id="lb-l1-{i}">([^<]*)<span class="lb-l1n">(\d+) 个</span></h3>', h)
+        assert head and head.group(1) == l1 and int(head.group(2)) == sum(1 for c in cards if c["l1"] == l1)
+    # 组头个数：data-tot 是组里的卡片数，与显示的「N 个」一致（lib.js 筛选时写成「3 / 6 个」，不筛选时恢复原文）
+    gn = re.findall(r'<p class="lb-gn" data-tot="(\d+)">(\d+)\s个[^<]*</p>', h)
+    assert len(gn) == h.count('class="lb-gn"') == len(lib.l2) and all(a == b for a, b in gn) and "<h4" in h
+
+
+def test_l1_colours_follow_p01_order():
+    l2 = C.catalog()["l2"]
+    idx = LV.l1_index(l2)
+    assert list(idx) == list(dict.fromkeys(it["l1"] for it in C.items())) and list(idx.values()) == list(range(1, 10))
+    css = (ROOT / "docs" / "style.css").read_text(encoding="utf-8")
+    for n in idx.values():
+        assert re.search(rf"--l1-{n}:\s*#[0-9a-f]{{6}};", css), f"style.css 没有定义 --l1-{n}"
+    # 生成好的页面（docs/index.html）里 9 个一级块按 P0-1 顺序，各带自己的分组色
+    page = (ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    blocks = _l1_blocks(page)
+    assert [(l1, n) for l1, n, _ in blocks] == list(idx.items())
+    assert sorted(g for _, _, gs in blocks for g in gs) == sorted(g["code"] for g in l2)
+
+
 def test_lib_assets_versions_and_payloads(lib, cards, tmp_path):
     files = LP.write_lib_assets(tmp_path, lib, cards)
     d = tmp_path / "lib"

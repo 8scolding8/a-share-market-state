@@ -458,7 +458,7 @@ def view_overview(ctx: Ctx, asof) -> str:
     groups = confirm_groups(ctx)
     why = why_unconfirmed(ctx, groups) if kind == "wait" else ""
     state = f"""
-  <div class="sbar">
+  <div class="sbar cut">
     <div class="sb-main">
       <h3 class="sb-title"><span class="sb-no">{CIRCLED[c - 1]}</span><span>{E(neutral_name(c))}</span>{pill_html}</h3>
       <p class="sb-sub">{E(sentence)}</p>
@@ -467,7 +467,7 @@ def view_overview(ctx: Ctx, asof) -> str:
   </div>"""
     tick = p["confidence"]["transition_band"] / p["confidence"]["scale"]
     kpis = f"""
-  <div class="kpis" role="group" aria-label="关键指标">
+  <div class="kpis cut" role="group" aria-label="关键指标">
     <div class="kpi"><div class="kpi-h"><a class="kpi-l" href="#subitems-trend">趋势分</a>{band_label("t", int(r["trend_lvl"]))}</div>
       <p class="kpi-v">{num(r["trend"], 2, True)}</p>{trend_scale(r["trend"], int(r["trend_lvl"]), p)}<p class="kpi-n">{exit_note(ctx, "trend")}</p></div>
     <div class="kpi"><div class="kpi-h"><a class="kpi-l" href="#subitems-temp">温度分</a>{band_label("m", int(r["temp_lvl"]))}</div>

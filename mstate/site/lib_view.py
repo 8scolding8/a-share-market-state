@@ -2,7 +2,10 @@
 
 版式偏离 DESIGN.md 的地方（按 dashboard-design 第 5 步写在这里）：
 - 这一页不受主区 1360px 上限约束，宽屏加列（dashboard-design：Width grows with the screen）。
-- 二级的标签格和它的卡片排在同一张网格里（section 和 ol 用 display: contents），不让每组单起一行留出半空的行。
+- 两层分组（用户 12-08 要求：二级之间要分得开，按一级指标分色）：每个一级一块，块头一行一级标题；
+  每个二级是一个独立的带框区块（组头横跨整行、吸在工具条下面），卡片在框里自成一张网格。
+  初版为了不留半空的行把组头和卡片摊进同一张网格，结果上一组和下一组连在一起，这次改掉；行末留白在框里，看得出这一组到此为止。
+- 一级的分组色（--l1-1 … --l1-9，P0-1 顺序）只画在组框、竖条、大纲圆点和分位地图上，文字一律用文字色。
 
 卡片由生成器写进 HTML，关掉脚本也能读；筛选、搜索、持有期和标的切换、抽屉由 docs/lib.js 负责。
 所有读数、分位、统计取 derived/lib_*；分类、名称、公式取 config/p01_catalog.json（P0-1 最终版），这里只负责呈现。
@@ -128,9 +131,22 @@ def _groups(cards: list[dict], l2: list[dict]):
     return [v for v in by.values() if v[1]]
 
 
+def l1_index(l2: list[dict]) -> dict[str, int]:
+    """一级指标按 P0-1 里第一次出现的顺序编号 1、2、3……，对应 style.css 的分组色 --l1-1 … --l1-9。"""
+    out: dict[str, int] = OrderedDict()
+    for g in l2:
+        out.setdefault(g["l1"], len(out) + 1)
+    return out
+
+
+def _l1_var(idx: dict[str, int], l1: str) -> str:
+    return f'style="--l1:var(--l1-{idx[l1]})"'
+
+
 def pmap_html(cards: list[dict], l2: list[dict]) -> str:
-    """分位地图：153 格按二级分组，每格一根小竖条（高度 = 分位或取值位置），需要注意的格纸白；整张只占一个 Tab 停留点（lib.js）。"""
+    """分位地图：153 格按二级分组，每格一根小竖条（高度 = 分位或取值位置），需要注意的格荧光黄；每组下沿一条一级分组色细线；整张只占一个 Tab 停留点（lib.js）。"""
     dims = OrderedDict()
+    idx = l1_index(l2)
     for g, cs in _groups(cards, l2):
         dims.setdefault(g["dim"], []).append((g, cs))
     rows = []
@@ -151,7 +167,7 @@ def pmap_html(cards: list[dict], l2: list[dict]) -> str:
                 lab = f'{c["code"]} {c["name"]}：{tip}' + ("（复用）" if c["reuse"] else "")
                 sq.append(f'<a class="pm-s {cls.strip()}" href="#lib/{E(c["code"])}" data-code="{E(c["code"])}" style="--h:{h * 100:.1f}%" '
                           f'aria-label="{E(lab)}" title="{E(lab)}"></a>')
-            gs.append(f'<span class="pm-g" data-g="{E(g["code"])}"><span class="pm-q">{"".join(sq)}</span>'
+            gs.append(f'<span class="pm-g" data-g="{E(g["code"])}" {_l1_var(idx, g["l1"])}><span class="pm-q">{"".join(sq)}</span>'
                       f'<span class="pm-c" aria-hidden="true">{E(g["code"][3:])}</span></span>')
         rows.append(f'<div class="pm-r"><span class="pm-d">{E(dim)}</span><span class="pm-gs">{"".join(gs)}</span></div>')
     legend = ('<p class="pm-lg" aria-hidden="true"><span><i class="pm-s" style="--h:15%"></i><i class="pm-s" style="--h:55%"></i>'
@@ -165,6 +181,7 @@ def pmap_html(cards: list[dict], l2: list[dict]) -> str:
 
 def outline_html(cards: list[dict], l2: list[dict]) -> str:
     tree = OrderedDict()
+    idx = l1_index(l2)
     for g, cs in _groups(cards, l2):
         tree.setdefault(g["dim"], OrderedDict()).setdefault(g["l1"], []).append((g, len(cs)))
     out = []
@@ -174,22 +191,34 @@ def outline_html(cards: list[dict], l2: list[dict]) -> str:
         for l1, gs in l1s.items():
             li = "".join(f'<li><a href="#lib-g-{E(g["code"])}" data-g="{E(g["code"])}"><span class="lb-oc">{E(g["code"])}</span>'
                          f'<span class="lb-ot">{E(g["l2"])}</span><span class="lb-on" data-n>{n}</span></a></li>' for g, n in gs)
-            items.append(f'<li><span class="lb-o1">{E(l1)}</span><ol>{li}</ol></li>')
+            items.append(f'<li {_l1_var(idx, l1)}><span class="lb-o1">{E(l1)}</span><ol>{li}</ol></li>')
         out.append(f'<li><span class="lb-od">{E(dim)}<span class="lb-on">{n_dim}</span></span><ol>{"".join(items)}</ol></li>')
     return f'<nav class="lb-o" aria-label="指标目录"><ol>{"".join(out)}</ol></nav>'
 
 
 def grid_html(cards: list[dict], l2: list[dict]) -> str:
-    out = []
+    """两层：一级块（.lb-l1，带一级标题和分组色）> 二级框（.lb-g：组头 + 卡片网格）。组头文字与初版相同，二级标题降为 h4。"""
+    idx = l1_index(l2)
+    by_l1: dict[str, list] = OrderedDict()
     for g, cs in _groups(cards, l2):
-        n_re = sum(1 for c in cs if c["reuse"])
-        cnt = f'{len(cs)} 个' + (f'（复用 {n_re}）' if n_re else "")
-        note = f'<p class="lb-gnt">{E(g.get("note") or "")}</p>' if g.get("note") else ""
-        head = (f'<div class="lb-gh" id="lib-g-{E(g["code"])}" data-g="{E(g["code"])}" tabindex="-1">'
-                f'<p class="lb-gp">{E(g["dim"])}<span aria-hidden="true"> · </span>{E(g["l1"])}</p>'
-                f'<h3 id="lgh-{E(g["code"])}"><span class="lb-gc">{E(g["code"])}</span>{E(g["l2"])}</h3>{note}<p class="lb-gn">{cnt}</p></div>')
-        out.append(f'<section class="lb-g" aria-labelledby="lgh-{E(g["code"])}" data-g="{E(g["code"])}">{head}'
-                   f'<ol class="lb-cards" role="list">{"".join(card_html(c) for c in cs)}</ol></section>')
+        by_l1.setdefault(g["l1"], []).append((g, cs))
+    out = []
+    for l1, groups in by_l1.items():
+        i = idx[l1]
+        blocks = []
+        for g, cs in groups:
+            n_re = sum(1 for c in cs if c["reuse"])
+            cnt = f'{len(cs)} 个' + (f'（复用 {n_re}）' if n_re else "")
+            note = f'<p class="lb-gnt">{E(g.get("note") or "")}</p>' if g.get("note") else ""
+            head = (f'<div class="lb-gh" id="lib-g-{E(g["code"])}" data-g="{E(g["code"])}" tabindex="-1">'
+                    f'<p class="lb-gp">{E(g["dim"])}<span aria-hidden="true"> · </span>{E(g["l1"])}</p>'
+                    f'<h4 id="lgh-{E(g["code"])}"><span class="lb-gc">{E(g["code"])}</span>{E(g["l2"])}</h4>{note}'
+                    f'<p class="lb-gn" data-tot="{len(cs)}">{cnt}</p></div>')   # 筛选时 lib.js 改写成「剩几 / 共几 个」，不筛选时恢复原文
+            blocks.append(f'<section class="lb-g" aria-labelledby="lgh-{E(g["code"])}" data-g="{E(g["code"])}">{head}'
+                          f'<ol class="lb-cards" role="list">{"".join(card_html(c) for c in cs)}</ol></section>')
+        n = sum(len(cs) for _, cs in groups)
+        out.append(f'<section class="lb-l1" data-l1="{E(l1)}" {_l1_var(idx, l1)} aria-labelledby="lb-l1-{i}">'
+                   f'<h3 class="lb-l1h" id="lb-l1-{i}">{E(l1)}<span class="lb-l1n">{n} 个</span></h3>{"".join(blocks)}</section>')
     return f'<div class="lb-grid" id="lib-grid">{"".join(out)}</div>'
 
 

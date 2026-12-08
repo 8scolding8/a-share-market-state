@@ -120,6 +120,43 @@ def test_vendored_echarts_is_the_reviewed_file():
     assert (docs / "vendor" / "LICENSE-echarts.txt").exists() and (docs / "vendor" / "NOTICE-echarts.txt").exists()
 
 
+# 数字和西文用的 Oxanium（SIL OFL 1.1）：npm 包 @fontsource-variable/oxanium 5.3.1 里的拉丁子集可变字重文件，2026-12-08 装包后核对过
+# 0–9 等宽（字宽都是 578）、字重 200–800。文件名带版本号，换版本就换文件名，不会被浏览器缓存住旧字体。
+FONT = "vendor/fonts/oxanium-latin-wght-5.3.1.woff2"
+FONT_SHA256 = "3aa555c528430aab19bb2693dc206bab557767d3082dba66400784c9cc90cfbb"
+
+
+def test_vendored_font_is_the_reviewed_file():
+    import hashlib
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    assert hashlib.sha256((docs / FONT).read_bytes()).hexdigest() == FONT_SHA256
+    assert "SIL Open Font License" in (docs / "vendor" / "fonts" / "LICENSE-oxanium.txt").read_text(encoding="utf-8")
+    css = (docs / "style.css").read_text(encoding="utf-8")
+    assert f"url({FONT})" in css                                          # 同源加载，不走 CDN
+    assert f'<link rel="preload" href="{FONT}" as="font" type="font/woff2" crossorigin>' in (docs / "index.html").read_text(encoding="utf-8")
+
+
+def test_style_colours_are_tokens():
+    """颜色只在 :root 的令牌里写一次（用户 12-08 换肤：全站换色只改令牌）。组件规则里不出现裸色值；
+    唯一的例外是 09 页图片外框的白底：图本身是白底的 matplotlib 输出。"""
+    css = (Path(__file__).resolve().parents[1] / "docs" / "style.css").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    root = re.search(r":root\s*\{([^{}]*)\}", css).group(1)
+    for n in range(1, 10):
+        assert re.search(rf"--l1-{n}:\s*#[0-9a-f]{{6}};", root), f"--l1-{n}"
+    for t in ("--bg", "--main", "--hot", "--hot-ink", "--glow-1", "--glow-hot"):
+        assert re.search(rf"{t}:", root), t
+    bare = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab|lch)\(|(?<![\w-])(?:white|black)(?![\w-])")   # white-space 不算
+    found = []
+    for sel, body in re.findall(r"([^{}]*)\{([^{}]*)\}", css):
+        sel = sel.strip()
+        if sel == ":root" or sel.endswith("@font-face"):
+            continue
+        for m in bare.finditer(body):
+            found.append((sel, m.group(0)))
+    assert found == [(".lq-fig a", "#fff")], found
+
+
 def _ctx():
     from mstate.config import load_params
     from mstate.site.views import make_ctx

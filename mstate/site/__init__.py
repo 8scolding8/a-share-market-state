@@ -138,10 +138,11 @@ TEMPLATE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#101317">
+<meta name="theme-color" content="#071420">
 <meta name="description" content="按方案 v3.1 计算的 A股全市场 3×3 状态（趋势 × 温度），数据截至 {{ASOF}} 的一次性快照。">
 <title>A股全市场状态 · {{ASOF}}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%230d0f12%27/%3E%3Cpath d=%27M3 3h10v10H3zM3 6.33h10M3 9.67h10M6.33 3v10M9.67 3v10%27 fill=%27none%27 stroke=%27%23e6e8eb%27 stroke-width=%271.2%27/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%2305101a%27/%3E%3Cpath d=%27M3 3h10v10H3zM3 6.33h10M3 9.67h10M6.33 3v10M9.67 3v10%27 fill=%27none%27 stroke=%27%2338bdf8%27 stroke-width=%271.2%27/%3E%3C/svg%3E">
+<link rel="preload" href="vendor/fonts/oxanium-latin-wght-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css?v={{CSSV}}">
 <script>(function(d){d.classList.add("js");if(location.hash.length>1)d.classList.add("deep");if(!/[?&]static=1(&|$)/.test(location.search)&&!(window.matchMedia&&matchMedia("(forced-colors: active)").matches))d.classList.add("ec")})(document.documentElement)</script>
 </head>

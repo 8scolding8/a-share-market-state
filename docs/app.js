@@ -76,6 +76,22 @@
     return el && el.classList ? el : null;
   }
   var firstRoute = true;
+  // 侧栏当前页的冰蓝竖条：.nav 上只有一根，写 --nav-y / --nav-h 让它用 transform 滑到当前项。
+  // 第一次只定位不滑（下一帧才开过渡），侧栏不显示（窄屏）时不写
+  var sideNav = document.querySelector(".side .nav");
+  function navBar() {
+    if (!sideNav) return;
+    var cur = sideNav.querySelector('a[aria-current="page"]');
+    if (!cur || !cur.offsetHeight) return;
+    sideNav.style.setProperty("--nav-y", cur.offsetTop + "px");
+    sideNav.style.setProperty("--nav-h", cur.offsetHeight + "px");
+    if (!sideNav.classList.contains("nav-bar")) {
+      sideNav.classList.add("nav-bar");
+      requestAnimationFrame(function () { requestAnimationFrame(function () { sideNav.classList.add("nav-anim"); }); });
+    }
+  }
+  window.addEventListener("resize", navBar);   // 窄屏切回宽屏时侧栏重新出现，竖条跟着重新定位
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(navBar);   // 字体到了行高可能变，再定一次
   function route(fromUser) {
     var id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { id = ""; }
@@ -97,6 +113,7 @@
       if (a.getAttribute("data-view") === view.id) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
+    navBar();
     document.title = (view.getAttribute("data-title") || "") + " · " + baseTitle;
     if (changed && view.id === "timeline") Array.prototype.forEach.call(view.querySelectorAll(".fig:not(.js-hide)"), toEnd);
     if (target === view) {
