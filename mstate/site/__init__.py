@@ -14,15 +14,17 @@ from pathlib import Path
 from ..model import CIRCLED, cell_levels, neutral_name
 from .fmt import E
 from .icons import icon, sprite, temp_mark, trend_mark
-from .views import (REPO_URL, VIEWS, make_ctx, semantic_status, small_groups, today_group_prefix, view_breakdown, view_eval, view_matrix, view_method,
-                    view_overview, view_timeline)
+from .views import (LIB_VIEW, REPO_URL, VIEWS, make_ctx, semantic_status, set_lib_links, small_groups, today_group_prefix, view_breakdown, view_eval,
+                    view_header, view_matrix, view_method, view_overview, view_timeline)
 
+from .lib_payload import LIB_ASSETS, card_models, write_lib_assets
+from .lib_view import view_lib
 from .payload import chart_payload, to_js
 
 __all__ = ["build_site", "ASSETS", "ECHARTS"]
 
 ECHARTS = "vendor/echarts.common.min.js"   # Apache ECharts 6.1.0 的 common 包，放在仓库里同源加载（用户 12-03 定）
-ASSETS = ("style.css", "app.js", "charts.js", "chart-data.js", ECHARTS)   # 页面按文件内容哈希引用它们
+ASSETS = ("style.css", "app.js", "charts.js", "chart-data.js", ECHARTS) + LIB_ASSETS   # 页面按文件内容哈希引用它们
 
 _SVG = re.compile(r"(<svg\b.*?</svg>)", re.S)
 _TXT = re.compile(r"(?:(?<=>)|^)([^<]+)(?=<)")  # 文字节点；紧跟在 </svg> 后的文字在切分后位于段首，也要处理
@@ -49,18 +51,29 @@ def _now_chip(ctx, compact=False) -> str:
             f'<span class="nc-k">截止日</span><span class="nc-c">{trend_mark(tl)}{temp_mark(ml)}<b>{CIRCLED[c - 1]} {E(neutral_name(c))}</b></span>{st}</a>')
 
 
-def _nav(cls: str, short=False) -> str:
+def _nav(cls: str, views, short=False) -> str:
     items = "".join(
-        f'<li><a href="#{vid}" data-view="{vid}">'
+        f'<li{" class=nv-lib" if vid == LIB_VIEW[0] else ""}><a href="#{vid}" data-view="{vid}">'
         + (f'<span class="nv-n">{n}</span>' if not short else "")
         + f'{icon(ic, "ic nv-i")}<span class="nv-t">{E(s if short else t)}</span></a></li>'
-        for vid, n, t, s, ic in VIEWS)
+        for vid, n, t, s, ic in views)
     return f'<ol class="{cls}">{items}</ol>'
 
 
-def build_site(docs: Path, ind, pct_df, out, ev, info, p):
+def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None):
+    """lib：mstate.site.lib_payload.load_lib 的结果；有它时加「07 三级指标」，没有时网站与以前相同。"""
     docs.mkdir(parents=True, exist_ok=True)
     ctx = make_ctx(out, ind, pct_df, ev, info, p)
+    views = list(VIEWS)
+    lib_html = ""
+    if lib is not None:
+        cards = card_models(lib)
+        set_lib_links({c["code"] for c in cards})
+        views.append(LIB_VIEW)
+        write_lib_assets(docs, lib, cards)
+        lib_html = view_lib(lib, cards, lib.asof, view_header)
+    else:
+        set_lib_links(())   # docs/lib.js 是手写的源文件，不删；生成的 lib-index.js 和 docs/lib/ 留着也不会被引用
     o = ctx.o
     asof = str(o.index[-1].date())
     # 时间线悬停用的数据（全部历史）
@@ -77,7 +90,7 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p):
     }
     hover = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
     body = _typeset(view_overview(ctx, asof) + view_matrix(ctx, asof) + view_timeline(ctx, asof)
-                    + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof))
+                    + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof) + lib_html)
     # 交互图另外要用的数据单独成文件，进到有交互图的视图时才随图表库一起加载（首屏不带它）
     extra = {"small": sorted(small_groups(ev["semantic"])), "today_group": today_group_prefix(ctx), "today": ctx.c}   # 与表格同一套「样本少」「截止日属此组」标记
     # newline="\n"：在 Windows 上生成也写 LF，两侧生成的文件逐字节相同（版本戳按文件字节算）
@@ -85,7 +98,10 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p):
     ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ASSETS}
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())
             .replace("{{NOW}}", _now_chip(ctx)).replace("{{NOW_M}}", _now_chip(ctx, compact=True))
-            .replace("{{NAV}}", _nav("nav")).replace("{{TABS}}", _nav("tabs", short=True))
+            .replace("{{NAV}}", _nav("nav", views)).replace("{{TABS}}", _nav("tabs", views, short=True))
+            .replace("{{LIBJS}}", (f'<script src="lib.js?v={ver["lib.js"]}" data-idx="lib-index.js?v={ver["lib-index.js"]}" '
+                                   f'data-dir="lib/" defer onerror="document.documentElement.classList.add(\'lib-off\')"></script>')
+                         if lib is not None else "")   # lib.js 加载失败：收起工具条，卡片里露出公式（同关掉脚本）
             .replace("{{CAL}}", icon("calendar")).replace("{{EXT}}", icon("external")).replace("{{MX}}", icon("matrix", "ic brand-i"))
             .replace("{{CSSV}}", ver["style.css"]).replace("{{JSV}}", ver["app.js"])
             .replace("{{ECV}}", ver[ECHARTS]).replace("{{CDV}}", ver["chart-data.js"]).replace("{{CJV}}", ver["charts.js"])
@@ -132,6 +148,7 @@ TEMPLATE = """<!doctype html>
 </div>
 <script id="hover-data" type="application/json">{{HOVER}}</script>
 <script src="app.js?v={{JSV}}" data-ec="vendor/echarts.common.min.js?v={{ECV}}" data-cd="chart-data.js?v={{CDV}}" data-cj="charts.js?v={{CJV}}" onerror="document.documentElement.classList.remove('js','ec')"></script>
+{{LIBJS}}
 </body>
 </html>
 """

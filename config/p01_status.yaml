@@ -1,0 +1,222 @@
+# 三级指标库：每个独立指标的显示单位、数据状态、来源和口径说明（我写，12-08）。
+# 分类、名称、公式、方向等一律取 config/p01_catalog.json（由 P0-1_最终版.xlsx 生成），这里不重复。
+# 复用行（公式为「同 XX（复用）」）继承被复用指标的单位和状态，不单独写。
+#
+# unit：
+#   share   比例（0–1），显示为百分数
+#   ret     收益率、偏离、差值（0–1 的比例），显示为带正负号的百分数
+#   vol     年化波动率（小数），显示为百分数
+#   pctnum  本身已经以 % 为单位的数（BIAS、ERP、股息率差），显示为带正负号的数加 %
+#   corr    相关系数
+#   mult    倍数、比值（PE、PB、PCR、放量倍数）
+#   yuan    金额（元），显示为亿元
+#   yi      金额或份额（已是亿），显示为亿
+#   count   家数
+#   level   累计线、RSI 这类水平值
+#   z       标准分
+#   label   离散取值（均线排列、背离、右侧确认）
+#   frac6 / frac8   6 个或 8 个里上涨的个数
+# status：computed 按 P0-1 计算 | substitute 替代口径 | partial 部分覆盖 | pending 待接入
+# 共同说明：个股数据与方案 v3.1 同一份（个股日线、baostock 的 ST 和市净率），股票池 U、U^L 的取法与方案 v3.1 相同；数据截至 2026-12-01。
+
+# 初版临时状态（用户 12-08：先用现有数据出合并初版给经理看，再补抓新数据）。
+# 下面这些指标的数据还在全量补抓（期权 IV、股指期货逐合约行情、两所全量 ETF 份额），初版不出读数，
+# 卡片标「补抓中」。补抓完成后删掉整个 draft_fetching 段、重跑 `mstate lib` 即恢复原状态。
+draft_fetching:
+  note: 全量数据补抓中，初版暂不接入
+  codes: [MS-15-01, MS-15-02, MS-15-04, OS-14-01, MS-16-01, MS-16-02, MS-16-03, MS-16-04, MS-24-01, MS-24-02, OS-07-01, OS-08-01]
+
+items:
+  # ---------------------------------------------------------------- 市场状态 · 趋势
+  MS-01-01: {unit: ret, source: 中证全指（000985）日线，中证指数公司}
+  MS-01-02: {unit: ret, source: 中证全指（000985）日线，中证指数公司}
+  MS-01-03: {unit: ret, source: 中证全指（000985）日线，中证指数公司}
+  MS-01-04: {unit: ret, source: 中证全指（000985）日线，中证指数公司}
+  MS-01-05: {unit: ret, source: 等权全A（由个股日线按 P0-1 构造）}
+  MS-01-06: {unit: ret, source: 等权全A（由个股日线按 P0-1 构造）}
+  MS-01-07: {unit: ret, source: 等权全A（由个股日线按 P0-1 构造）}
+  MS-01-08: {unit: ret, source: 等权全A（由个股日线按 P0-1 构造）}
+  MS-02-01: {unit: label, source: 中证全指（000985）日线}
+  MS-02-02: {unit: ret, source: 中证全指（000985）日线}
+  MS-02-03: {unit: label, source: 等权全A}
+  MS-02-04: {unit: ret, source: 等权全A}
+  MS-02-05: {unit: ret, source: 中证全指（000985）日线}
+  MS-02-06: {unit: ret, source: 等权全A}
+  MS-03-01: {unit: ret, source: 中证全指（000985）日线}
+  MS-03-02: {unit: ret, source: 中证全指（000985）日线}
+  MS-03-03: {unit: ret, source: 等权全A}
+  MS-03-04: {unit: ret, source: 等权全A}
+  MS-04-01: {unit: ret, source: 中证全指、等权全A}
+  MS-04-02: {unit: ret, source: 中证全指、国证2000（399303）日线}
+  MS-04-03: {unit: ret, source: 中证全指、中证2000（932000）日线}
+  # ---------------------------------------------------------------- 市场状态 · 宽度
+  MS-05-01: {unit: share, source: 个股日线（后复权）}
+  MS-05-02: {unit: share, source: 个股日线（后复权）}
+  MS-05-03: {unit: share, source: 个股日线（后复权）}
+  MS-06-01: {unit: share, source: 个股日线（后复权）, note: 窗口内有效收盘价不足 75% 的个股不参与统计（与方案 v3.1 的均线做法相同）}
+  MS-06-02: {unit: share, source: 个股日线（后复权）, note: 窗口内有效收盘价不足 75% 的个股不参与统计}
+  MS-06-03: {unit: share, source: 个股日线（后复权）, note: 窗口内有效收盘价不足 75% 的个股不参与统计}
+  MS-06-04: {unit: share, source: 个股日线（后复权）, note: 窗口内有效收盘价不足 75% 的个股不参与统计}
+  MS-06-05: {unit: share, source: 个股日线（后复权）, note: 窗口内有效收盘价不足 75% 的个股不参与统计}
+  MS-06-06: {unit: share, source: 个股日线（后复权）, note: 窗口内有效收盘价不足 75% 的个股不参与统计}
+  MS-07-01: {unit: share, source: 个股日线}
+  MS-07-02: {unit: share, source: 个股日线}
+  MS-08-01: {unit: level, source: 个股日线, note: 起始日为个股面板起点（2014-04-16）}
+  MS-08-02: {unit: level, source: 个股日线}
+  MS-08-03: {unit: label, source: 中证全指日线、涨跌家数线}
+  MS-09-02: {unit: share, source: 申万一级行业指数（2021 版 31 个）日线，申万宏源研究, note: 行业指数日线 2016-01-04 起}
+  # ---------------------------------------------------------------- 市场状态 · 波动与情绪
+  MS-10-01: {unit: vol, source: 中证全指（000985）日线}
+  MS-10-02: {unit: vol, source: 中证全指（000985）日线}
+  MS-11-01: {unit: corr, source: 个股日线}
+  MS-12-01: {unit: ret, source: 个股日线}
+  MS-14-01: {unit: mult, source: 上交所、深交所期权每日统计（510050、510300、159919）, note: 2019-12-23 以前只有 50ETF 期权（P0-1 已写明）}
+  MS-14-02: {unit: mult, source: 上交所、深交所期权每日统计}
+  MS-14-04: {unit: mult, source: 上交所、深交所期权每日统计, note: 2019-12-23 以前只有 50ETF 期权（P0-1 已写明）}
+  MS-15-01: {unit: vol, source: 上交所期权风险指标（每个合约的隐含波动率），2019-12-23 起, note: 合约 IV 用上交所公布值，没有自己由期权价格反解（P0-1 写的是 Black-Scholes 反解），请经理定}
+  MS-15-02: {unit: vol, source: 上交所期权风险指标（每个合约的隐含波动率），2015-02-09 起, note: 合约 IV 用上交所公布值，没有自己由期权价格反解（P0-1 写的是 Black-Scholes 反解），请经理定}
+  MS-15-04: {unit: vol, source: 上交所期权风险指标（每个合约的隐含波动率），2022-09-19 起, note: 合约 IV 用上交所公布值，没有自己由期权价格反解（P0-1 写的是 Black-Scholes 反解），请经理定}
+  MS-16-01: {unit: ret, source: 中金所期货日行情（逐个合约）、沪深300日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
+  MS-16-02: {unit: ret, source: 中金所期货日行情（逐个合约）、上证50日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
+  MS-16-03: {unit: ret, source: 中金所期货日行情（逐个合约）、中证500日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
+  MS-16-04: {unit: ret, source: 中金所期货日行情（逐个合约）、中证1000日线, note: IM 合约 2022-07-22 上市}
+  # ---------------------------------------------------------------- 市场状态 · 资金与交易
+  MS-17-01: {unit: yuan, source: 个股日线（成交额）, note: 全部上市交易的 A 股，不含北交所}
+  MS-17-02: {unit: yuan, source: 个股日线（成交额）}
+  MS-17-03: {unit: mult, source: 个股日线（成交额）}
+  MS-18-01: {unit: share, source: 个股日线（成交额、换手率）, note: 流通市值 = 成交额 ÷ 换手率（与方案 v3.1 相同）}
+  MS-18-02: {unit: share, source: 个股日线（成交额、换手率）}
+  MS-19-01: {unit: yuan, source: 上交所、深交所融资融券汇总, note: t+1 日公布，t 日用 t−1 日数据（P0-1 已写明）}
+  MS-19-02: {unit: ret, source: 上交所、深交所融资融券汇总, note: t 日用 t−1 日数据}
+  MS-19-03: {unit: share, source: 上交所、深交所融资融券汇总；个股成交额, note: t 日用 t−1 日数据}
+  MS-19-04: {unit: share, source: 上交所、深交所融资融券汇总；个股流通市值, note: t 日用 t−1 日数据；流通市值 = 成交额 ÷ 换手率}
+  MS-20-01:
+    unit: yi
+    status: substitute
+    source: 东方财富新成立基金（按成立日汇总，成立后第 2 天计入）
+    note: 数据含全部混合型基金（P0-1 为股票型与偏股混合型）；份额单位为亿份
+  MS-20-02: {unit: share, status: pending, note: 缺股票型与偏股混合型公募基金月末总份额的历史数据，来源留到 P1 核实}
+  MS-21-01:
+    unit: yi
+    status: partial
+    source: 东方财富沪深港通历史（当日成交净买额）
+    note: 交易所 2024-08-19 起不再公布每日净买入，数据只到 2024-08-16（P0-1 已写明）；港股休市日按 0 计
+  MS-21-02: {unit: yi, source: 东方财富沪深港通历史（当日成交净买额）, note: 港股通休市日按 0 计}
+  MS-21-03:
+    unit: share
+    status: partial
+    source: 东方财富沪深港通历史（买入、卖出成交额）；个股成交额
+    note: 数据只到 2024-08-16；沪深港通休市日不计入均值（20 日内有效日至少 15 天）
+  MS-23-01: {unit: yuan, source: 东方财富股东增减持明细（按变动公告日汇总）, note: 金额 = 变动股数 × 成交均价；明细没有均价时用收盘价}
+  MS-24-01: {unit: yuan, source: 上交所 ETF 规模（逐日）、深交所基金规模（逐只）、ETF 日线, note: 名单见交付说明；份额次日公布，计入下一个交易日；份额折算日和上市首日不计}
+  MS-24-02: {unit: yuan, source: 上交所 ETF 规模（逐日）、深交所基金规模（逐只）、ETF 日线, note: 同 MS-24-01}
+  MS-25-01: {unit: ret, status: pending, note: 缺量化私募月末管理规模的公开历史数据，来源留到 P1 核实}
+  MS-25-04: {unit: count, status: pending, note: 第三方口径（私募排排网等），P0-1 已写明来源和历史长度在 P1 核实}
+  MS-26-01: {unit: share, status: pending, note: 缺港交所主板每日卖空成交额的历史数据，来源留到 P1 核实}
+  # ---------------------------------------------------------------- 市场状态 · 估值
+  MS-27-01:
+    unit: mult
+    status: substitute
+    source: 中证指数公司 中证全指（000985）滚动市盈率
+    note: 没有个股总市值和归母净利润，用中证全指滚动市盈率代替（与方案 v3.1 相同）
+  MS-27-02:
+    unit: mult
+    status: substitute
+    source: 万得导出的中证全指市净率（静态文件）
+    note: 没有个股总市值和归母净资产，用中证全指市净率代替；这份数据只到 2026-11-23
+  MS-27-03: {unit: mult, status: pending, note: 需要个股总市值、归母净利润和申万行业，留到 P1 接入}
+  MS-27-04: {unit: mult, status: pending, note: 需要个股总市值、归母净资产和申万行业，留到 P1 接入}
+  MS-28-01:
+    unit: share
+    status: substitute
+    source: 乐咕乐股「巴菲特指标」（A 股总市值 ÷ GDP）
+    note: 第三方计算的总市值 ÷ GDP，GDP 的取法以第三方为准，不是按 P0-1 逐项计算
+  MS-29-01: {unit: pctnum, source: 中证指数公司 中证全指滚动市盈率；东方财富 10 年期国债收益率}
+  MS-30-01: {unit: z, source: 同 MS-29-01, note: 2520 日窗口内有效值满 40%（1008 天）后才出值}
+  MS-31-01: {unit: pctnum, status: pending, note: 缺个股一致预期净利润的历史数据，留到 P1 接入}
+  MS-32-01:
+    unit: pctnum
+    status: substitute
+    source: 中证全指股息率（万得导出 + 中证指数公司）；东方财富 10 年期国债收益率
+    note: 没有个股分红明细，用中证全指股息率代替全A股息率
+  # ---------------------------------------------------------------- 市场状态 · 风格
+  MS-33-01: {unit: ret, source: 上证50、中证1000 日线}
+  MS-33-02: {unit: ret, source: 沪深300、国证2000 日线}
+  MS-34-01: {unit: ret, source: 国证成长（399370）、国证价值（399371）日线}
+  MS-34-02: {unit: ret, source: 沪深300成长（000918）、沪深300价值（000919）日线}
+  MS-35-02:
+    unit: frac6
+    status: partial
+    source: 申万大类风格指数（801271–801276），申万宏源研究
+    note: 公开数据从 2022-12-09 起，基日 2021-12-10 到这之间的一年拿不到；数据源另缺 116 个交易日（2023-04-18 ~ 09-26 一段，及 2022-12-12、2026-11-10、11-17、11-18、11-23），20 日涨跌的两端有缺就不计算
+  MS-35-03: {unit: share, source: 申万一级行业指数（2021 版 31 个）日线, note: 2016-01-04 起}
+  MS-35-04: {unit: share, source: 申万一级行业指数（2021 版 31 个）日线, note: 2016-01-04 起}
+  MS-35-06: {unit: share, source: 申万一级行业指数日线；个股流通市值按申万行业归属加总, note: 行业流通市值 = 个股流通市值（成交额 ÷ 换手率，停牌沿用最近一次）按当日 2021 版行业归属求和；2021-07-30 以前按个股最早的 2021 版行业}
+  MS-35-07: {unit: share, source: 同 MS-35-06, note: 同 MS-35-06}
+  MS-35-08: {unit: share, source: 同 MS-35-06, note: 同 MS-35-06}
+  MS-35-09: {unit: corr, source: 国证成长、国证价值日线；中证指数公司 5 个风格指数；等权全A, note: 质量、低波、现金流三只是 2024–2026 年新发布的指数，之前为回溯数据（P0-1 已写明）}
+  MS-35-10: {unit: frac8, source: 同 MS-35-09}
+  MS-35-11:
+    unit: corr
+    status: partial
+    source: 申万大类风格指数（801271–801276）
+    note: 公开数据从 2022-12-09 起；数据源缺 116 个交易日（同 MS-35-02），20 日窗口内有缺的日子就不计算，所以 2026-11-10 以后没有读数
+  MS-36-06: {unit: share, source: 个股日线, note: 微盘 400 = U^L 中前一日流通市值最小的 400 只（停牌个股用最近一次流通市值）}
+  MS-36-07: {unit: share, source: 个股日线}
+  MS-36-08: {unit: corr, source: 个股日线}
+  MS-36-09: {unit: corr, source: 个股日线}
+  MS-36-10: {unit: ret, source: 个股日线}
+  MS-36-11: {unit: share, source: 个股日线}
+  MS-36-12:
+    unit: mult
+    status: substitute
+    source: baostock 个股市净率（MRQ）；个股流通市值
+    note: 没有个股总市值和归母净资产，用 Σ流通市值 ÷ Σ(流通市值 ÷ 市净率) 代替（以流通市值加权）；是否接受请经理定，不接受就改为待接入
+  MS-36-13:
+    unit: mult
+    status: substitute
+    source: baostock 个股滚动市盈率；个股流通市值
+    note: 用 Σ流通市值 ÷ Σ(流通市值 ÷ 市盈率) 代替，亏损公司计入；分母 ≤ 0 时不计算
+  MS-36-14:
+    unit: ret
+    status: substitute
+    source: baostock 个股市净率；沪深300 成分股（baostock 每月初快照）
+    note: 两边都用 MS-36-12 的流通市值写法；成分股按每月第一个交易日的快照
+  MS-36-15: {unit: ret, source: 个股日线（微盘指数按 P0-1 构造）}
+  # ---------------------------------------------------------------- 超跌反弹
+  OS-01-05: {unit: ret, source: 中证全指日线}
+  OS-01-06: {unit: ret, source: 等权全A}
+  OS-01-07: {unit: ret, source: 中证全指日线}
+  OS-01-08: {unit: ret, source: 等权全A}
+  OS-01-09: {unit: ret, source: 中证全指日线}
+  OS-01-10: {unit: ret, source: 等权全A}
+  OS-01-11: {unit: pctnum, source: 中证全指日线}
+  OS-01-12: {unit: pctnum, source: 中证全指日线}
+  OS-01-13: {unit: pctnum, source: 等权全A}
+  OS-01-14: {unit: pctnum, source: 等权全A}
+  OS-01-15: {unit: ret, source: 中证全指日线}
+  OS-01-16: {unit: ret, source: 中证全指日线}
+  OS-01-18: {unit: ret, source: 等权全A}
+  OS-01-19: {unit: ret, source: 等权全A}
+  OS-02-03: {unit: share, source: 个股日线}
+  OS-02-04: {unit: share, source: 个股日线}
+  OS-03-04: {unit: ret, source: 个股日线}
+  OS-04-01: {unit: count, source: 个股日线}
+  OS-04-02: {unit: share, source: 个股日线}
+  OS-04-03: {unit: share, source: baostock 个股市净率（MRQ）, note: 与方案 v3.1 相同}
+  OS-04-04: {unit: share, source: 个股日线（最高价、收盘价）}
+  OS-04-05: {unit: mult, source: 个股日线（成交额）}
+  OS-04-06: {unit: mult, source: 中证全指日线；个股成交额}
+  OS-06-01: {unit: share, source: 中证全指日线, note: 拟合算法 P0-1 没写，由我定（见口径说明）；24 个窗口都要有数据，约 2018 年起有值}
+  OS-07-01: {unit: yuan, source: 上交所 ETF 规模、深交所基金规模、ETF 日线（10 只）, note: 份额次日公布，计入下一个交易日；与方案 v3.1 不同，深交所 3 只也计入}
+  OS-08-01: {unit: yuan, source: 同 OS-07-01, note: 同 OS-07-01}
+  OS-09-01: {unit: label, source: 中证全指日线}
+  OS-10-01: {unit: level, source: 中证全指日线}
+  OS-10-02: {unit: label, source: 中证全指日线、涨跌家数线、站上20日线占比、RSI14}
+  OS-11-01: {unit: label, source: 中证全指日线（开高低收）；个股成交额}
+  OS-12-01: {unit: share, source: 个股日线（后复权）}
+  OS-12-02: {unit: label, source: 个股日线}
+  OS-13-01: {unit: count, source: 个股日线}
+  OS-13-02: {unit: share, source: 个股日线}
+  OS-13-03: {unit: label, source: 个股日线（最高价、收盘价）}
+  OS-14-01: {unit: label, source: 同 MS-15-02、MS-11-01}

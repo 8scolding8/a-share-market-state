@@ -108,6 +108,9 @@
     } else if (target.classList.contains("mc")) {
       if (changed) window.scrollTo(0, 0);
       selectCell(+target.getAttribute("data-cell"), fromUser);
+    } else if (target.classList.contains("lc")) {
+      // 07 的卡片（#lib/编号）：抽屉由 lib.js 打开；lib.js 没加载成功时只把卡片滚进来
+      if (!window.MSLib) target.scrollIntoView({ block: "center" });
     } else {
       if (target.tagName === "DETAILS") target.open = true;  // 下钻到子指标行时直接展开
       target.scrollIntoView({ block: "start" });

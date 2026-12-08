@@ -3,6 +3,7 @@
   python -m mstate run  --data ~/data/a-share-market-state   计算指标 → 状态 → 评估 → 生成网站（docs/）
   python -m mstate run  --data ... --reuse                   沿用上次的指标，只重跑状态机、评估和网站
   python -m mstate site --data ~/data/a-share-market-state   只用上次的计算结果重新生成网站
+  python -m mstate lib  --data ... --extra <qe>/data          按 P0-1 最终版算三级指标库（写 derived/lib_*）
 """
 from __future__ import annotations
 
@@ -78,10 +79,18 @@ def cmd_site(a):
     ev = json.loads((der / "eval.json").read_text(encoding="utf-8"))
     info = json.loads((der / "info.json").read_text(encoding="utf-8"))
     p = load_params()
-    docs = ROOT / "docs"
-    build_site(docs, ind, pct, out, ev, info, p)
+    docs = Path(a.docs).expanduser() if getattr(a, "docs", None) else ROOT / "docs"
+    from .site.lib_payload import load_lib
+    lib = None if getattr(a, "no_lib", False) else load_lib(der, ind.columns)   # 有 derived/lib_*（python -m mstate lib 的结果）时加「07 三级指标」
+    build_site(docs, ind, pct, out, ev, info, p, lib=lib)
     write_report(docs / "评估报告.md", ind, pct, out, ev, info, p)
     _log(f"网站已写入 {docs}")
+
+
+def cmd_lib(a):
+    from .lib.run import run_lib
+
+    run_lib(a.data, a.extra, _log, a.workers, a.skip_lppl)
 
 
 def main(argv=None):
@@ -95,8 +104,15 @@ def main(argv=None):
     r.add_argument("--reuse", action="store_true", help="沿用 derived/ 里上次算好的指标，只重跑状态机、评估和网站")
     s = sub.add_parser("site", help="用上次的计算结果重新生成网站")
     s.add_argument("--data", required=True)
+    s.add_argument("--docs", help="网站输出目录（默认仓库的 docs/；预览和测试时指到别处）")
+    s.add_argument("--no-lib", action="store_true", help="不加「07 三级指标」（即使 derived/ 里有指标库结果）")
+    lb = sub.add_parser("lib", help="按 P0-1 最终版计算三级指标库（写 derived/lib_*，不动方案 v3.1 的结果）")
+    lb.add_argument("--data", required=True, help="工作数据目录")
+    lb.add_argument("--extra", required=True, help="补抓数据的上一级目录（含 etf-ms24、iv-sse、lib-extra、iv-user）")
+    lb.add_argument("--workers", type=int, default=None, help="负向泡沫拟合的进程数")
+    lb.add_argument("--skip-lppl", action="store_true", help="不算 OS-06-01（调试用）")
     a = ap.parse_args(argv)
-    {"run": cmd_run, "site": cmd_site}[a.cmd](a)
+    {"run": cmd_run, "site": cmd_site, "lib": cmd_lib}[a.cmd](a)
     return 0
 
 

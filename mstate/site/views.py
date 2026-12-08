@@ -30,6 +30,22 @@ VIEWS = [  # (id, 编号, 标题, 短名, 图标)
     ("eval", "05", "模型验证", "验证", "validate"),
     ("method", "06", "方法与数据", "方法", "method"),
 ]
+LIB_VIEW = ("lib", "07", "三级指标", "指标", "library")   # 有指标库结果（derived/lib_*）时才加这一页（12-08 经理要求并入旧看板的指标页）
+
+# 04 指标拆解里「来源指标」写到的编号，有指标库时链到 07 对应的卡片（用户 12-08 定：04 保持表格，每行加跳转）
+_LIB_CODES: set = set()
+_CODE_LINK = re.compile(r"\b((?:MS|OS)-\d{2}-\d{2})\b")
+
+
+def set_lib_links(codes) -> None:
+    _LIB_CODES.clear()
+    _LIB_CODES.update(codes)
+
+
+def _lib_links(text: str) -> str:
+    if not _LIB_CODES:
+        return text
+    return _CODE_LINK.sub(lambda m: f'<a class="lk" href="#lib/{m.group(1)}">{m.group(1)}</a>' if m.group(1) in _LIB_CODES else m.group(1), text)
 
 
 @dataclass
@@ -865,7 +881,7 @@ def _row(name, raw, bar, val, more: list[tuple[str, str]] | None, cls="", rid=""
     ida = f' id="{rid}"' if rid else ""
     if not more:
         return f'<div class="b-row {cls}"{ida}><div class="b-s">{head}<span class="b-c"></span></div></div>'
-    dl = "".join(f"<div><dt>{E(k)}</dt><dd>{v}</dd></div>" for k, v in more)
+    dl = "".join(f"<div><dt>{E(k)}</dt><dd>{_lib_links(v) if k == '来源指标' else v}</dd></div>" for k, v in more)
     return (f'<details class="b-row {cls}"{ida}><summary class="b-s">{head}<span class="b-c">{icon("chevron")}</span></summary>'
             f'<dl class="b-more">{dl}</dl></details>')
 

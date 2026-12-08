@@ -1,0 +1,243 @@
+"""07 三级指标：卡片网格 + 右侧抽屉（dashboard-design 的 Control center 版式，用户 12-08 选定）。
+
+版式偏离 DESIGN.md 的地方（按 dashboard-design 第 5 步写在这里）：
+- 这一页不受主区 1360px 上限约束，宽屏加列（dashboard-design：Width grows with the screen）。
+- 二级的标签格和它的卡片排在同一张网格里（section 和 ol 用 display: contents），不让每组单起一行留出半空的行。
+
+卡片由生成器写进 HTML，关掉脚本也能读；筛选、搜索、持有期和标的切换、抽屉由 docs/lib.js 负责。
+所有读数、分位、统计取 derived/lib_*；分类、名称、公式取 config/p01_catalog.json（P0-1 最终版），这里只负责呈现。
+本页的 class 一律以 lb- / lc- / pm- / ldr- / tier 开头，不和 01–06 的样式混用。
+设计说明：review/2026-12-08-指标库合并/设计说明.md（不进仓库）。
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+
+from ..lib import evidence as EV
+from .charts import spark_svg
+from .fmt import E, num
+from .icons import icon
+from .lib_payload import DEFAULT, counts
+
+VID = "lib"
+
+
+def _key(t=DEFAULT[0], h=DEFAULT[1]) -> str:
+    return f"{t}_{h}"
+
+
+def fact_text(f: dict, h: int, no_eval: bool = False) -> str:
+    """一条短事实：「20日后涨 71% · 平时 53% · 6次」。没有统计时写「—」，不做统计的写「不做统计」。"""
+    if no_eval:
+        return "不做统计"
+    if not f or f.get("k") is None or f.get("win") is None:
+        return "—"
+    return f"{h}日后涨 {f['win']}% · 平时 {f['base']}% · {f['ep']}次"
+
+
+def pips(n: int) -> str:
+    n = int(n or 0)
+    return (f'<span class="pips" role="img" aria-label="证据 {n} 星（共 3 星）">'
+            + "".join(f'<i{" class=on" if i < n else ""}></i>' for i in range(3)) + "</span>")
+
+
+def _tier_cls(f: dict) -> tuple[str, str]:
+    hot = f.get("hot") if f else ""
+    return {"hot": " tier-hot", "thin": " tier-thin"}.get(hot, ""), ('<span class="q">样本少</span>' if hot == "thin" else "")
+
+
+def tier_chip(card: dict, f: dict) -> str:
+    """档位标签：需要注意的实心白底（DESIGN.md：实心白 = 已触发）；极端但事件少于 3 次的虚线框 + 样本少；其余只写字。"""
+    k = f.get("k") if f else None
+    if k is None or not card.get("labels"):
+        return '<span class="tier" data-tier></span>'
+    cls, thin = _tier_cls(f)
+    return f'<span class="tier{cls}" data-tier>{E(card["labels"][k])}{thin}</span>'
+
+
+def scale_html(pos) -> str:
+    """7 段刻度尺：轨道上 5 / 20 / 40 / 60 / 80 / 95 处有刻线（CSS 画），当前位置一根竖游标。"""
+    if pos is None:
+        return ""
+    return f'<span class="lsc" aria-hidden="true"><i style="left:{min(max(pos, 0), 1) * 100:.2f}%"></i></span>'
+
+
+def tags(card: dict, f: dict) -> str:
+    t = []
+    if card["reuse"]:
+        t.append(f'<span class="lb-t">复用 {E(card["src"])}</span>')
+    if card["status"] in ("substitute", "partial"):
+        t.append(f'<span class="lb-t lb-tq">{E(card["status_cn"])}</span>')
+    if card.get("stale"):
+        t.append(f'<span class="lb-t lb-tq">数据到 {E(card["stale"])}</span>')
+    if card["v31"]:
+        t.append('<span class="lb-t">v3.1 用到</span>')
+    if f and f.get("dir_check") == "相反·存疑":
+        t.append('<span class="lb-t lb-tq" data-dirq>方向存疑</span>')
+    if card["dir"]:
+        t.append(f'<span class="lb-t lb-td">{E(card["dir"])}</span>')
+    return f'<span class="lc-tags">{"".join(t)}</span>'
+
+
+def _formula(c: dict) -> str:
+    """不开脚本时卡片里可展开的公式（开脚本时藏起，抽屉里有完整的公式与口径）。"""
+    return (f'<details class="lc-x"><summary>公式</summary><p class="fx">{E(c["formula"])}</p>'
+            f'<p>{E(c["formula_text"])}</p></details>')
+
+
+def _na(c: dict) -> str:
+    """不出读数的卡片写哪种：待接入；初版里数据还在补抓的写「补抓中」。"""
+    return "补抓中" if c["status"] == "fetching" else "待接入"
+
+
+def card_html(c: dict) -> str:
+    key = _key()
+    code = c["code"]
+    attrs = (f'id="lib/{E(code)}" class="lc{" lc-pend" if c["pending"] else ""}{" is-hot" if c["hot"] == "hot" else ""}" '
+             f'data-code="{E(code)}" data-src="{E(c["src"])}" data-g="{E(c["l2_code"])}" data-dim="{E(c["dim"])}" data-l1="{E(c["l1"])}" '
+             f'data-st="{E(c["status"])}" data-reuse="{1 if c["reuse"] else 0}" role="listitem"')
+    head = f'<span class="lc-c">{E(code)}</span><span class="lc-n">{E(c["name"])}</span>'
+    if c["pending"]:
+        miss = (c.get("note") or "").split("，")[0].split("；")[0]
+        body = (f'{head}<span class="lc-pv"><span class="tier tier-na">{_na(c)}</span></span>'
+                f'<span class="lc-miss">{E(miss)}</span>{tags(c, {})}')
+        return f'<li {attrs}><a class="lc-a" href="#lib/{E(code)}">{body}</a>{_formula(c)}</li>'
+    f = c["facts"].get(key, {})
+    sp = spark_svg([float("nan") if v is None else v for v in c["spark"]], w=88, h=24, cls="lc-sp")
+    if c["kind"] == "label" or c["unit"] == "label":
+        cls, thin = _tier_cls(f)
+        val = f'<span class="tier tier-v{cls}" data-tier>{E(c["value"])}{thin}</span>'
+        mid = ""
+    else:
+        val = f'<b class="lc-v">{E(c["value"])}</b>'
+        ptxt = "" if c.get("pct") is None else f'<span class="lc-p">分位 {num(c["pct"] * 100, 1)}%</span>'
+        mid = f'{scale_html(c["pos"])}<span class="lc-b">{tier_chip(c, f)}{ptxt}</span>'
+    fact = fact_text(f, DEFAULT[1], c.get("no_eval"))
+    body = (f'{head}<span class="lc-pv">{val}{sp}</span>{mid}'
+            f'<span class="lc-f"><span data-fact>{E(fact)}</span>{"" if c.get("no_eval") else pips(f.get("stars"))}</span>{tags(c, f)}')
+    return f'<li {attrs}><a class="lc-a" href="#lib/{E(code)}">{body}</a>{_formula(c)}</li>'
+
+
+def _groups(cards: list[dict], l2: list[dict]):
+    """按二级编号分组（顺序与 P0-1 一致）；返回 [(二级行, [卡片])]。"""
+    by = OrderedDict((g["code"], (g, [])) for g in l2)
+    for c in cards:
+        by[c["l2_code"]][1].append(c)
+    return [v for v in by.values() if v[1]]
+
+
+def pmap_html(cards: list[dict], l2: list[dict]) -> str:
+    """分位地图：153 格按二级分组，每格一根小竖条（高度 = 分位或取值位置），需要注意的格纸白；整张只占一个 Tab 停留点（lib.js）。"""
+    dims = OrderedDict()
+    for g, cs in _groups(cards, l2):
+        dims.setdefault(g["dim"], []).append((g, cs))
+    rows = []
+    for dim, groups in dims.items():
+        gs = []
+        for g, cs in groups:
+            sq = []
+            for c in cs:
+                f = c["facts"].get(_key(), {}) if not c["pending"] else {}
+                if c["pending"]:
+                    cls, h, tip = "pm-na", 0, _na(c)
+                elif c["pos"] is None:
+                    cls, h, tip = "pm-lab", 0, c["value"]
+                else:
+                    cls, h = "", c["pos"]
+                    tip = c["value"] + ("" if c.get("pct") is None else f" · 分位 {num(c['pct'] * 100, 1)}%")
+                cls += {"hot": " pm-hot", "thin": " pm-thin"}.get(f.get("hot", ""), "")
+                lab = f'{c["code"]} {c["name"]}：{tip}' + ("（复用）" if c["reuse"] else "")
+                sq.append(f'<a class="pm-s {cls.strip()}" href="#lib/{E(c["code"])}" data-code="{E(c["code"])}" style="--h:{h * 100:.1f}%" '
+                          f'aria-label="{E(lab)}" title="{E(lab)}"></a>')
+            gs.append(f'<span class="pm-g" data-g="{E(g["code"])}"><span class="pm-q">{"".join(sq)}</span>'
+                      f'<span class="pm-c" aria-hidden="true">{E(g["code"][3:])}</span></span>')
+        rows.append(f'<div class="pm-r"><span class="pm-d">{E(dim)}</span><span class="pm-gs">{"".join(gs)}</span></div>')
+    legend = ('<p class="pm-lg" aria-hidden="true"><span><i class="pm-s" style="--h:15%"></i><i class="pm-s" style="--h:55%"></i>'
+              '<i class="pm-s" style="--h:90%"></i>竖条高度 = 分位</span><span><i class="pm-s pm-hot" style="--h:3%"></i>极端档</span>'
+              '<span><i class="pm-s pm-thin" style="--h:97%"></i>极端 · 样本少</span><span><i class="pm-s pm-lab"></i>取值类</span>'
+              f'<span><i class="pm-s pm-na"></i>待接入{" · 补抓中" if any(c["status"] == "fetching" for c in cards) else ""}</span></p>')
+    return (f'<figure class="pm" aria-labelledby="pm-h"><figcaption id="pm-h" class="pm-t">分位地图'
+            f'<span class="pm-n">{len(cards)} 格 · 按二级排列</span></figcaption>'
+            f'<div class="pm-b" role="group" aria-label="分位地图，{len(cards)} 个指标；方向键移动，Enter 打开">{"".join(rows)}</div>{legend}</figure>')
+
+
+def outline_html(cards: list[dict], l2: list[dict]) -> str:
+    tree = OrderedDict()
+    for g, cs in _groups(cards, l2):
+        tree.setdefault(g["dim"], OrderedDict()).setdefault(g["l1"], []).append((g, len(cs)))
+    out = []
+    for dim, l1s in tree.items():
+        n_dim = sum(n for gs in l1s.values() for _, n in gs)
+        items = []
+        for l1, gs in l1s.items():
+            li = "".join(f'<li><a href="#lib-g-{E(g["code"])}" data-g="{E(g["code"])}"><span class="lb-oc">{E(g["code"])}</span>'
+                         f'<span class="lb-ot">{E(g["l2"])}</span><span class="lb-on" data-n>{n}</span></a></li>' for g, n in gs)
+            items.append(f'<li><span class="lb-o1">{E(l1)}</span><ol>{li}</ol></li>')
+        out.append(f'<li><span class="lb-od">{E(dim)}<span class="lb-on">{n_dim}</span></span><ol>{"".join(items)}</ol></li>')
+    return f'<nav class="lb-o" aria-label="指标目录"><ol>{"".join(out)}</ol></nav>'
+
+
+def grid_html(cards: list[dict], l2: list[dict]) -> str:
+    out = []
+    for g, cs in _groups(cards, l2):
+        n_re = sum(1 for c in cs if c["reuse"])
+        cnt = f'{len(cs)} 个' + (f'（复用 {n_re}）' if n_re else "")
+        note = f'<p class="lb-gnt">{E(g.get("note") or "")}</p>' if g.get("note") else ""
+        head = (f'<div class="lb-gh" id="lib-g-{E(g["code"])}" data-g="{E(g["code"])}" tabindex="-1">'
+                f'<p class="lb-gp">{E(g["dim"])}<span aria-hidden="true"> · </span>{E(g["l1"])}</p>'
+                f'<h3 id="lgh-{E(g["code"])}"><span class="lb-gc">{E(g["code"])}</span>{E(g["l2"])}</h3>{note}<p class="lb-gn">{cnt}</p></div>')
+        out.append(f'<section class="lb-g" aria-labelledby="lgh-{E(g["code"])}" data-g="{E(g["code"])}">{head}'
+                   f'<ol class="lb-cards" role="list">{"".join(card_html(c) for c in cs)}</ol></section>')
+    return f'<div class="lb-grid" id="lib-grid">{"".join(out)}</div>'
+
+
+def kpis_html(cards: list[dict]) -> str:
+    k = counts(cards, _key())
+    cell = lambda key, lab, val, sub, act: (  # noqa: E731
+        f'<div class="lb-kc" data-k="{key}"><p class="lb-kl">{lab}</p><p class="lb-kv"><b data-kv>{val}</b>'
+        f'<span class="lb-ks" data-ks>{sub}</span></p>{act}</div>')
+    btn = lambda f: f'<button type="button" class="lb-kb" data-filter="{f}" aria-pressed="false">只看这些</button>'  # noqa: E731
+    return ('<div class="lb-k" role="group" aria-label="指标库概况">'
+            + cell("hot", "极端档", k["hot"], f'低端 {k["hot_lo"]} · 高端 {k["hot_hi"]} · 触发 {k["hot"] - k["hot_lo"] - k["hot_hi"]}', btn("hot"))
+            + cell("strong", "证据 ≥ 2 星", k["strong"], f'共 {k["n"]} 个独立指标', btn("strong"))
+            + cell("sub", "替代 · 部分覆盖", k["sub"], f'共 {k["n"]}', btn("sub"))
+            + (cell("pending", "待接入 · 补抓中", k["pending"], f'补抓中 {k["fetching"]} · 共 {k["n"]}', btn("pending")) if k["fetching"]
+               else cell("pending", "待接入", k["pending"], f'共 {k["n"]}', btn("pending")))
+            + "</div>")
+
+
+def tools_html(cards: list[dict], l2: list[dict]) -> str:
+    l1s = list(OrderedDict((g["l1"], g["dim"]) for g in l2).items())
+    opt = "".join(f'<option value="{E(a)}">{E(b)} · {E(a)}</option>' for a, b in l1s)
+    seg = lambda name, lab, items, cur: (  # noqa: E731
+        f'<div class="seg" role="group" aria-label="{lab}" data-ctl="{name}">'
+        + "".join(f'<button type="button" data-v="{E(str(v))}" aria-pressed="{"true" if str(v) == str(cur) else "false"}">{E(t)}</button>' for v, t in items)
+        + "</div>")
+    return ('<div class="lb-tools" role="search" aria-label="查找与筛选指标">'
+            f'<label class="lb-s">{icon("search")}<span class="sr">搜索名称或编号</span>'
+            '<input type="search" id="lib-q" placeholder="搜索名称或编号" autocomplete="off" spellcheck="false" aria-describedby="lib-cnt">'
+            '<kbd aria-hidden="true">/</kbd></label>'
+            f'<output id="lib-cnt" class="lb-n" aria-live="polite">{len(cards)} / {len(cards)}</output>'
+            + seg("h", "持有期", [(h, f"{h}日") for h in EV.HORIZONS], DEFAULT[1])
+            + seg("t", "统计标的", list(EV.TARGETS.items()), DEFAULT[0])
+            + seg("dim", "维度", [("", "全部"), ("市场状态", "市场状态"), ("超跌反弹", "超跌反弹")], "")
+            + f'<label class="lb-sel"><span class="sr">一级分类</span><select id="lib-l1"><option value="">全部一级</option>{opt}</select></label>'
+            + seg("star", "证据星级", [("0", "全部"), ("1", "≥1星"), ("2", "≥2星"), ("3", "3星")], "0")
+            + seg("dens", "密度", [("std", "标准"), ("cmp", "紧凑")], "std")
+            + '<button type="button" class="lb-clr" id="lib-clr" hidden>清除筛选</button>'
+            + "</div>")
+
+
+def view_lib(lib, cards: list[dict], asof: str, header) -> str:
+    """header：views.view_header（同一个页头组件）。"""
+    k = counts(cards, _key())
+    desc = (f'P0-1 最终版的 {k["n"]} 个独立指标（共 {k["rows"]} 行，含复用），分类和顺序照表。卡片写读数、分位和这一档之后'
+            f'{EV.TARGETS[DEFAULT[0]]}的走势；点开看历史证据和公式。')
+    empty = ('<div class="lb-empty" id="lib-empty" hidden><p>没有匹配的指标</p>'
+             '<button type="button" class="lb-clr" data-clear>清除筛选</button></div>')
+    return (f'<section class="view view-lib" id="{VID}" data-title="三级指标" aria-labelledby="h-{VID}">'
+            + header(VID, "07", "三级指标", desc, asof)
+            + kpis_html(cards) + tools_html(cards, lib.l2) + pmap_html(cards, lib.l2)
+            + f'<div class="lb-body">{outline_html(cards, lib.l2)}<div class="lb-main">{grid_html(cards, lib.l2)}{empty}</div></div>'
+            + '<div class="ldr-host" id="lib-drawer-host"></div>'
+            + "</section>")
