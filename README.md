@@ -65,4 +65,9 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 
 `scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`。
 
+「08 低频信号」页是另一项研究的结果：反推约两三年触发一次的极端行情信号（经理 12-04 通知的任务，用户 12-08 要求上线）。这一页不接入 01–06 的状态判断。
+- 先用 `scripts/sync_lowfreq.py --src <研究目录> --ev3 <第 3 步作业目录> --ev4 <第 4 步作业目录> --data <工作数据目录>` 把结果文件复制到 `<data>/derived/lowfreq/`。脚本会记下每个文件的 SHA-256，文本里出现本机路径就停下。
+- 然后运行 `mstate site`，它会生成这一页，并把结果文件放进 `docs/lowfreq/` 供下载。没有 `derived/lowfreq/` 时不加这一页；加 `--no-lowfreq` 也可以不加。
+- 页面代码在 `mstate/site/lowfreq_view.py`。
+
 原始数据不在仓库里。网站是研究用的状态描述，不构成投资建议。

@@ -10,6 +10,7 @@ _PATHS = {
     "validate": '<path d="M6 2.5h4M6.5 2.5v4L3.1 12.3a1 1 0 0 0 .9 1.7h8a1 1 0 0 0 .9-1.7L9.5 6.5v-4"/><path d="M4.6 10h6.8"/>',
     "method": '<path d="M3 13V3.5a1 1 0 0 1 1-1h8.5v9H4a1 1 0 0 0-1 1.5 1 1 0 0 0 1 1h8.5"/>',
     "library": '<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><path d="M9 10h4.5M9 12.5h3"/>',
+    "signal": '<path d="M1.5 9h2.6l1.6-4.5 2.8 8 1.8-5.5 1 2h3.2"/>',   # 08 低频信号
     # 07 三级指标的工具条与抽屉
     "search": '<circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2l3.3 3.3"/>',
     "close": '<path d="M4 4l8 8M12 4l-8 8"/>',

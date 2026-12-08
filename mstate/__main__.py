@@ -82,7 +82,9 @@ def cmd_site(a):
     docs = Path(a.docs).expanduser() if getattr(a, "docs", None) else ROOT / "docs"
     from .site.lib_payload import load_lib
     lib = None if getattr(a, "no_lib", False) else load_lib(der, ind.columns)   # 有 derived/lib_*（python -m mstate lib 的结果）时加「07 三级指标」
-    build_site(docs, ind, pct, out, ev, info, p, lib=lib)
+    from .site.lowfreq_view import load_lowfreq
+    lf = None if getattr(a, "no_lowfreq", False) else load_lowfreq(der)   # 有 derived/lowfreq/（scripts/sync_lowfreq.py 的结果）时加「低频信号」页
+    build_site(docs, ind, pct, out, ev, info, p, lib=lib, lowfreq=lf)
     write_report(docs / "评估报告.md", ind, pct, out, ev, info, p)
     _log(f"网站已写入 {docs}")
 
@@ -106,6 +108,7 @@ def main(argv=None):
     s.add_argument("--data", required=True)
     s.add_argument("--docs", help="网站输出目录（默认仓库的 docs/；预览和测试时指到别处）")
     s.add_argument("--no-lib", action="store_true", help="不加「07 三级指标」（即使 derived/ 里有指标库结果）")
+    s.add_argument("--no-lowfreq", action="store_true", help="不加「低频信号」页（即使 derived/lowfreq/ 里有研究结果）")
     lb = sub.add_parser("lib", help="按 P0-1 最终版计算三级指标库（写 derived/lib_*，不动方案 v3.1 的结果）")
     lb.add_argument("--data", required=True, help="工作数据目录")
     lb.add_argument("--extra", required=True, help="补抓数据的上一级目录（含 etf-ms24、iv-sse、lib-extra、iv-user）")
