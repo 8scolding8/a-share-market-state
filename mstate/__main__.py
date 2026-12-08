@@ -81,10 +81,12 @@ def cmd_site(a):
     p = load_params()
     docs = Path(a.docs).expanduser() if getattr(a, "docs", None) else ROOT / "docs"
     from .site.lib_payload import load_lib
-    lib = None if getattr(a, "no_lib", False) else load_lib(der, ind.columns)   # 有 derived/lib_*（python -m mstate lib 的结果）时加「07 三级指标」
+    lib = None if getattr(a, "no_lib", False) else load_lib(der, ind.columns)   # 有 derived/lib_*（python -m mstate lib 的结果）时加「三级指标」页
     from .site.lowfreq_view import load_lowfreq
     lf = None if getattr(a, "no_lowfreq", False) else load_lowfreq(der)   # 有 derived/lowfreq/（scripts/sync_lowfreq.py 的结果）时加「低频信号」页
-    build_site(docs, ind, pct, out, ev, info, p, lib=lib, lowfreq=lf)
+    from .lib.oversold import load as load_oversold
+    ovs = None if getattr(a, "no_oversold", False) else load_oversold(der)   # 有三级指标库的分位时加「超跌分级」页（每次生成网站时现算，口径见 config/oversold.yaml）
+    build_site(docs, ind, pct, out, ev, info, p, lib=lib, lowfreq=lf, oversold=ovs)
     write_report(docs / "评估报告.md", ind, pct, out, ev, info, p)
     _log(f"网站已写入 {docs}")
 
@@ -107,7 +109,8 @@ def main(argv=None):
     s = sub.add_parser("site", help="用上次的计算结果重新生成网站")
     s.add_argument("--data", required=True)
     s.add_argument("--docs", help="网站输出目录（默认仓库的 docs/；预览和测试时指到别处）")
-    s.add_argument("--no-lib", action="store_true", help="不加「07 三级指标」（即使 derived/ 里有指标库结果）")
+    s.add_argument("--no-oversold", action="store_true", help="不加「超跌分级」页（即使 derived/ 里有指标库结果）")
+    s.add_argument("--no-lib", action="store_true", help="不加「三级指标」页（即使 derived/ 里有指标库结果）")
     s.add_argument("--no-lowfreq", action="store_true", help="不加「低频信号」页（即使 derived/lowfreq/ 里有研究结果）")
     lb = sub.add_parser("lib", help="按 P0-1 最终版计算三级指标库（写 derived/lib_*，不动方案 v3.1 的结果）")
     lb.add_argument("--data", required=True, help="工作数据目录")

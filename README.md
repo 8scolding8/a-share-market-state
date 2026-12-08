@@ -45,9 +45,16 @@
 - **国家队 ETF 份额**：只有上交所 7 只有日度历史。深交所 3 只只有当日快照，没有用。
 - **期权 IV**：不进方案 v3.1，用户 2026-12-02 决定。
 
-以上是方案 v3.1（01–06 页）的数据。07 页三级指标库的数据见下一节。
+以上是方案 v3.1（01–06 页）的数据。07 超跌分级、08 三级指标库见下面两节。
 
-## 三级指标库（07 页）
+## 超跌分级（07 页）
+
+- 《框架(1).xlsx》判定标准第 10–13 行的超跌分级（用户 2026-12-08 要求做进看板）。口径按经理 12-08 通知：一级 = 任一类 ≥ 2 个指标进入 5% 分位；二级 = 价格、广度、波动三类各 ≥ 1 个进入 5%；三级 = ≥ x 个指标进入 1% 分位，x 现取 5（试算后选，待经理确认）。不用综合分位，右侧确认暂缓。
+- 指标是超跌确认四类（OS-01～04）里有分位的 28 个，分位直接用三级指标库的 `derived/lib_pct.parquet`；「越高越超跌」的取 1 − 分位。门槛、不计入的指标和每项出处都在 `config/oversold.yaml`。
+- 不单独计算：`mstate site` 每次生成网站时读指标库的结果现算（`mstate/lib/oversold.py`）；没有指标库结果时不加这一页，加 `--no-oversold` 也可以不加。
+- 页面代码在 `mstate/site/oversold_view.py`；试算器在 `docs/oversold.js`，进到本页时才加载生成的 `docs/oversold-data.js`。`tests/test_oversold.py` 用 node 核对脚本和 Python 的计算一致。
+
+## 三级指标库（08 页）
 
 - 按 P0-1 最终版 153 行（138 个独立指标 + 15 个复用）逐条计算。分类、顺序、公式取 `config/p01_catalog.json`（`scripts/build_catalog.py` 由 xlsx 生成）；每个指标的单位、数据状态、来源和口径说明在 `config/p01_status.yaml`。
 - 计算：`python -m mstate lib --data <工作数据目录> --extra <补充数据目录>`，写 `derived/lib_values.parquet`、`lib_pct.parquet`、`lib_eval.json`、`lib_meta.json`，不动方案 v3.1 原有的 5 个文件。代码在 `mstate/lib/`，页面在 `mstate/site/lib_view.py`、`lib_payload.py` 和 `docs/lib.js`。
@@ -78,7 +85,7 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 
 `scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`。
 
-「08 低频信号」页是另一项研究的结果：反推约两三年触发一次的极端行情信号（经理 12-04 通知的任务，用户 12-08 要求上线）。这一页不接入 01–06 的状态判断。
+「09 低频信号」页是另一项研究的结果：反推约两三年触发一次的极端行情信号（经理 12-04 通知的任务，用户 12-08 要求上线）。这一页不接入 01–06 的状态判断。
 - 先用 `scripts/sync_lowfreq.py --src <研究目录> --ev3 <第 3 步作业目录> --ev4 <第 4 步作业目录> --data <工作数据目录>` 把结果文件复制到 `<data>/derived/lowfreq/`。脚本会记下每个文件的 SHA-256，文本里出现本机路径就停下。
 - 然后运行 `mstate site`，它会生成这一页，并把结果文件放进 `docs/lowfreq/` 供下载。没有 `derived/lowfreq/` 时不加这一页；加 `--no-lowfreq` 也可以不加。
 - 页面代码在 `mstate/site/lowfreq_view.py`。

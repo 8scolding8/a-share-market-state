@@ -230,15 +230,15 @@ def tools_html(cards: list[dict], l2: list[dict]) -> str:
             + "</div>")
 
 
-def view_lib(lib, cards: list[dict], asof: str, header) -> str:
-    """header：views.view_header（同一个页头组件）。"""
+def view_lib(lib, cards: list[dict], asof: str, header, n: str = "08") -> str:
+    """header：views.view_header（同一个页头组件）；n：页码，由 build_site 按位置给（有超跌分级页时为 08）。"""
     k = counts(cards, _key())
     desc = (f'P0-1 最终版的 {k["n"]} 个独立指标（共 {k["rows"]} 行，含复用），分类和顺序照表。卡片写读数、分位和这一档之后'
             f'{EV.TARGETS[DEFAULT[0]]}的走势；点开看历史证据和公式。')
     empty = ('<div class="lb-empty" id="lib-empty" hidden><p>没有匹配的指标</p>'
              '<button type="button" class="lb-clr" data-clear>清除筛选</button></div>')
     return (f'<section class="view view-lib" id="{VID}" data-title="三级指标" aria-labelledby="h-{VID}">'
-            + header(VID, "07", "三级指标", desc, asof)
+            + header(VID, n, "三级指标", desc, asof)
             + kpis_html(cards) + tools_html(cards, lib.l2) + pmap_html(cards, lib.l2)
             + f'<div class="lb-body">{outline_html(cards, lib.l2)}<div class="lb-main">{grid_html(cards, lib.l2)}{empty}</div></div>'
             + '<div class="ldr-host" id="lib-drawer-host"></div>'
