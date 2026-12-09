@@ -72,13 +72,27 @@
 
 - 按 P0-1 最终版 153 行（138 个独立指标 + 15 个复用）逐条计算。分类、顺序、公式取 `config/p01_catalog.json`（`scripts/build_catalog.py` 由 xlsx 生成）；每个指标的单位、数据状态、来源和口径说明在 `config/p01_status.yaml`。
 - 计算：`python -m mstate lib --data <工作数据目录> --extra <补充数据目录>`，写 `derived/lib_values.parquet`、`lib_pct.parquet`、`lib_eval.json`、`lib_meta.json`，不动方案 v3.1 原有的 5 个文件。代码在 `mstate/lib/`，页面在 `mstate/site/lib_view.py`、`lib_payload.py` 和 `docs/lib.js`。
-- 数据状态（截至 2026-12-01）：按 P0-1 计算 128，替代口径 1（MS-20-01），部分覆盖 4（MS-21-01、MS-21-03：北向数据 2024-08 起不再公布；MS-35-02、MS-35-11：申万大类风格指数公开数据 2022-12 起），待接入 5（MS-20-02、MS-25-01、MS-25-04、MS-26-01、MS-31-01）。逐条的状态、来源、有值区间见 [docs/三级指标数据状态.md](docs/三级指标数据状态.md)，由 `scripts/status_table.py --data <工作数据目录> --extra <补充数据目录>` 从目录和状态表生成。
+- 数据状态（截至 2026-12-07）：按 P0-1 计算 128，替代口径 1（MS-20-01），部分覆盖 4（MS-21-01、MS-21-03：北向数据 2024-08 起不再公布；MS-35-02、MS-35-11：申万大类风格指数公开数据 2022-12 起），待接入 5（MS-20-02、MS-25-01、MS-25-04、MS-26-01、MS-31-01）。逐条的状态、来源、有值区间见 [docs/三级指标数据状态.md](docs/三级指标数据状态.md)，由 `scripts/status_table.py --data <工作数据目录> --extra <补充数据目录>` 从目录和状态表生成。
 - 补充数据来源（2026-12-08 起）：
   - **tushare**（用户提供 token）：场内 ETF 份额和日线（MS-24、OS-07、OS-08），中金所期指逐合约日线（MS-16），个股每日总市值和股息率、合并报表归母净利润和归母净资产、季度名义 GDP（MS-27-01～04、MS-28-01、MS-32-01、MS-36-12～14）。脚本 `scripts/fetch_tushare.py` 直接调 HTTPS 接口，token 运行时从文件读进内存，不写盘、不打印，不用 tushare 包（它的 `set_token` 会把 token 存到用户目录）。
     - 深交所 ETF 份额与深交所公布值逐只核对：tushare 精确到 1 份、深交所精确到 100 份，按 100 份容差全部一致。tushare 2025-07-08 的深交所 ETF 份额原样照抄了 07-07，有深交所数据可对照的 22 只按深交所修正（`szse_fix`，修了哪些记在 `check.json`）；没有对照的 36 只不修，这一天的变化并进下一个交易日。
   - **期权 IV**（MS-15-01、02、04，OS-14-01）：用户提供的 iFinD 合约级日频 IV（由期权收盘价反推），按 P0-1 插值成 30 日平值 IV，剔除非标准合约。2015-02～2021-06 与上交所公布的 IV 对比：50ETF 相关系数 0.999、差值中位数 −0.19 个百分点；300ETF 相关系数 0.985。原始文件不在仓库里。
 - 估值的落地口径（`mstate/lib/valuation.py` 开头有全文）：财报从首次公告日起可用；归母净利润 TTM = 最新报告期累计 + 上年年报 − 上年同期累计；亏损公司计入。核对：抽 6 个日子，97%～99.5% 的个股 TTM 净利润与 tushare 滚动市盈率反推的值相差不到 1%。
 - 与方案 v3.1 的关系：2026-12-09 起 v3.1 改用指标库的 MS-15-01/02/04、MS-27-01、OS-07-01、OS-08-01（此前 MS-27-01 用中证公布的滚动市盈率，2026-12-01 为 16.4，指标库为 19.9），全部重合编号由测试 `test_real_lib_matches_v31_on_overlap` 要求逐位相同。
+
+## 更新到最新数据
+
+2026-12-09 更新到 2026-12-07（用户要求「更新到最新数据」）。截止日取 12-07：期权 IV 用的是用户提供的 iFinD 文件，只到 12-07，而 IV 已进温度分。顺序如下，每步都只追加截止日以前的新日子，写入前先整份备份数据目录：
+
+1. 旧系统采集的部分（指数日线、序列、股票列表、个股日线）：`scripts/update_collect.py <数据目录> <旧系统 v0.3 目录> <截止日>`。
+2. 个股 ST、市净率：`scripts/update_fundamentals.py --data <数据目录> --end <截止日>`（baostock，进程别多于 2 个，见下）。
+3. tushare：`scripts/fetch_tushare.py --token-file <token 文件> --qe <qe 目录> --end <截止日> --years <年>-<年> --stage fund_basic update daily_basic build`。`update` 按交易日补 ETF 份额、ETF 日线和中金所期指，`daily_basic` 补个股每日指标，`build` 重建 `etf-ts/`。财报（`fin`）和季度 GDP 只在有新报告期时才需要重抓。
+4. 补充数据：`scripts/fetch_lib.py --data <数据目录> --out <qe 目录>/data/lib-extra --end <截止日> --stage opt_sse opt_szse csi_style sw_style sw_l1 sw_clf`。沪深300 成分（`hs300`，每月初快照）只在跨月时才需要重抓。
+5. 重算：`mstate lib --end <截止日>`，再 `mstate run --end <截止日>`，然后重新生成 `docs/三级指标数据状态.md` 和 `docs/口径核对.md`。
+
+12-07 这次更新的两处情况：
+- baostock 补到一半把本机列入黑名单（「黑名单用户，请与管理员联系」；12-08 并发 12 个进程、这次 6 个，都触发过）。有 265 只股票 12-03、12-04、12-07 三天没取到，市净率和市盈率改用 tushare 每日指标补（12-01 两个来源对 5158 只股票「PB<1」的判定全部一致），ST 标记沿用前一天（代码本来就向前沿用最多 5 天）。补了哪些记在数据目录的 `meta/fundamentals_tushare_fill.json`；baostock 能用以后，`update_fundamentals.py --since 2026-12-03 --codes-file <该文件>` 可以换回 baostock 的数。不补的话，这三天的破净率会因为少算 265 只而偏高约 0.4 个百分点。
+- 旧系统的股票列表这次带上了北交所 358 只（以前北交所列表一直取失败），已去掉；`update_collect.py` 以后写股票列表时都会去掉北交所。
 
 ## 复现
 

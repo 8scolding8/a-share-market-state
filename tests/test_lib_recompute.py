@@ -32,7 +32,19 @@ ROOT = Path(os.environ.get("MSTATE_DATA", "~/data/a-share-market-state")).expand
 DER = ROOT / "derived"
 EXTRA = Path(os.environ.get("MSTATE_EXTRA", str(ROOT.parent))).expanduser()
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "p01_catalog.json"
-END = pd.Timestamp("2026-12-01")
+
+
+def _lib_end() -> pd.Timestamp:
+    """指标库的截止日：derived/lib_meta.json 的 asof（2026-12-09 起 `mstate lib --end` 可设截止日，不再固定 2026-12-01）。"""
+    p = DER / "lib_meta.json"
+    if p.exists():
+        a = json.loads(p.read_text("utf-8")).get("asof")
+        if a:
+            return pd.Timestamp(a)
+    return pd.Timestamp("2026-12-01")
+
+
+END = _lib_end()
 needs_lib = pytest.mark.skipif(not (DER / "lib_meta.json").exists(), reason="本机没有 derived/lib_* 计算结果")
 PANEL = ("close", "cash", "ratio", "amount", "turnover")
 needs_panel = pytest.mark.skipif(not all((ROOT / "cache" / f"ms_panel_{f}.parquet").exists() for f in PANEL),
@@ -43,7 +55,7 @@ DATES = ["2018-10-19", "2024-02-05", "2025-04-07"]
 # ---------------------------------------------------------------------- 读数据（不经 mstate）
 def _bars(code: str) -> pd.DataFrame:
     """指数日线：同一日期取最后一行；成交量为 0 的占位行不是交易日；与下一行开高低收量额全同的行
-    （中证指数公司下载在 2015-01-01 写的那行，抄自 2015-01-05）不是交易日；截止 2026-12-01。
+    （中证指数公司下载在 2015-01-01 写的那行，抄自 2015-01-05）不是交易日；截止到指标库的截止日（END）。
     有 hist/bars/{code}.parquet（scripts/build_hist.py，tushare 补的更早历史）时，把它在现有日线第一天以前的行接到前面。"""
     d = pd.read_parquet(ROOT / "bars" / f"{code}.parquet")
     d = d.drop_duplicates("date", keep="last").set_index("date").sort_index()

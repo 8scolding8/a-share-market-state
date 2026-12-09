@@ -481,9 +481,59 @@ def stage_build(ts, out: Path, qe: Path):
     log(json.dumps(summ, ensure_ascii=False, default=str)[:4000])
 
 
+# ---------------------------------------------------------------- 增量（用户 12-09：「将看板给我更新到最新数据」）
+FUT_RE = r"^(IF|IH|IC|IM)\d{4}\.CFX$"
+
+
+def _append(p: Path, new: pd.DataFrame, keys: list[str]) -> tuple[int, int]:
+    """把 new 追加进 p（按 keys 去重，同键留新抓的），先写临时文件再替换。返回 (原行数, 现行数)。"""
+    old = pd.read_parquet(p) if p.exists() else pd.DataFrame(columns=new.columns)
+    n0 = len(old)
+    if not len(new):
+        return n0, n0
+    new = new.reindex(columns=old.columns.union(new.columns, sort=False))
+    df = pd.concat([old, new], ignore_index=True).drop_duplicates(keys, keep="last")
+    tp = p.with_name(p.name + ".tmp")
+    df.to_parquet(tp, index=False)
+    os.replace(tp, p)
+    return n0, len(df)
+
+
+def stage_update(ts: TS, out: Path, qe: Path):
+    """按交易日补 ETF 份额、ETF 日线、中金所期指日线：从 raw 里已有的最后一天之后到 END，每天全市场取一次，
+    只留名单内 ETF 和 IF/IH/IC/IM 合约，追加进 raw/fund_share、fund_daily、fut_daily_cffex。
+    先跑 fund_basic 阶段刷新名单（新上市的 ETF 才进名单）。个股每日指标照旧用 daily_basic 阶段（按日已是增量）。"""
+    raw = out / "raw"
+    u, _ = universe(out)
+    codes = set(u["ts_code"])
+    rep = {}
+    for name, fname, fetch, keep in (
+            ("fund_share", "fund_share.parquet",
+             lambda d: pd.concat([ts.call("fund_share", {"trade_date": d, "market": m}) for m in ("SH", "SZ")], ignore_index=True),
+             lambda df: df[df["ts_code"].isin(codes)]),
+            ("fund_daily", "fund_daily.parquet", lambda d: ts.call("fund_daily", {"trade_date": d}),
+             lambda df: df[df["ts_code"].isin(codes)]),
+            ("fut_daily", "fut_daily_cffex.parquet", lambda d: ts.call("fut_daily", {"trade_date": d, "exchange": "CFFEX"}),
+             lambda df: df[df["ts_code"].astype(str).str.match(FUT_RE)])):
+        p = raw / fname
+        last = str(pd.read_parquet(p, columns=["trade_date"])["trade_date"].astype(str).max())
+        cal = ts.call("trade_cal", {"exchange": "SSE", "start_date": last, "end_date": END, "is_open": "1"})
+        days = sorted(d for d in cal["cal_date"].astype(str) if last < d <= END)
+        got = []
+        for d in days:
+            df = fetch(d)
+            got.append(keep(df) if len(df) else df)
+            log(name, d, len(df), "kept", len(got[-1]))
+        new = pd.concat(got, ignore_index=True) if got else pd.DataFrame()
+        n0, n1 = _append(p, new, ["ts_code", "trade_date"])
+        rep[name] = {"last_before": last, "days": days, "rows_before": n0, "rows_after": n1}
+    (raw / "update_log.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), "utf-8")
+    log(json.dumps(rep, ensure_ascii=False))
+
+
 STAGES = {"probe": stage_probe, "fund_basic": stage_fund_basic, "fund_share": stage_fund_share,
           "fund_daily": stage_fund_daily, "fut": stage_fut, "daily_basic": stage_daily_basic, "fin": stage_fin,
-          "build": stage_build}
+          "build": stage_build, "update": stage_update}
 
 
 def main():
@@ -494,7 +544,13 @@ def main():
     ap.add_argument("--stage", required=True, nargs="+", choices=list(STAGES))
     ap.add_argument("--per-min", type=int, default=160)
     ap.add_argument("--years", default="2005-2026", help="daily_basic 的年份范围，如 2005-2012（几个进程分段并行）")
+    ap.add_argument("--end", default="", help="截止日（YYYY-MM-DD 或 YYYYMMDD，默认 2026-12-01，即第一版的截止日）")
     a = ap.parse_args()
+    if a.end:
+        global END, WINDOWS
+        END = pd.Timestamp(a.end).strftime("%Y%m%d")
+        WINDOWS = [*WINDOWS[:-1], (WINDOWS[-1][0], END)]
+        log("END", END)
     qe = Path(a.qe)
     out = Path(a.out) if a.out else qe / "data" / "tushare"
     (out / "raw").mkdir(parents=True, exist_ok=True)

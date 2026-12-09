@@ -42,7 +42,8 @@ def retry(fn, *a, tries=4, wait=3.0, **k):
     raise last
 
 
-def tdays(data: Path, start, end=END):
+def tdays(data: Path, start, end=None):
+    end = end or END   # 运行时取 END（--end 会改它；不能写成默认参数，那样定义时就定死了）
     b = pd.read_parquet(data / "bars" / "000985.parquet", columns=["date"])
     d = pd.to_datetime(b["date"]).drop_duplicates().sort_values()
     return [t for t in d if pd.Timestamp(start) <= t <= pd.Timestamp(end)]
@@ -157,12 +158,15 @@ def stage_sw_l1(data, out):
     import akshare as ak
     p = out / "raw" / "sw_l1.parquet"
     old = pd.read_parquet(p) if p.exists() else pd.DataFrame()
+    y_end = pd.Timestamp(END).year
+    if len(old):   # 截止日所在的年份整年重取（更新到新截止日时补上这一年后来的日子）
+        old = old[pd.to_datetime(old["发布日期"]).dt.year < y_end]
     parts = [old] if len(old) else []
     have = set(pd.to_datetime(old["发布日期"]).dt.year) if len(old) else set()
-    for y in range(2015, 2027):
+    for y in range(2015, y_end + 1):
         if y in have:
             continue
-        a, b = f"{y}0101", (f"{y}1231" if y < 2026 else END.replace("-", ""))
+        a, b = f"{y}0101", (f"{y}1231" if y < y_end else END.replace("-", ""))
         x = retry(ak.index_analysis_daily_sw, symbol="一级行业", start_date=a, end_date=b)
         parts.append(x)
         pd.concat(parts, ignore_index=True).to_parquet(p, index=False)
@@ -257,7 +261,12 @@ def main():
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--stage", required=True, nargs="+", choices=list(STAGES))
+    ap.add_argument("--end", default="", help="截止日 YYYY-MM-DD（默认 2026-12-01，即第一版的截止日；按日的阶段只补新日子）")
     a = ap.parse_args()
+    if a.end:
+        global END
+        END = str(pd.Timestamp(a.end).date())
+        log("END", END)
     out = Path(a.out)
     (out / "raw").mkdir(parents=True, exist_ok=True)
     for s in a.stage:

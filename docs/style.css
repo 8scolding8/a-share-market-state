@@ -1520,7 +1520,8 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ovs-cat li.ovs-t5 { background: var(--ov1); }
 .ovs-cat li.ovs-t1 { background: var(--ov2); box-shadow: inset 0 0 0 1px var(--warn); }
 .ovs-cat li.ovs-t5 .lk, .ovs-cat li.ovs-t1 .lk { color: var(--ink); }
-.ovs-cat li.ovs-t5 .ovs-c, .ovs-cat li.ovs-t1 .ovs-c { color: var(--ink-2); }   /* 底色上的编号：ink-3 对比度不够 */
+.ovs-cat li.ovs-t5 .ovs-c { color: var(--ink-2); }   /* 底色上的编号：ink-3 对比度不够 */
+.ovs-cat li.ovs-t1 .ovs-c { color: var(--ink); }     /* 1% 档底色更深，ink-2 也不够（12-07 数据第一次有指标进 1% 档，axe 查出） */
 .ovs-cat li.ovs-t1 .ovs-u { font-weight: 700; }
 .ovs-c { color: var(--ink-3); margin-right: var(--sp-1); font-variant-numeric: tabular-nums; }
 .ovs-u { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }

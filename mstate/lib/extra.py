@@ -11,13 +11,16 @@
 from __future__ import annotations
 
 import calendar
+import os
 from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-END = pd.Timestamp("2026-12-01")
+# 指标库的截止日。`python -m mstate lib --end` 设环境变量 MSTATE_LIB_END（不给 --end 时取中证全指日线最后一天）；
+# 直接导入本模块、没设环境变量时沿用第一版的 2026-12-01（用户 12-09 要求更新到最新数据后改成可设）。
+END = pd.Timestamp(os.environ.get("MSTATE_LIB_END") or "2026-12-01")
 NT_ETFS = ["510300", "510310", "510330", "159919", "510050", "510500", "512100", "159845", "588000", "159915"]
 FUT_INDEX = {"IF": "000300", "IH": "000016", "IC": "000905", "IM": "000852"}
 

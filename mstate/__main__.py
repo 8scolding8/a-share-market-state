@@ -100,6 +100,16 @@ def cmd_site(a):
 
 
 def cmd_lib(a):
+    import os
+
+    import pandas as pd
+
+    end = a.end
+    if not end:   # 默认取中证全指日线的最后一天（与 run 的默认截止日同一个口径：数据最后一天）
+        from .data import Data
+        end = str(Data(a.data).bars("000985").index.max().date())
+    os.environ["MSTATE_LIB_END"] = str(pd.Timestamp(end).date())   # 必须在导入 mstate.lib 之前设（extra.END 导入时读）
+    _log(f"指标库截止日 {os.environ['MSTATE_LIB_END']}")
     from .lib.run import run_lib
 
     run_lib(a.data, a.extra, _log, a.workers, a.skip_lppl)
@@ -126,6 +136,7 @@ def main(argv=None):
     lb.add_argument("--extra", required=True, help="补抓数据的上一级目录（含 etf-ms24、iv-sse、lib-extra、iv-user）")
     lb.add_argument("--workers", type=int, default=None, help="负向泡沫拟合的进程数")
     lb.add_argument("--skip-lppl", action="store_true", help="不算 OS-06-01（调试用）")
+    lb.add_argument("--end", help="截止日期（默认中证全指日线最后一天）")
     a = ap.parse_args(argv)
     {"run": cmd_run, "site": cmd_site, "lib": cmd_lib}[a.cmd](a)
     return 0
