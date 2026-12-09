@@ -45,7 +45,7 @@ def test_temperature_items_and_missing():
     heat = (0.2 + 0.5 + 0.05) / 3
     panic = (0.95 + 0.8 + 0.5) / 3
     assert s["senti"] == pytest.approx(max(heat, panic))
-    assert s["n_temp"] == 3                             # IV 不用
+    assert s["n_temp"] == 3                             # 分位表里没有 IV 品种：按其余 3 项
     assert s["temp"] == pytest.approx((0.9 + 0.6 + panic) / 3)
     ind, pct = frames(3, **{"pct:MS-11-01": np.nan})
     s = scores(ind, pct, P).iloc[0]
@@ -170,6 +170,59 @@ def test_bottom_repair_trigger_upgrade_rollback():
     ind3.iloc[25:, ind3.columns.get_loc("MS-02-06")] = 0.0
     out3 = run(ind3, pct3, P)
     assert "升级为走平档" in out3["events"].iloc[25] and out3["trend_band"].iloc[25] == "走平"
+
+
+def test_iv_item_mean_of_available():
+    """方案 3.1：IV 分位 = MS-15-01/02/04 三者可用项分位的等权平均，某品种没有分位时按其余品种，不补值（用户 12-09 要求接入）。"""
+    assert P["temperature"]["use_iv"]
+    ind, pct = frames(3, **{"pct:MS-15-01": np.nan, "pct:MS-15-02": 0.4, "pct:MS-15-04": 0.8})
+    s = scores(ind, pct, P).iloc[0]
+    assert s["iv"] == pytest.approx(0.6) and s["n_temp"] == 4
+    assert s["temp"] == pytest.approx((0.5 + 0.6 + 0.5 + 0.5) / 4)      # RV、IV、相关性、情绪极端度
+    ind, pct = frames(3, **{"pct:MS-15-01": np.nan, "pct:MS-15-02": np.nan, "pct:MS-15-04": np.nan})
+    s = scores(ind, pct, P).iloc[0]
+    assert np.isnan(s["iv"]) and s["n_temp"] == 3 and s["temp"] == pytest.approx(0.5)
+
+
+def _repair_frames(T=40):
+    """与 test_bottom_repair_trigger_upgrade_rollback 同一套：前 12 天 ⑨，第 12 天起广度、RV、等权低点都满足底部修复。"""
+    v = np.r_[np.full(10, -0.6), np.full(T - 10, -0.5)]
+    ind, pct = frames(T)
+    for c, k in (("MS-01-02", 0.02), ("MS-01-06", 0.02), ("MS-02-05", 0.01), ("MS-02-06", 0.01)):
+        ind[c] = v * k
+    ind["MS-05-02"] = 0.5 + v * 0.2
+    for c in ["MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04"]:
+        pct[c] = 0.5 + v * 0.2
+    pct["MS-10-01"] = np.r_[np.full(12, 0.95), np.full(T - 12, 0.6)]
+    pct["MS-11-01"] = np.r_[np.full(12, 0.97), np.full(T - 12, 0.5)]
+    pct["OS-04-02"] = np.r_[np.full(12, 0.97), np.full(T - 12, 0.5)]
+    pct["OS-13-02"] = np.r_[np.full(12, 0.05), np.full(T - 12, 0.5)]
+    ind["MS-05-01"] = np.r_[np.full(12, 0.1), np.full(T - 12, 0.35)]
+    ind["EW_MIN5"] = np.r_[np.linspace(1000, 900, 12), np.linspace(950, 990, T - 12)]
+    return ind, pct
+
+
+def test_bottom_repair_iv_condition():
+    """第六章：有 IV 时还要 IV 分位均值连续 3 日下降；IV 分位重新 > 90% 回退。"""
+    T = 40
+    ind, pct = _repair_frames(T)
+    falling = np.r_[np.full(9, 0.99), np.linspace(0.85, 0.30, T - 9)]     # 第 9 天起每天都在降，且一直 < 90%
+    for c in ("MS-15-01", "MS-15-02", "MS-15-04"):
+        pct[c] = falling
+    out = run(ind, pct, P)
+    starts = out.index[out["events"].str.contains("底部修复开始", na=False)]
+    assert len(starts) == 1 and starts[0] == out.index[12]
+    # IV 走平：IV 条件不满足，底部修复不开始
+    for c in ("MS-15-01", "MS-15-02", "MS-15-04"):
+        pct[c] = 0.5
+    assert not run(ind, pct, P)["events"].str.contains("底部修复开始", na=False).any()
+    # IV 分位重新 > 90%：回退
+    rb = falling.copy()
+    rb[20:] = 0.95
+    for c in ("MS-15-01", "MS-15-02", "MS-15-04"):
+        pct[c] = rb
+    out2 = run(ind, pct, P)
+    assert out2["events"].iloc[20].startswith("底部修复回退") and "IV 分位 > 90%" in out2["events"].iloc[20]
 
 
 def test_no_lookahead():

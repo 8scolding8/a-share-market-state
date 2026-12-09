@@ -21,6 +21,12 @@ TREND_SUBS = ["t_wa_ma", "t_ew_ma", "t_slope", "t_breadth", "t_mom"]
 TREND_SUB_NAMES = {"t_wa_ma": "加权均线位置", "t_ew_ma": "等权均线位置", "t_slope": "60日线斜率",
                    "t_breadth": "站上60日线占比", "t_mom": "中期动量"}
 TEMP_ITEMS = {"rv": "RV 分位", "iv": "IV 分位", "corr": "平均相关性分位", "senti": "情绪极端度"}
+IV_CODES = ("MS-15-01", "MS-15-02", "MS-15-04")   # 300ETF、50ETF、500ETF 期权 30 日平值 IV
+
+
+def iv_cols(pct: pd.DataFrame) -> list[str]:
+    """分位表里有的 IV 品种（没有指标库结果时为空，温度分按其余项）。"""
+    return [c for c in IV_CODES if c in pct]
 
 
 def cell_no(trend_lvl: int, temp_lvl: int) -> int:
@@ -54,7 +60,8 @@ def scores(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
     s["trend"] = s[TREND_SUBS].mean(axis=1, skipna=False)
 
     s["rv"] = pct["MS-10-01"]
-    s["iv"] = pct["IV"] if (p["temperature"].get("use_iv") and "IV" in pct) else np.nan
+    ivc = iv_cols(pct)   # 方案 3.1：IV 分位 = MS-15-01/02/04 三者可用项分位的等权平均（某品种还没出分位就不算它，不补值）
+    s["iv"] = pct[ivc].mean(axis=1) if (p["temperature"].get("use_iv") and ivc) else np.nan
     s["corr"] = pct["MS-11-01"]
     up, dn, to = pct["OS-13-02"], pct["OS-04-02"], pct["MS-18-01"]
     s["heat"] = (up + to + (1 - dn)) / 3
@@ -131,7 +138,7 @@ def run(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
     mb = (mp["bands"][0], mp["bands"][1])
     trend_m = Band(tp["enter"]["down"], tp["enter"]["up"], tp["exit"]["down"], tp["exit"]["up"], tp["confirm_days"])
     temp_m = Band(mp["enter"]["low"], mp["enter"]["high"], mp["exit"]["low"], mp["exit"]["high"], mp["confirm_days"])
-    use_iv = bool(mp.get("use_iv")) and "IV" in pct
+    use_iv = bool(mp.get("use_iv")) and bool(iv_cols(pct))
 
     # 3.3 条件（逐日向量）
     pe_pct = pct["MS-27-01"]

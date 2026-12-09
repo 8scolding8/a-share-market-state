@@ -119,7 +119,14 @@ def write_report(path: Path, ind, pct, out, ev, info, p):
     L.append("\n## 7. 数据与口径\n")
     L.append(f"- 个股面板：{info.get('panel_start')} ~ {info.get('panel_end')}（早期个股文件不全，覆盖率达到 85% 的日子起算），{info.get('n_codes')} 只。")
     L.append(f"- ST：{info.get('st_source')}。破净率：{info.get('pb_source')}。全A PE：{info.get('pe_source')}。")
-    L.append(f"- 国家队 ETF 份额：上交所 {('、'.join(info.get('etf_used', [])))}；深交所 3 只没有历史。")
-    L.append("- 期权 IV 未接入（用户 12-02 决定），温度分为 RV、平均相关性、情绪极端度 3 项。")
+    if info.get("etf_source"):
+        L.append(f"- 国家队 ETF 份额：{info['etf_source']}，{('、'.join(info.get('etf_used', [])))}。")
+    else:
+        L.append(f"- 国家队 ETF 份额：上交所 {('、'.join(info.get('etf_used', [])))}；深交所 3 只没有历史。")
+    if p["temperature"].get("use_iv") and "MS-15-02" in pct:
+        L.append(f"- 期权 IV：{info.get('iv_source', '')}。温度分为 RV、IV、平均相关性、情绪极端度 4 项可用项等权；"
+                 "IV 分位 = 300ETF、50ETF、500ETF 期权 30 日平值 IV 三者已出分位的等权平均（用户 12-09 要求接入）。")
+    else:
+        L.append("- 期权 IV 未接入（用户 12-02 决定），温度分为 RV、平均相关性、情绪极端度 3 项。")
     L.append("- 方案没写明、按实现口径落地的地方见网站“方法与数据”一节和 README。")
     path.write_text("\n".join(L) + "\n", encoding="utf-8", newline="\n")   # Windows 上也写 LF

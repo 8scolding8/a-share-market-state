@@ -344,15 +344,15 @@ def test_real_lib_cards_and_page():
             assert c["last"] is not None, f'{c["code"]} 没有任何读数'
     for p in [c for c in cards if c["pending"]]:
         assert p["value"] == "—" and p["code"] not in lib.vals
-    # 与 04 页读数不同的卡片标「读数不同」，其余 v3.1 用到的照旧
-    assert h.count("v3.1 用到 · 读数不同") == sum(1 for c in cards if c["v31"] and c["v31_diff"]) >= 3
+    # 与 04 页读数不同的卡片标「读数不同」，其余 v3.1 用到的照旧（12-09 起 v3.1 改用指标库的 IV、PE、ETF，已没有这类卡片）
+    assert h.count("v3.1 用到 · 读数不同") == sum(1 for c in cards if c["v31"] and c["v31_diff"])
+    # 温度分用到的三个 IV 品种在 08 页标「v3.1 用到」（用户 12-09 要求接入）
+    assert all(c["v31"] for c in cards if c["code"] in ("MS-15-01", "MS-15-02", "MS-15-04"))
 
 
-# 指标库按 P0-1 用了比方案 v3.1 更全的数据、读数有意不同的编号（12-08）：
-#   MS-27-01：v3.1 用中证全指滚动市盈率代替；指标库按 P0-1 由个股总市值和归母净利润算（tushare）。
-#   OS-07-01、OS-08-01：v3.1 的深交所 3 只只有 2 天份额；指标库用 tushare 的全部历史份额（计划 2b）。
-# 这几个编号的口径说明里必须写明与方案 v3.1 不同；其余重合编号仍要求逐位相同。
-V31_DIFFERS = {"MS-27-01", "OS-07-01", "OS-08-01"}
+# 指标库按 P0-1 用了比方案 v3.1 更全的数据、读数有意不同的编号。12-08 有 MS-27-01、OS-07-01、OS-08-01 三个；
+# 12-09 用户要求补上 06 页的缺口后，v3.1 改用指标库的这几列（mstate/bridge.py），所以现在没有，全部重合编号逐位相同。
+V31_DIFFERS: set[str] = set()
 
 
 @needs_lib

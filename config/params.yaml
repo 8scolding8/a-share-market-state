@@ -20,7 +20,7 @@ temperature:                # 第三章 维度 B：温度分
   exit: {high: 0.60, low: 0.40}    # 高温回落至 < 0.60、低温回升至 > 0.40
   confirm_days: 3
   min_items: 3              # 可用项 < 3 标“低置信”
-  use_iv: false             # 用户 12-02 决定：先不用期权 IV（温度按其余 3 项）
+  use_iv: true              # 用户 12-09 要求接入（12-02 曾定先不用）：IV 分位 = MS-15-01/02/04 三者可用项分位等权（3.1）
 
 override:                   # 3.3 顶底二次确认与跨格 override
   hot_pe_pct: 0.85          # 全A PE 分位 > 85%

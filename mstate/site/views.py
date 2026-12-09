@@ -12,7 +12,7 @@ import pandas as pd
 
 from ..inputs import PCT_WINDOWS
 from ..pct import min_valid
-from ..model import CIRCLED, SEMANTIC, TEMP_ITEMS, _near, cell_levels, label, neutral_name
+from ..model import CIRCLED, IV_CODES, SEMANTIC, TEMP_ITEMS, _near, cell_levels, label, neutral_name
 from .charts import (TEMP_NAME, TREND_NAME, axis_ticks, confirm_strip, dumbbell_summary, dumbbell_svg, dv_bar, exit_line, guide_style, mini_matrix,
                      plane_svg, pv_bar, scale, senti_strip, spark_svg, temp_scale, timeline_svg, trend_scale, yes)
 from .fmt import E, isnan, num, p_value, pct, pp, ret_cls, table, tip
@@ -189,7 +189,45 @@ def missing_inputs(ctx: Ctx) -> list[str]:
              ("换手率分位", pr["MS-18-01"]), ("全A PE 分位", pr["MS-27-01"]), ("加权−等权背离分位", pr["MS-04-01"]),
              ("A/D 背离", ir["MS-08-03"]), ("破净率分位", pr["OS-04-03"]), ("破净率 5 日变化", pb_rise),
              ("距250日高点回撤", ir["OS-01-09"]), ("站上20日线占比", ir["MS-05-01"])]
+    if uses_iv(ctx):
+        items.append(("IV 分位", r["iv"]))
     return [k for k, v in items if v is None or isnan(float(v))]
+
+
+def uses_iv(ctx: Ctx) -> bool:
+    """温度分用了期权 IV（params 的 use_iv 打开，且分位表里有 MS-15 的列；用户 12-09 要求接入）。"""
+    return bool(ctx.p["temperature"].get("use_iv")) and any(c in ctx.pr.index for c in IV_CODES)
+
+
+def iv_avail(ctx: Ctx) -> list[str]:
+    """截止日已出分位的 IV 品种。"""
+    return [c for c in IV_CODES if c in ctx.pr.index and not isnan(float(ctx.pr[c]))]
+
+
+IV_NAME = {"MS-15-01": "300ETF", "MS-15-02": "50ETF", "MS-15-04": "500ETF"}
+
+
+def iv_starts(ctx: Ctx) -> str:
+    """各 IV 品种第一天有数值、第一天有分位（从数据里取，不写死）。"""
+    out = []
+    for c in IV_CODES:
+        if c in ctx.pct and c in ctx.ind:
+            v0, p0 = ctx.ind[c].first_valid_index(), ctx.pct[c].first_valid_index()
+            if v0 is not None:
+                out.append(f"{IV_NAME[c]} {v0.date()} 起有数值、{p0.date() if p0 is not None else '—'} 起有分位")
+    return "；".join(out)
+
+
+def iv_fall_leaf(ctx: Ctx) -> Leaf:
+    """第六章「IV 分位均值连续 n 日下降」：与 model.run 的 iv_cond 同一算法（n 个日差都 < 0，缺数据按不满足）。"""
+    n = ctx.p["bottom_repair"]["iv_fall_days"]
+    label_ = f"IV 分位均值连续 {n} 日下降"
+    if not uses_iv(ctx):
+        return Leaf(label_, "未接入", "方案条件", None, skip=True, note="IV 未接入，按方案缺项规则跳过")
+    win = ctx.out["iv"].loc[: ctx.t].tail(n + 1)
+    shown = " → ".join(pct(v) for v in win)
+    ok = None if len(win) < n + 1 or win.isna().any() else bool((win.diff().iloc[1:] < 0).all())
+    return Leaf(label_, shown, f"连续 {n} 日下降", ok)
 
 
 # ---------------------------------------------------------------------- 3.3 条件组（总览与指标拆解共用）
@@ -260,11 +298,12 @@ def confirm_groups(ctx: Ctx) -> list[dict]:
              None if isnan(float(ew_now)) or isnan(float(ew_then)) else bool(r["ew_cond"])),
         Leaf("两条 60 日线斜率（MS-02-05、MS-02-06）", f"加权 {pct(ir['MS-02-05'], 2, True)} · 等权 {pct(ir['MS-02-06'], 2, True)}", "都 < 0",
              None if isnan(float(ir["MS-02-05"])) or isnan(float(ir["MS-02-06"])) else bool(r["slope_neg"])),
-        Leaf(f"IV 分位连续 {br['iv_fall_days']} 日下降", "未接入", "方案条件", None, skip=True, note="IV 未接入，按方案缺项规则跳过"),
+        iv_fall_leaf(ctx),
     ])
     groups.append(dict(key="repair", title="底部修复开始条件", target=None, kind="repair",
                        effect=(f"⑨ 向 ④ / ⑤ 转换的过渡标记。之后趋势分 ≥ {num(p['trend']['enter']['down'], 2, True)} 且斜率均值 ≥ 0 时直接升为走平档；"
-                               f"站上20日线占比跌回 < {pct(br['rollback_breadth20'], 0)} 回退。"),
+                               f"站上20日线占比跌回 < {pct(br['rollback_breadth20'], 0)}"
+                               + (f" 或 IV 分位 > {pct(br['rollback_iv'], 0)}" if uses_iv(ctx) else "") + " 回退。"),
                        applies=lvl == 0 or bool(r["repair"]), node=rep, model=bool(r["repair"]), active=bool(r["repair"])))
 
     # 不适用的具体原因（截止日在哪一格、是否已由 override 判定），取模型输出
@@ -531,6 +570,12 @@ def view_overview(ctx: Ctx, asof) -> str:
     <dl class="sb-facts">{facts_html}</dl>{why}
   </div>"""
     tick = p["confidence"]["transition_band"] / p["confidence"]["scale"]
+    if uses_iv(ctx):   # 用户 12-09：IV 接进温度分；这里只写截止日有几个品种出了分位
+        n_iv = len(iv_avail(ctx))
+        iv_li = (f'<li>{icon("check" if n_iv == len(IV_CODES) else "dash")}<span><a href="#si-iv">期权 IV</a> {n_iv} / {len(IV_CODES)} 个品种'
+                 f'{tip(E("IV 分位 = 300ETF、50ETF、500ETF 期权 30 日平值 IV 三者已出分位的等权平均（方案 3.1），某品种还没出分位时按其余品种平均，不补值。" + iv_starts(ctx) + "。"), "IV 分位怎么算")}</span></li>')
+    else:
+        iv_li = f'<li>{icon("dash")}<span><a href="#me-gap">期权 IV 暂未接入</a>，温度分按其余 {n_items - 1} 项</span></li>'
     kpis = f"""
   <div class="kpis cut" role="group" aria-label="关键指标">
     <div class="kpi"><div class="kpi-h"><a class="kpi-l" href="#subitems-trend">趋势分</a>{band_label("t", int(r["trend_lvl"]))}</div>
@@ -543,7 +588,7 @@ def view_overview(ctx: Ctx, asof) -> str:
     <div class="kpi"><div class="kpi-h"><a class="kpi-l" href="#me-gap">数据完整度</a>{pill("na", "低置信") if r["low_conf"] else ""}</div>
       <p class="kpi-v">{int(r["n_temp"])}<span class="kpi-u"> / {n_items} 温度项</span></p>
       <ul class="kpi-list">
-        <li>{icon("dash")}<span><a href="#me-gap">期权 IV 暂未接入</a>，温度分按其余 {n_items - 1} 项</span></li>
+        {iv_li}
         <li>{icon("dash" if miss else "check")}{("截止日缺数据：" + "、".join(E(x) for x in miss)) if miss else "截止日其余输入齐全"}</li>
       </ul></div>
   </div>"""
@@ -954,6 +999,25 @@ def _trail(ctx: Ctx, col: str, lo: float, hi: float, lines, fmtv, n: int = 60, n
     return small, (f"近 {len(big)} 个交易日的{what}", spark_svg(big, lines, 520, 56, aria, lo=lo, hi=hi, cls="b-big") + cap)
 
 
+def iv_row(ctx: Ctx, mb) -> str:
+    """04 温度分的 IV 项（用户 12-09 要求接入；方案 3.1：三者可用项分位等权）。没有 IV 数据时仍标「未接入」。"""
+    r, ir, pr, W = ctx.r, ctx.ir, ctx.pr, PCT_WINDOWS
+    if not uses_iv(ctx):
+        return _row("IV 分位", "未接入", pv_bar(r["iv"], mb, "未接入"), '<span class="muted">未接入</span>',
+                    [("来源指标", "MS-15-01/02/04 期权隐含波动率"), ("状态", f"暂未接入；按方案缺项规则，温度分用其余 {len(TEMP_ITEMS) - 1} 项等权")], "na")
+    av = iv_avail(ctx)
+    parts = [f"{IV_NAME[c]} IV {pct(ir[c], 1)} · 分位 {pct(pr[c], 1)}" for c in av]
+    miss = [IV_NAME[c] for c in IV_CODES if c not in av]
+    calc = (f"({' + '.join(pct(pr[c], 1) for c in av)}) ÷ {len(av)} = {pct(r['iv'], 1)}" if av else "—")
+    more = [("来源指标", "MS-15-01 300ETF、MS-15-02 50ETF、MS-15-04 500ETF 期权隐含波动率（30日平值）"),
+            ("计算", f"三者已出分位的 Pct(·, {W['MS-15-01']} 日) 等权平均：{calc}"),
+            ("各品种", "；".join(parts) + (f"；{'、'.join(miss)} 截止日没有分位" if miss else "")),
+            ("起止", iv_starts(ctx)),
+            ("数据来源", E(ctx.info.get("iv_source", "")))]
+    return _row("IV 分位", f"{len(av)} 个品种", pv_bar(r["iv"], mb), pct(r["iv"], 1), more,
+                rid="si-iv", trail=_trail(ctx, "iv", 0, 1, list(mb), lambda v: pct(v, 1)))
+
+
 def _row(name, raw, bar, val, more: list[tuple[str, str]] | None, cls="", rid="", trail=None) -> str:
     sp = trail[0] if trail else ""
     if trail and more is not None and trail[1][0]:
@@ -1005,8 +1069,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
     temp_rows = [
         _row("RV 分位", f"RV20 {pct(ir['MS-10-01'], 1)}", pv_bar(r["rv"], mb), pct(r["rv"], 1),
              [("来源指标", "MS-10-01 全A RV20"), ("计算", f"Pct(RV20, {W['MS-10-01']} 日)"), ("数据来源", src_wa)], rid="si-rv", trail=_trail(ctx, "rv", 0, 1, list(mb), lambda v: pct(v, 1))),
-        _row("IV 分位", "未接入", pv_bar(r["iv"], mb, "未接入"), '<span class="muted">未接入</span>',
-             [("来源指标", "MS-15-01/02/04 期权隐含波动率"), ("状态", f"暂未接入；按方案缺项规则，温度分用其余 {len(TEMP_ITEMS) - 1} 项等权")], "na"),
+        iv_row(ctx, mb),
         _row("平均相关性分位", f"相关系数 {num(ir['MS-11-01'], 3)}", pv_bar(r["corr"], mb), pct(r["corr"], 1),
              [("来源指标", "MS-11-01 个股平均相关性（20日）：所有股票对的相关系数等权平均"), ("计算", f"Pct(·, {W['MS-11-01']} 日)"), ("数据来源", src_panel)], rid="si-corr", trail=_trail(ctx, "corr", 0, 1, list(mb), lambda v: pct(v, 1))),
         _row("情绪极端度", f"热 {pct(heat, 1)} / 恐慌 {pct(panic, 1)}", pv_bar(r["senti"], mb), pct(r["senti"], 1), senti_more, trail=_trail(ctx, "senti", 0, 1, list(mb), lambda v: pct(v, 1))),
@@ -1057,7 +1120,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
       <div class="b-head" aria-hidden="true"><span class="b-n">项</span><span class="b-raw">原始值<span class="b-hx">小线：近 60 日分位</span></span><span class="b-x">{axis_ticks("pv", mb)}</span><span class="b-v">分位</span><span class="b-c"></span></div>
       {"".join(temp_rows)}
     </div>
-    <p class="note b-key"><span><i class="kb m0"></i>&lt; {pct(mb[0], 0)}</span><span><i class="kb m1"></i>{pct(mb[0], 0)} ~ {pct(mb[1], 0)}</span><span><i class="kb m2"></i>&gt; {pct(mb[1], 0)}</span><span><i class="kb na"></i>未接入 / 无数据（不计入，不按 0 处理）</span></p>
+    <p class="note b-key"><span><i class="kb m0"></i>&lt; {pct(mb[0], 0)}</span><span><i class="kb m1"></i>{pct(mb[0], 0)} ~ {pct(mb[1], 0)}</span><span><i class="kb m2"></i>&gt; {pct(mb[1], 0)}</span><span><i class="kb na"></i>{"" if uses_iv(ctx) else "未接入 / "}无数据（不计入，不按 0 处理）</span></p>
   </section>
   <section id="subitems-confirm" class="blk" aria-labelledby="h-bc">
     <header class="blk-h"><div><h3 id="h-bc" class="st"><span class="blk-k">C</span>二次确认与特殊状态</h3>
@@ -1308,6 +1371,22 @@ def view_method(ctx: Ctx, asof) -> str:
     W = PCT_WINDOWS
     wa_last, panel_end = str(info.get("wa_last", "")), str(info.get("panel_end", ""))
     wa_first = wa_start(ctx)
+    on_iv = uses_iv(ctx)
+    n_dv = len(TEMP_ITEMS) if on_iv else len(TEMP_ITEMS) - 1
+    temp_rule = (f"RV、IV、相关性、情绪极端度四项分位可用项等权（3.1；IV 分位 = 300ETF、50ETF、500ETF 期权 30 日平值 IV 三者已出分位的等权平均）"
+                 if on_iv else "RV、相关性、情绪极端度三项分位等权（IV 暂未接入，按方案缺项规则用其余项）")
+    repair_iv = f"、IV 分位均值连续 {br['iv_fall_days']} 日下降" if on_iv else ""
+    rollback_iv = f" 或 IV 分位 &gt; {pct(br['rollback_iv'], 0)}" if on_iv else ""
+    tbd_iv = (f"IV 分位均值“连续 {br['iv_fall_days']} 日下降”取连续 {br['iv_fall_days']} 个交易日每天都比前一天低，缺数据按不满足。" if on_iv
+              else "IV 连降条件因无 IV 数据跳过（标在数据质量里），否则底部修复永远不会触发。")
+    gap_iv = ("" if on_iv else
+              f"<li>期权 IV（MS-15-01/02/04）暂未接入（2026-12-02 决定暂不使用），温度分按其余 {n_dv} 项。</li>")
+    pe_first = ctx.ind["MS-27-01"].first_valid_index()
+    pe_start = E(str(ev['coverage'].get('pe_pct_start') or '—'))
+    gap_pe = (f"<li>全A PE（MS-27-01）{pe_first.date() if pe_first is not None else '—'} 起有数值；PE 分位窗口 {W['MS-27-01']} 日、要满 {min_valid(W['MS-27-01'])} 个有效日，"
+              f"{pe_start} 起才有，此前过热 override 不可能触发。</li>"
+              if info.get("lib_cols") and "MS-27-01" in info["lib_cols"] else
+              f"<li>个股总市值、归母净利润没有，全A PE 用中证全指官方滚动市盈率代替；PE 分位要满 {min_valid(W['MS-27-01'])} 个有效日，{pe_start} 起才有，此前过热 override 不可能触发。</li>")
     lag = (f'<p class="note">{icon("info")}个股日线到 {E(panel_end)}，但趋势分里的加权均线位置、60日线斜率和中期动量都用到加权全A，'
            f'它的数据只到 {E(wa_last)}；趋势分要五项齐全才出数，所以状态截至 {E(str(asof))}。</p>'
            if wa_last and panel_end and wa_last < panel_end else "")
@@ -1317,8 +1396,16 @@ def view_method(ctx: Ctx, asof) -> str:
         ["全A PE（MS-27-01）", E(info.get("pe_source", "")), "按公布日"],
         ["破净率（OS-04-03）", E(info.get("pb_source", "")), "按公布日"],
         ['ST 状态（<var class="v">U</var><sup>L</sup> 股票池）', E(info.get("st_source", "")), ""],
-        ["国家队 ETF 份额（OS-07/08）", "上交所每日份额：" + E("、".join(info.get("etf_used", []))), "深交所 3 只没有历史"],
+        (["国家队 ETF 份额（OS-07/08）", E(info["etf_source"]) + "：" + E("、".join(info.get("etf_used", []))), "沪深两所全部历史份额"]
+         if info.get("etf_source") else
+         ["国家队 ETF 份额（OS-07/08）", "上交所每日份额：" + E("、".join(info.get("etf_used", []))), "深交所 3 只没有历史"]),
     ]
+    if uses_iv(ctx):
+        iv_v = [ctx.ind[c].dropna() for c in IV_CODES if c in ctx.ind]
+        iv_v = [s for s in iv_v if len(s)]
+        if iv_v:
+            src_rows.append(["期权 IV（MS-15-01/02/04）", E(info.get("iv_source", "")),
+                             f'<span class="nw">{min(s.index[0] for s in iv_v).date()} ~ {max(s.index[-1] for s in iv_v).date()}</span>'])
     return (f'<section id="method" class="view" aria-labelledby="h-method" data-title="方法与数据">'
             + view_header("method", "06", "方法与数据", "规则、口径、数据来源与已知缺口。", asof)
             + f"""
@@ -1326,10 +1413,10 @@ def view_method(ctx: Ctx, asof) -> str:
   <section class="sec" aria-labelledby="me-rules"><h3 id="me-rules" class="st">规则</h3>
   <ul class="rules">
     <li><b>指标口径</b>：一律按 P0-1 三级指标与符号说明（WA = 中证全指；EW = <var class="v">U</var><sub>t</sub> 等权日收益累乘；<var class="v">U</var><sub>t</sub> 剔除停牌、上市不足 60 个交易日；<var class="v">U</var><sup>L</sup><sub>t</sub> 再剔除 ST 和退市整理期；Pct 为“≤ 当日值”的占比，有效值不足窗口 40% 不出数；分位窗口 {W["MS-10-01"]} 日，换手率 {W["MS-18-01"]} 日，PE {W["MS-27-01"]} 日）。</li>
-    <li><b>趋势分</b>：五项 clip 子打分等权（2.1），&gt; {num(tb[1], 2, True)} 上行，&lt; {num(tb[0], 2, True)} 下行。<b>温度分</b>：RV、相关性、情绪极端度三项分位等权（IV 暂未接入，按方案缺项规则用其余项），&lt; {num(mb[0], 2)} 低温，&gt; {num(mb[1], 2)} 高温。</li>
+    <li><b>趋势分</b>：五项 clip 子打分等权（2.1），&gt; {num(tb[1], 2, True)} 上行，&lt; {num(tb[0], 2, True)} 下行。<b>温度分</b>：{temp_rule}，&lt; {num(mb[0], 2)} 低温，&gt; {num(mb[1], 2)} 高温。</li>
     <li id="me-sw"><b>状态切换</b>：阈值带（上行退出 &lt; {num(tx["up"], 2, True)}、下行退出 &gt; {num(tx["down"], 2, True)}、高温退出 &lt; {num(mx["high"], 2)}、低温退出 &gt; {num(mx["low"], 2)}）+ 连续确认（趋势 {p["trend"]["confirm_days"]} 日、温度 {p["temperature"]["confirm_days"]} 日，中途回到当前档清零）。</li>
     <li id="me-conf"><b>置信度</b> = min(两维距最近档边界 ÷ {num(cf["scale"], 2)})，截到 [0, 1]；任一维距边界 ≤ {num(cf["transition_band"], 2)} 标过渡态并给出方向。</li>
-    <li><b>底部修复</b>：趋势在下行档、近 {br["hot_lookback"]} 日到过 ⑨，且同时满足站上20日线占比 &gt; {pct(br["breadth20_min"], 0)}、RV 分位 {br["rv_days"]} 日内从 &gt; {pct(br["rv_from"], 0)} 回落到 &lt; {pct(br["rv_to"], 0)}、MIN(EW,5) 抬高、两条 60 日线斜率仍 &lt; 0；趋势分 ≥ {num(tb[0], 2, True)} 且斜率均值 ≥ 0 时直接升为走平档；站上20日线占比跌回 &lt; {pct(br["rollback_breadth20"], 0)} 回退。</li>
+    <li><b>底部修复</b>：趋势在下行档、近 {br["hot_lookback"]} 日到过 ⑨，且同时满足站上20日线占比 &gt; {pct(br["breadth20_min"], 0)}、RV 分位 {br["rv_days"]} 日内从 &gt; {pct(br["rv_from"], 0)} 回落到 &lt; {pct(br["rv_to"], 0)}、MIN(EW,5) 抬高、两条 60 日线斜率仍 &lt; 0{repair_iv}；趋势分 ≥ {num(tb[0], 2, True)} 且斜率均值 ≥ 0 时直接升为走平档；站上20日线占比跌回 &lt; {pct(br["rollback_breadth20"], 0)}{rollback_iv} 回退。</li>
   </ul></section>
   <section class="sec" aria-labelledby="me-src"><h3 id="me-src" class="st">数据来源与截止日</h3>
   {table(["数据", "来源", "区间 / 说明"], src_rows, labelledby="me-src")}{lag}</section>
@@ -1337,15 +1424,14 @@ def view_method(ctx: Ctx, asof) -> str:
   <ol class="rules tbd-list">
     <li id="tbd-1">③ 未触发过热 override 时，语义名“过热冲顶”需同时满足点位高位代理（距250日高点回撤 &gt; {pct(ov["high_dd"], 0, True)}）和全A PE 分位 &gt; {pct(ov["hot_pe_pct"], 0)}；⑨ 未触发恐慌 override 时，需满足恐慌辅助确认（破净率分位 &gt; {pct(ov["aux_pb_pct"], 0)} 且 {ov["aux_pb_days"]} 日升 &gt; {num(ov["aux_pb_rise"] * 100, 0)} 个百分点）。</li>
     <li id="tbd-2">override 跨格生效：当日网格直接记为 ③ / ⑨，原网格另存；override 不经连续确认。</li>
-    <li id="tbd-3">底部修复的“⑨ 向 ④/⑤ 转换”：要求近 {br["hot_lookback"]} 个交易日内到过 ⑨；RV“≤ {br["rv_days"]} 日内回落”取前 {br["rv_days"]} 日最高分位 &gt; {pct(br["rv_from"], 0)} 且当日 &lt; {pct(br["rv_to"], 0)}；IV 连降条件因无 IV 数据跳过（标在数据质量里），否则底部修复永远不会触发。</li>
+    <li id="tbd-3">底部修复的“⑨ 向 ④/⑤ 转换”：要求近 {br["hot_lookback"]} 个交易日内到过 ⑨；RV“≤ {br["rv_days"]} 日内回落”取前 {br["rv_days"]} 日最高分位 &gt; {pct(br["rv_from"], 0)} 且当日 &lt; {pct(br["rv_to"], 0)}；{tbd_iv}</li>
     <li id="tbd-4">过渡方向：取离边界更近的维度；分数已越界但档位未切换时，方向指向分数所在的档。</li>
     <li id="tbd-5">个股均线占比：均线用后复权价，窗口内有效价不少于 75% 才算。</li>
     <li id="tbd-6">退市整理期按摘牌前最后 15 个交易日近似。</li>
   </ol></section>
   <section class="sec" aria-labelledby="me-gap"><h3 id="me-gap" class="st">已知缺口</h3>
   <ul class="rules">
-    <li>期权 IV（MS-15-01/02/04）暂未接入（2026-12-02 决定暂不使用），温度分按其余 {len(TEMP_ITEMS) - 1} 项。</li>
-    <li>个股总市值、归母净利润没有，全A PE 用中证全指官方滚动市盈率代替；PE 分位要满 {min_valid(W["MS-27-01"])} 个有效日，{E(str(ev['coverage'].get('pe_pct_start') or '—'))} 起才有，此前过热 override 不可能触发。</li>
+    {gap_iv}{gap_pe}
     <li>加权全A 只有 {wa_first.year} 年起的数据，所以 120 日动量的 5 年分位 {E(ev["first"][:7])} 才满足 40% 门槛，前段只有约 {num(years(ev["train"]), 1)} 年。</li>
   </ul></section>
   <section class="sec" aria-labelledby="me-links"><h3 id="me-links" class="st">报告与代码</h3>

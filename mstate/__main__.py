@@ -40,6 +40,9 @@ def cmd_run(a):
     else:
         _log("计算指标…")
         ind, info = compute(data, _log, use_fund=not a.no_fund)
+    # 期权 IV、全A PE、国家队 ETF 用三级指标库按 P0-1 算好的值（用户 12-09；没有指标库结果时不变，见 bridge.py）
+    from .bridge import from_lib
+    ind = from_lib(ind, der, info)
     if a.end:
         ind = ind.loc[: a.end]
     # 截到加权全A 有收盘价的最后一天（中证指数晚间才发布当日数据）
@@ -106,6 +109,7 @@ def main(argv=None):
     r.add_argument("--no-fund", action="store_true", help="不用 baostock 个股 ST/PB（退回替代口径）")
     r.add_argument("--no-grid", action="store_true", help="跳过前段参数敏感性网格")
     r.add_argument("--reuse", action="store_true", help="沿用 derived/ 里上次算好的指标，只重跑状态机、评估和网站")
+    r.add_argument("--docs", help="网站输出目录（默认仓库的 docs/）")
     s = sub.add_parser("site", help="用上次的计算结果重新生成网站")
     s.add_argument("--data", required=True)
     s.add_argument("--docs", help="网站输出目录（默认仓库的 docs/；预览和测试时指到别处）")
