@@ -241,7 +241,8 @@ def trend_cmp_html(ctx: Ctx) -> str:
         s = v["lag"][kind]
         if not s["n"]:
             return ("—", "")
-        med = "—" if s["median"] is None else f"{num(s['median'], 0)} 天"
+        m = s["median"]
+        med = "—" if m is None else f"{num(m, 0 if float(m).is_integer() else 1)} 天"   # 偶数个时中位数可能是 x.5，不四舍五入成整数
         return (f"{med} · {s['n']} 次里 {s['n'] - s['missed']} 次", "")
 
     def tag(v):
