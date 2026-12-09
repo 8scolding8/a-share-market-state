@@ -1543,7 +1543,7 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .tbl td .ovs-w { color: var(--ink-3); }
 .ovs-st tbody th, .ovs-xt tbody th { min-width: 9em; }
 .ovs-h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-0) var(--sp-2); margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600; }
-.ovs-h4 .ovs-d { display: inline; font-size: var(--fs-xs); }
+.ovs-h4 .ovs-d { display: inline; font-size: var(--fs-xs); white-space: normal; }   /* 小标题开头加了区间名（12-09）：窄屏上要能折行，不把页面撑宽 */
 .ovs-eps { display: grid; gap: 0 var(--sp-5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); align-items: start; }
 .ovs-ep { min-width: 0; }
 .ovs-xt tr:has(.ovs-cur) > * { background: var(--raised); font-weight: 600; }
