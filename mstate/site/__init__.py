@@ -97,7 +97,8 @@ def _badges(oversold, cards) -> dict:
     if oversold is not None:
         from .oversold_view import lv_name
         lv = int(oversold.lv["level"].iloc[-1])
-        b[OVS_VIEW[0]] = (str(lv), f"今天{lv_name(oversold.cfg, lv)}" if lv else "今天未到超跌一级", lv > 0, "ovs")
+        # 读屏文字和 title 写截止日，不写「今天」（用户 12-09 定截止日问法）
+        b[OVS_VIEW[0]] = (str(lv), f"截至 {oversold.asof} {lv_name(oversold.cfg, lv)}" if lv else f"截至 {oversold.asof} 未到超跌一级", lv > 0, "ovs")
     if cards:
         k = lib_counts(cards, lib_key())
         b[LIB_VIEW[0]] = (str(k["hot"]), f"极端档 {k['hot']} 个", k["hot"] > 0, "lib")
