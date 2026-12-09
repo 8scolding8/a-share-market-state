@@ -432,11 +432,11 @@ def view_lowfreq(lf: LowFreq, n: str, view_header) -> str:
   <section class="sec" aria-labelledby="lq-me"><h3 id="lq-me" class="st">做法</h3>
   {_method(lf, sigs, combos)}</section>
   <section class="sec" aria-labelledby="lq-lim"><h3 id="lq-lim" class="st">局限</h3>
-  <p class="note lq-caveat">{_q("期望偏乐观")}{_q("整体校正后不显著")}{_q("面板 2015 年起")}{_q("分档随抽样变动")}{_q("独立样本更少")}</p>
+  <p class="note lq-caveat">{_q("期望偏乐观")}{_q("整体校正后不显著")}{_q("旧看板面板 2015 年起")}{_q("分档随抽样变动")}{_q("独立样本更少")}</p>
   <details class="disc" id="lq-limd"><summary>{icon("chevron")}局限原文<span class="st-s">5 条</span></summary>
   <ul class="rules">
     <li>阈值是用同一批事件反推的，期望偏乐观；整体校正后都不显著。</li>
-    <li>择时系统面板只有 2015 年以后的触发，没经历过 2008 年。2005 年到 2014-04 的个股数据来自 tushare 全市场日线（12-08 补齐后重跑了第 2–4 步并重新冻结，第一版存档不用），这一段没有逐日 ST 标记。</li>
+    <li>择时系统面板指旧看板 v0.3 的 history.parquet（2015-01 到 2026-11-23），只有 2015 年以后的触发，没经历过 2008 年；本看板 08 页 12-09 补的 2002 年以来历史没有用到。2005 年到 2014-04 的个股数据来自 tushare 全市场日线（12-08 补齐后重跑了第 2–4 步并重新冻结，第一版存档不用），这一段没有逐日 ST 标记。</li>
     <li>保守下界在 0 附近的信号，分在哪一档会随抽样的随机数变动，不要看得太重。</li>
     <li>「同类环境」基准用全样本算，只作对照。</li>
     <li>很多触发落在同一段行情里，独立样本比表面上的次数少。</li>
