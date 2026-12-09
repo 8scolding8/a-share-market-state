@@ -6,6 +6,12 @@ from mstate.config import load_params
 from mstate.inputs import _avg_corr, _listed_days, add_trend, limit_pct, round_cents
 
 
+def test_importing_mstate_turns_off_numexpr():
+    """pandas 把超过 100 万个元素的运算交给 numexpr 多线程算，12-09 实测偶尔算错（见 mstate/__init__.py），
+    导入 mstate 就应关掉。"""
+    assert pd.get_option("compute.use_numexpr") is False
+
+
 class _FakeData:
     def __init__(self, wa):
         self.wa = wa
