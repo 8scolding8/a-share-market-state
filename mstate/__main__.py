@@ -26,7 +26,7 @@ def _log(msg):
 def cmd_run(a):
     from .data import Data
     from .evaluate import evaluate
-    from .inputs import compute, percentiles
+    from .inputs import add_trend, compute, percentiles
     from .model import run
 
     data = Data(a.data)
@@ -40,6 +40,8 @@ def cmd_run(a):
     else:
         _log("计算指标…")
         ind, info = compute(data, _log, use_fund=not a.no_fund)
+    # 趋势分按 params.yaml 的均线长度要用的列（经理 12-09 通知改 20 日线；沿用旧指标时也补上）
+    ind = add_trend(ind, data, p)
     # 期权 IV、全A PE、国家队 ETF 用三级指标库按 P0-1 算好的值（用户 12-09；没有指标库结果时不变，见 bridge.py）
     from .bridge import from_lib
     ind = from_lib(ind, der, info)
@@ -84,7 +86,9 @@ def cmd_site(a):
     p = load_params()
     docs = Path(a.docs).expanduser() if getattr(a, "docs", None) else ROOT / "docs"
     from .site.lib_payload import load_lib
-    lib = None if getattr(a, "no_lib", False) else load_lib(der, ind.columns)   # 有 derived/lib_*（python -m mstate lib 的结果）时加「三级指标」页
+    from .model import used_codes
+    # 有 derived/lib_*（python -m mstate lib 的结果）时加「三级指标」页；「v3.1 用到」只标方案实际用到的列
+    lib = None if getattr(a, "no_lib", False) else load_lib(der, used_codes(p, ind.columns))
     from .site.lowfreq_view import load_lowfreq
     lf = None if getattr(a, "no_lowfreq", False) else load_lowfreq(der)   # 有 derived/lowfreq/（scripts/sync_lowfreq.py 的结果）时加「低频信号」页
     from .lib.oversold import load as load_oversold

@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from .model import CIRCLED, label
+from .model import CIRCLED, ORIGINAL_TREND, label, trend_spec
 
 
 def _pc(x, d=2, sign=True):
@@ -107,6 +107,35 @@ def write_report(path: Path, ind, pct, out, ev, info, p):
             [f"前段最优（带宽 ×{bst['g']}，常数 ×{bst['m']}，K={int(bst['kt'])}/{int(bst['km'])}）", _n(bst["eta2_train"]), _n(bst["sw_train"], 1),
              _n(s["test"]["best"]["eta2"]), _n(s["test"]["best"]["sw"], 1)]], right=(1, 2, 3, 4)))
         L.append("")
+    t = ev.get("trend")
+    if t and t.get("variants"):
+        w, n = t["window"], t["spec"]["ma"]
+        L.append(f"## 5b. 趋势分 {n} 日线 vs {t['original']['ma']} 日线（方案原文）\n")
+        L.append(f"经理 12-09 通知：方案原文的 {t['original']['ma']} 日线滞后太多，趋势分改用 {n} 日线；用户 12-09 定斜率取 {n} 日线的 "
+                 f"{t['spec']['slope_lag']} 日变化率、动量取 {'、'.join(map(str, t['spec']['mom']))} 日涨跌幅分位，映射常数先照原文。"
+                 f"三组都从 {w['start']} 起算，前段 {w['train'][0]} ~ {w['train'][1]}，后段 {w['test'][0]} ~ {w['test'][1]}。"
+                 f"顶和底：加权全A 从上一个极值反向走了 {_pc(t['turn_thr'], 0, False)} 以上，就把那个极值记为顶或底（事后才知道，只用来量滞后）。\n")
+
+        def lg(v, k):
+            s = v["lag"][k]
+            return "—" if s["median"] is None else f"{_n(s['median'], 1)}（{s['n'] - s['missed']}/{s['n']}）"
+        rows = [[v["name"], _n(v["前段"]["eta2_20"]), _n(v["后段"]["eta2_20"]), _n(v["ic20"], 3, True), _n(v["前段"]["sw"], 1), _n(v["后段"]["sw"], 1),
+                 v["后段"]["flip"], _pc(v["后段"]["spread20"]), lg(v, "底"), lg(v, "顶")] for v in t["variants"]]
+        L.append(_tbl(["做法", "η² 前段", "η² 后段", "后段 20 日秩相关", "每年切换·前", "每年切换·后", "5 日切回·后", "上行−下行 20 日·后",
+                       "底 → 上行档（中位天数）", "顶 → 下行档（中位天数）"], rows, right=tuple(range(1, 10))))
+        L.append("\n括号里是进入对应方向的次数 / 顶或底的个数；到下一个顶或底之前都没进入的不计入中位数。\n")
+        L.append(_tbl(["日期", "顶 / 底", *[v["name"] for v in t["variants"]]],
+                      [[x["date"], x["kind"], *[next((("没进" if y["enter"] is None else y["enter"]) for y in v["lags"] if y["date"] == x["date"]), "—")
+                                                for v in t["variants"]]] for x in t["turns"]], right=tuple(range(2, 2 + len(t["variants"])))))
+        sr = t.get("search")
+        if sr and sr.get("top"):
+            L.append(f"\n映射常数寻优（用户 12-09：多试几组；修改建议，没有上线）：{sr['n']} 组，前段每年切换不多于原文常数（{_n(sr['base_sw_train'], 1)} 次）的 "
+                     f"{sr['n_ok']} 组里，前段 20 日 η² 最高的 {len(sr['top'])} 组：\n")
+            L.append(_tbl(["均线偏离", "斜率", "占比", "动量", "η² 前段", "每年切换·前", "η² 后段", "每年切换·后", "后段秩相关", "备注"],
+                          [[_pc(g["ma_dev"], 1, False), _pc(g["slope"], 1, False), _pc(g["breadth_scale"], 0, False), _pc(g["mom_scale"], 0, False),
+                            _n(g["前段"]["eta2_20"]), _n(g["前段"]["sw"], 1), _n(g["后段"]["eta2_20"]), _n(g["后段"]["sw"], 1), _n(g["ic20"], 3, True),
+                            "前段最优" if i == 0 else "原文常数" if g["is_original"] else ""] for i, g in enumerate(sr["top"])], right=tuple(range(0, 9))))
+        L.append("")
     L.append("## 6. 关键时点\n")
     rows = []
     for k in ev["key_dates"]:
@@ -128,5 +157,11 @@ def write_report(path: Path, ind, pct, out, ev, info, p):
                  "IV 分位 = 300ETF、50ETF、500ETF 期权 30 日平值 IV 三者已出分位的等权平均（用户 12-09 要求接入）。")
     else:
         L.append("- 期权 IV 未接入（用户 12-02 决定），温度分为 RV、平均相关性、情绪极端度 3 项。")
+    n, k, mom = trend_spec(p)
+    o_ = ORIGINAL_TREND
+    L.append(f"- 趋势分：均线 {n} 日，斜率取 {n} 日线的 {k} 日变化率，动量取 {'、'.join(map(str, mom))} 日涨跌幅分位"
+             + ("（方案原文）。" if (n, k, mom) == (o_["ma"], o_["slope_lag"], o_["mom"]) else
+                f"（方案原文 {o_['ma']} 日线、{o_['slope_lag']} 日变化率、{'、'.join(map(str, o_['mom']))} 日动量；经理 12-09 通知改 {n} 日线，"
+                f"斜率和动量的取法用户 12-09 定）。底部修复的斜率条件仍看 {p['bottom_repair'].get('slope_ma', 60)} 日线，基准仍是“单用 60 日线”。"))
     L.append("- 方案没写明、按实现口径落地的地方见网站“方法与数据”一节和 README。")
     path.write_text("\n".join(L) + "\n", encoding="utf-8", newline="\n")   # Windows 上也写 LF

@@ -19,9 +19,62 @@ SEMANTIC = {1: "牛市初期·低波上涨", 2: "牛市上行", 3: "过热冲顶
             6: "高波震荡·剧烈分歧", 7: "阴跌", 8: "熊市主跌", 9: "恐慌出清"}
 TREND_SUBS = ["t_wa_ma", "t_ew_ma", "t_slope", "t_breadth", "t_mom"]
 TREND_SUB_NAMES = {"t_wa_ma": "加权均线位置", "t_ew_ma": "等权均线位置", "t_slope": "60日线斜率",
-                   "t_breadth": "站上60日线占比", "t_mom": "中期动量"}
+                   "t_breadth": "站上60日线占比", "t_mom": "中期动量"}   # 方案原文的叫法；页面按参数用 trend_sub_names(p)
 TEMP_ITEMS = {"rv": "RV 分位", "iv": "IV 分位", "corr": "平均相关性分位", "senti": "情绪极端度"}
 IV_CODES = ("MS-15-01", "MS-15-02", "MS-15-04")   # 300ETF、50ETF、500ETF 期权 30 日平值 IV
+
+# 趋势分各项取哪一列（P0-1 编号）。均线长度、斜率回看、动量期限由 params.yaml 的 trend.ma / slope_lag / mom 给出：
+# 方案原文 60 / 20 / [60, 120]；经理 12-09 通知 60 日线滞后太多、改 20 日线，用户 12-09 定 20 / 5 / [20]（先看效果，P0-1 暂不改）。
+ORIGINAL_TREND = {"ma": 60, "slope_lag": 20, "mom": [60, 120]}
+MA_DEV = {"WA": {20: "MS-01-01", 60: "MS-01-02", 120: "MS-01-03", 250: "MS-01-04"},
+          "EW": {20: "MS-01-05", 60: "MS-01-06", 120: "MS-01-07", 250: "MS-01-08"}}
+BREADTH = {20: "MS-05-01", 60: "MS-05-02"}   # 个股面板只算了这两条（mstate/inputs.py stock_block）
+RET = {"WA": {20: "OS-01-05", 40: "OS-01-16", 60: "MS-03-01", 120: "MS-03-02"},
+       "EW": {20: "OS-01-06", 40: "OS-01-19", 60: "MS-03-03", 120: "MS-03-04"}}
+
+
+def slope_code(side: str, n: int, k: int) -> str:
+    """均线斜率 MA(n)_t ÷ MA(n)_{t−k} − 1 的列名。P0-1 只有 60 日线的 20 日变化率（MS-02-05/06）；
+    其余是方案层的派生量，不占 P0-1 编号，记作 TS-加权或等权-均线长度-回看。"""
+    return {("WA", 60, 20): "MS-02-05", ("EW", 60, 20): "MS-02-06"}.get((side, n, k), f"TS-{side}-{n}-{k}")
+
+
+def trend_spec(p: dict) -> tuple[int, int, list[int]]:
+    t = p["trend"]
+    o = ORIGINAL_TREND
+    return int(t.get("ma", o["ma"])), int(t.get("slope_lag", o["slope_lag"])), [int(h) for h in t.get("mom", o["mom"])]
+
+
+def trend_cols(p: dict) -> dict:
+    """五项子打分各用哪几列。动量的顺序是加权各期限在前、等权在后（与原来 MS-03-01～04 的顺序相同）。"""
+    n, k, mom = trend_spec(p)
+    return {"wa_ma": MA_DEV["WA"][n], "ew_ma": MA_DEV["EW"][n],
+            "slope": [slope_code("WA", n, k), slope_code("EW", n, k)],
+            "breadth": BREADTH[n],
+            "mom": [RET["WA"][h] for h in mom] + [RET["EW"][h] for h in mom]}
+
+
+def br_slope_cols(p: dict) -> list[str]:
+    """第六章底部修复看的两条均线斜率（默认照原文：60 日线的 20 日变化率）。"""
+    br = p["bottom_repair"]
+    n, k = int(br.get("slope_ma", 60)), int(br.get("slope_lag", 20))
+    return [slope_code("WA", n, k), slope_code("EW", n, k)]
+
+
+def trend_sub_names(p: dict) -> dict:
+    n, _, mom = trend_spec(p)
+    m = "中期动量" if mom == ORIGINAL_TREND["mom"] else f"动量（{'、'.join(map(str, mom))}日）"
+    return {"t_wa_ma": "加权均线位置", "t_ew_ma": "等权均线位置", "t_slope": f"{n}日线斜率",
+            "t_breadth": f"站上{n}日线占比", "t_mom": m}
+
+
+def used_codes(p: dict, cols) -> set:
+    """08 页「v3.1 用到」：指标表里的 P0-1 列，去掉趋势分换口径后只留作对照的列（底部修复照原文用的除外）。"""
+    def flat(tc):
+        return {tc["wa_ma"], tc["ew_ma"], tc["breadth"], *tc["slope"], *tc["mom"]}
+    orig = flat(trend_cols({**p, "trend": {**p["trend"], **ORIGINAL_TREND}}))
+    keep = flat(trend_cols(p)) | set(br_slope_cols(p)) | {"MS-05-01"}   # 底部修复用站上20日线占比
+    return {c for c in cols if c not in orig - keep}
 
 
 def iv_cols(pct: pd.DataFrame) -> list[str]:
@@ -49,15 +102,18 @@ def label(cell: int) -> str:
 # ---------------------------------------------------------------------- 打分
 def scores(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
     m = p["trend"]["map"]
+    tc = trend_cols(p)
     s = pd.DataFrame(index=ind.index)
-    s["t_wa_ma"] = (ind["MS-01-02"] / m["ma_dev"]).clip(-1, 1)
-    s["t_ew_ma"] = (ind["MS-01-06"] / m["ma_dev"]).clip(-1, 1)
-    s["slope_mean"] = (ind["MS-02-05"] + ind["MS-02-06"]) / 2
+    s["t_wa_ma"] = (ind[tc["wa_ma"]] / m["ma_dev"]).clip(-1, 1)
+    s["t_ew_ma"] = (ind[tc["ew_ma"]] / m["ma_dev"]).clip(-1, 1)
+    s["slope_mean"] = (ind[tc["slope"][0]] + ind[tc["slope"][1]]) / 2
     s["t_slope"] = (s["slope_mean"] / m["slope"]).clip(-1, 1)
-    s["t_breadth"] = ((ind["MS-05-02"] - m["breadth_mid"]) / m["breadth_scale"]).clip(-1, 1)
-    s["mom_pct"] = pct[["MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04"]].mean(axis=1, skipna=False)
+    s["t_breadth"] = ((ind[tc["breadth"]] - m["breadth_mid"]) / m["breadth_scale"]).clip(-1, 1)
+    s["mom_pct"] = pct[tc["mom"]].mean(axis=1, skipna=False)
     s["t_mom"] = ((s["mom_pct"] - m["mom_mid"]) / m["mom_scale"]).clip(-1, 1)
     s["trend"] = s[TREND_SUBS].mean(axis=1, skipna=False)
+    bs = br_slope_cols(p)
+    s["br_slope_mean"] = (ind[bs[0]] + ind[bs[1]]) / 2   # 第六章 6.2 的斜率均值（照原文 60 日线，不随趋势分换）
 
     s["rv"] = pct["MS-10-01"]
     ivc = iv_cols(pct)   # 方案 3.1：IV 分位 = MS-15-01/02/04 三者可用项分位的等权平均（某品种还没出分位就不算它，不补值）
@@ -157,7 +213,8 @@ def run(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
     rv_was_high = rv.shift(1).rolling(br["rv_days"], min_periods=1).max() > br["rv_from"]
     rv_cond = rv_was_high & (rv < br["rv_to"])
     ew_cond = ind["EW_MIN5"] > ind["EW_MIN5"].shift(br["ew_low_days"])
-    slope_neg = (ind["MS-02-05"] < 0) & (ind["MS-02-06"] < 0)
+    bs = br_slope_cols(p)
+    slope_neg = (ind[bs[0]] < 0) & (ind[bs[1]] < 0)
     breadth20 = ind["MS-05-01"]
     if use_iv:
         ivm = s["iv"]
@@ -167,7 +224,7 @@ def run(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
     fund_cond = (ind["OS-07-01"] > 0) | (ind["OS-08-01"] > 0)
 
     A = {k: np.asarray(v, dtype=float) for k, v in {
-        "breadth20": breadth20, "slope_mean": s["slope_mean"], "iv": s["iv"] if use_iv else pd.Series(np.nan, index=s.index),
+        "breadth20": breadth20, "br_slope_mean": s["br_slope_mean"], "iv": s["iv"] if use_iv else pd.Series(np.nan, index=s.index),
         "pe_pct": pe_pct, "div_pct": div_pct, "ad_div": ad_div, "rv": rv, "corr": s["corr"],
         "heat": s["heat"], "panic": s["panic"], "n_temp": s["n_temp"]}.items()}
     B = {k: np.asarray(v.fillna(False), dtype=bool) for k, v in {
@@ -194,7 +251,7 @@ def run(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
             if A["breadth20"][i] < br["rollback_breadth20"] or (use_iv and A["iv"][i] > br["rollback_iv"]):
                 events.append("底部修复回退（站上20日线占比 < 20%" + ("或 IV 分位 > 90%" if use_iv else "") + "）")
                 repair = None
-            elif x >= tp["enter"]["down"] and A["slope_mean"][i] >= 0:
+            elif x >= tp["enter"]["down"] and A["br_slope_mean"][i] >= 0:
                 if trend_m.cur == 0:
                     trend_m.force(1)
                     tr_sw = True
@@ -295,7 +352,7 @@ def run(ind: pd.DataFrame, pct: pd.DataFrame, p: dict) -> pd.DataFrame:
         })
         rows.append(rec)
     out = pd.DataFrame(rows).set_index("date")
-    keep = ["slope_mean", "mom_pct", *TREND_SUBS, "rv", "iv", "corr", "senti"]
+    keep = ["slope_mean", "br_slope_mean", "mom_pct", *TREND_SUBS, "rv", "iv", "corr", "senti"]
     return out.join(s[keep])
 
 

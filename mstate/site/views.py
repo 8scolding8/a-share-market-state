@@ -12,7 +12,8 @@ import pandas as pd
 
 from ..inputs import PCT_WINDOWS
 from ..pct import min_valid
-from ..model import CIRCLED, IV_CODES, SEMANTIC, TEMP_ITEMS, _near, cell_levels, label, neutral_name
+from ..model import (CIRCLED, IV_CODES, ORIGINAL_TREND, SEMANTIC, TEMP_ITEMS, _near, br_slope_cols, cell_levels, label, neutral_name,
+                     slope_code, trend_cols, trend_spec, trend_sub_names)
 from .charts import (TEMP_NAME, TREND_NAME, axis_ticks, confirm_strip, dumbbell_summary, dumbbell_svg, dv_bar, exit_line, guide_style, mini_matrix,
                      plane_svg, pv_bar, scale, senti_strip, spark_svg, temp_scale, timeline_svg, trend_scale, yes)
 from .fmt import E, isnan, num, p_value, pct, pp, ret_cls, table, tip
@@ -183,8 +184,9 @@ def missing_inputs(ctx: Ctx) -> list[str]:
     """今日用到的输入里缺数据的（由 NaN 推出）。"""
     ir, pr, r = ctx.ir, ctx.pr, ctx.r
     pb_rise = float(ctx.ind["OS-04-03"].diff(ctx.p["override"]["aux_pb_days"]).loc[ctx.t])
-    items = [("加权全A相对60日线", ir["MS-01-02"]), ("等权全A相对60日线", ir["MS-01-06"]), ("60日线斜率", r["slope_mean"]),
-             ("站上60日线占比", ir["MS-05-02"]), ("中期动量分位", r["mom_pct"]), ("RV 分位", pr["MS-10-01"]),
+    tc, (n, _, mom) = trend_cols(ctx.p), trend_spec(ctx.p)
+    items = [(f"加权全A相对{n}日线", ir[tc["wa_ma"]]), (f"等权全A相对{n}日线", ir[tc["ew_ma"]]), (f"{n}日线斜率", r["slope_mean"]),
+             (f"站上{n}日线占比", ir[tc["breadth"]]), ("动量分位", r["mom_pct"]), ("RV 分位", pr["MS-10-01"]),
              ("平均相关性分位", pr["MS-11-01"]), ("涨停占比分位", pr["OS-13-02"]), ("跌停占比分位", pr["OS-04-02"]),
              ("换手率分位", pr["MS-18-01"]), ("全A PE 分位", pr["MS-27-01"]), ("加权−等权背离分位", pr["MS-04-01"]),
              ("A/D 背离", ir["MS-08-03"]), ("破净率分位", pr["OS-04-03"]), ("破净率 5 日变化", pb_rise),
@@ -192,6 +194,109 @@ def missing_inputs(ctx: Ctx) -> list[str]:
     if uses_iv(ctx):
         items.append(("IV 分位", r["iv"]))
     return [k for k, v in items if v is None or isnan(float(v))]
+
+
+MA_WHY = ("经理 12-09 通知：方案原文的 60 日线滞后太多，趋势分改用 20 日线。用户 12-09 定：五项全部用 20 日，"
+          "斜率取 20 日线的 5 日变化率，动量取 20 日涨跌幅；先看效果再决定改不改 P0-1。"
+          "底部修复的斜率条件和 05 页「单用 60 日线」基准照原文不变。")
+
+
+def _ma_changed(p: dict) -> bool:
+    n, k, mom = trend_spec(p)
+    return (n, k, mom) != (ORIGINAL_TREND["ma"], ORIGINAL_TREND["slope_lag"], ORIGINAL_TREND["mom"])
+
+
+def ma_tag(p: dict) -> str:
+    """趋势分均线长度和方案原文不同时，在趋势分旁边挂一个短标签（原委写进同一行「趋势分怎么算」的提示）。"""
+    if not _ma_changed(p):
+        return ""
+    return f' <span class="tag-q">{trend_spec(p)[0]} 日线 · 原文 {ORIGINAL_TREND["ma"]} 日</span>'
+
+
+def ma_why(p: dict) -> str:
+    return (" " + MA_WHY) if _ma_changed(p) else ""
+
+
+def trend_rule(p: dict) -> str:
+    """06 页规则里的趋势分口径（均线长度、斜率、动量），与方案原文不同时写明出处。"""
+    n, k, mom = trend_spec(p)
+    o = ORIGINAL_TREND
+    now = f"均线 {n} 日，斜率取 {n} 日线的 {k} 日变化率，动量取 {'、'.join(map(str, mom))} 日涨跌幅分位"
+    if (n, k, mom) == (o["ma"], o["slope_lag"], o["mom"]):
+        return now
+    return (now + f"（方案原文 {o['ma']} 日线、{o['slope_lag']} 日变化率、{'、'.join(map(str, o['mom']))} 日动量；"
+            f"经理 12-09 通知改 {n} 日线，斜率和动量的取法用户 12-09 定，映射常数照原文；"
+            f"{n} 日线斜率 P0-1 里没有，记作 {slope_code('WA', n, k)}、{slope_code('EW', n, k)}）")
+
+
+def trend_cmp_html(ctx: Ctx) -> str:
+    """05 页：趋势分改 20 日线前后对照（经理 12-09 通知；常数寻优是修改建议，待经理确认）。评估里没有对照时不出。"""
+    t = ctx.ev.get("trend")
+    if not t or not t.get("variants"):
+        return ""
+    w, vs = t["window"], t["variants"]
+    n = t["spec"]["ma"]
+
+    def lag(v, kind):
+        s = v["lag"][kind]
+        if not s["n"]:
+            return ("—", "")
+        med = "—" if s["median"] is None else f"{num(s['median'], 0)} 天"
+        return (f"{med} · {s['n']} 次里 {s['n'] - s['missed']} 次", "")
+
+    def tag(v):
+        if v["key"] == "cur":
+            return '<span class="tag-today">现行</span>'
+        if v["key"] == "best":
+            return '<span class="tag-q">修改建议</span>'
+        return ""
+
+    rows = []
+    for v in vs:
+        a, b = v["前段"], v["后段"]
+        rows.append([E(v["name"]) + tag(v), (num(a["eta2_20"], 3), ""), (num(b["eta2_20"], 3), ""), (num(v["ic20"], 3, True), ""),
+                     (num(b["sw"], 1), ""), (str(b["flip"]), ""), (pct(b["spread20"], 2, True), ret_cls(b["spread20"])),
+                     lag(v, "底"), lag(v, "顶")])
+    t_main = table(["做法", "η²·前", "η²·后", "秩相关·后", "每年切换·后", "5日切回·后", "上行−下行·后", "底 → 上行档", "顶 → 下行档"], rows,
+                   num_cols=(1, 2, 3, 4, 5, 6), cls="dense", labelledby="ev-ma")
+    # 每个顶和底：各组过几个交易日进入对应方向
+    by = {v["key"]: {x["date"]: x for x in v["lags"]} for v in vs}
+    t_rows = []
+    for x in t["turns"]:
+        cells = []
+        for v in vs:
+            e = by[v["key"]].get(x["date"])
+            cells.append(("—" if e is None else "没进" if e["enter"] is None else str(e["enter"]), ""))
+        t_rows.append([x["date"], x["kind"], *cells])
+    t_turn = table(["日期", "顶 / 底", *[v["name"] for v in vs]], t_rows, num_cols=tuple(range(2, 2 + len(vs))), cls="narrow",
+                   label="每个顶和底之后几个交易日进入对应方向")
+    sr = t.get("search")
+    t_sr = ""
+    if sr and sr.get("top"):
+        s_rows = [[pct(g["ma_dev"], 1), (pct(g["slope"], 1), ""), (pct(g["breadth_scale"], 0), ""), (pct(g["mom_scale"], 0), ""),
+                   (num(g["前段"]["eta2_20"], 3), ""), (num(g["前段"]["sw"], 1), ""), (num(g["后段"]["eta2_20"], 3), ""),
+                   (num(g["后段"]["sw"], 1), ""), (num(g["ic20"], 3, True), ""),
+                   "前段最优" if i == 0 else "原文常数" if g["is_original"] else ""] for i, g in enumerate(sr["top"])]
+        t_sr = (f'<h4 class="st st-4">映射常数：前段 η² 最高的 {len(sr["top"])} 组<span class="st-s">共 {sr["n"]} 组 · '
+                f'前段每年切换不多于原文常数（{num(sr["base_sw_train"], 1)} 次）的 {sr["n_ok"]} 组</span></h4>'
+                + table(["均线偏离", "斜率", "占比", "动量", "η²·前", "每年切换·前", "η²·后", "每年切换·后", "秩相关·后", "备注"], s_rows,
+                        num_cols=tuple(range(0, 9)), cls="dense", label="映射常数寻优"))
+    why = (MA_WHY + f" 三组都从 {w['start']} 起算（{ORIGINAL_TREND['ma']} 日版本要到这天才有判断），前段 {w['train'][0]} ~ {w['train'][1]}，"
+           f"后段 {w['test'][0]} ~ {w['test'][1]}。η² 和秩相关都按 20 日后的等权全A 收益。"
+           f"顶和底：加权全A 从上一个极值反向走了 {pct(t['turn_thr'], 0)} 以上，就把那个极值记为顶或底（事后才知道，只用来量滞后）；"
+           "「底 → 上行档」是底之后过几个交易日趋势档才进入上行（中位数），到下一个顶之前都没进入的不计入中位数。"
+           "「上行−下行」是趋势在上行档的日子与在下行档的日子，之后 20 日等权全A 平均收益之差。每年切换和 5 日切回按九格算（同下方切换稳定性）。"
+           "映射常数照第八章只在前段挑：前段 20 日 η² 最高、且前段每年切换不多于原文常数，后段只用来看结果，没有上线。")
+    return f"""
+  <section class="sec" aria-labelledby="ev-ma">
+    <h3 id="ev-ma" class="st">趋势分 {n} 日线 vs {ORIGINAL_TREND['ma']} 日线（方案原文）<span class="tag-q">待经理确认</span></h3>
+    <p class="note md-ln"><span>三组同一区间 {w['start']} 起</span><span>前段 {w['train'][0][:7]} ~ {w['train'][1][:7]} · 后段 {w['test'][0][:7]} ~ {w['test'][1][:7]}</span><span>顶和底 = 加权全A 反向走 {pct(t['turn_thr'], 0)} 的拐点{tip(E(why), "这张表怎么来的")}</span></p>
+    {t_main}
+    <details class="disc" id="eval-ma-more"><summary>{icon("chevron")}每个顶和底的滞后、映射常数寻优<span class="st-s">{len(t['turns'])} 个顶和底</span></summary>
+    {t_turn}
+    {t_sr}
+    </details>
+  </section>"""
 
 
 def uses_iv(ctx: Ctx) -> bool:
@@ -288,6 +393,7 @@ def confirm_groups(ctx: Ctx) -> list[dict]:
     ew_now, ew_then = ewm.loc[ctx.t], ewm.shift(br["ew_low_days"]).loc[ctx.t]
     nine = ctx.o[(ctx.o["cell"] == 9) | (ctx.o["cell_base"] == 9)]
     last9 = str(nine.index[-1].date()) if len(nine) else "—"
+    bs, bn = br_slope_cols(p), int(br.get("slope_ma", 60))   # 底部修复的斜率照原文看 60 日线（不随趋势分改 20 日）
     rep = Node("AND", [
         Leaf("趋势在下行档", TREND_NAME[lvl], "= 下行", lvl == 0),
         Leaf(f"近 {br['hot_lookback']} 个交易日内到过 ⑨", f"最近一次 {last9}", f"≤ {br['hot_lookback']} 个交易日前", bool(r["near_nine"])),
@@ -296,12 +402,12 @@ def confirm_groups(ctx: Ctx) -> list[dict]:
              f"前者 > {pct(br['rv_from'], 0)} 且后者 < {pct(br['rv_to'], 0)}", None if isnan(float(rv.loc[ctx.t])) else bool(r["rv_cond"])),
         Leaf("MIN(EW,5) 抬高", f"{num(ew_now, 1)} · {br['ew_low_days']} 日前 {num(ew_then, 1)}", f"当日 > {br['ew_low_days']} 日前",
              None if isnan(float(ew_now)) or isnan(float(ew_then)) else bool(r["ew_cond"])),
-        Leaf("两条 60 日线斜率（MS-02-05、MS-02-06）", f"加权 {pct(ir['MS-02-05'], 2, True)} · 等权 {pct(ir['MS-02-06'], 2, True)}", "都 < 0",
-             None if isnan(float(ir["MS-02-05"])) or isnan(float(ir["MS-02-06"])) else bool(r["slope_neg"])),
+        Leaf(f"两条 {bn} 日线斜率（{bs[0]}、{bs[1]}）", f"加权 {pct(ir[bs[0]], 2, True)} · 等权 {pct(ir[bs[1]], 2, True)}", "都 < 0",
+             None if isnan(float(ir[bs[0]])) or isnan(float(ir[bs[1]])) else bool(r["slope_neg"])),
         iv_fall_leaf(ctx),
     ])
     groups.append(dict(key="repair", title="底部修复开始条件", target=None, kind="repair",
-                       effect=(f"⑨ 向 ④ / ⑤ 转换的过渡标记。之后趋势分 ≥ {num(p['trend']['enter']['down'], 2, True)} 且斜率均值 ≥ 0 时直接升为走平档；"
+                       effect=(f"⑨ 向 ④ / ⑤ 转换的过渡标记。之后趋势分 ≥ {num(p['trend']['enter']['down'], 2, True)} 且 {bn} 日线斜率均值 ≥ 0 时直接升为走平档；"
                                f"站上20日线占比跌回 < {pct(br['rollback_breadth20'], 0)}"
                                + (f" 或 IV 分位 > {pct(br['rollback_iv'], 0)}" if uses_iv(ctx) else "") + " 回退。"),
                        applies=lvl == 0 or bool(r["repair"]), node=rep, model=bool(r["repair"]), active=bool(r["repair"])))
@@ -1041,19 +1147,24 @@ def view_breakdown(ctx: Ctx, asof) -> str:
     src_panel = '个股日线（同上），按 <var class="v">U</var><sub>t</sub> / <var class="v">U</var><sup>L</sup><sub>t</sub> 股票池'
     tb, mb = p["trend"]["bands"], p["temperature"]["bands"]
     tl = int(r["trend_lvl"])
+    tc, (n, k, mom) = trend_cols(p), trend_spec(p)
+    sn = trend_sub_names(p)
+    sl = tc["slope"]
+    sl_f = "P0-1" if sl[0].startswith("MS-") else f"MA{n}_t ÷ MA{n}_t−{k} − 1，P0-1 没有这一项"
+    mom_src = "、".join(tc["mom"]) + f" {len(tc['mom'])} 个分位均值（加权 / 等权 × {'、'.join(map(str, mom))} 日涨跌幅）"
     trend_rows = [
-        _row("加权均线位置", "偏离 " + pct(ir["MS-01-02"], 2, True), dv_bar(r["t_wa_ma"]), num(r["t_wa_ma"], 2, True),
-             [("来源指标", "MS-01-02 加权全A相对60日线"), ("映射", f"clip(d ÷ {pct(m['ma_dev'], 0)})"), ("数据来源", src_wa)], trail=_trail(ctx, "t_wa_ma", -1, 1, [0], lambda v: num(v, 2, True))),
-        _row("等权均线位置", "偏离 " + pct(ir["MS-01-06"], 2, True), dv_bar(r["t_ew_ma"]), num(r["t_ew_ma"], 2, True),
-             [("来源指标", "MS-01-06 等权全A相对60日线"), ("映射", f"clip(d ÷ {pct(m['ma_dev'], 0)})"), ("数据来源", src_ew)], trail=_trail(ctx, "t_ew_ma", -1, 1, [0], lambda v: num(v, 2, True))),
-        _row("60日线斜率", "斜率 " + pct(r["slope_mean"], 2, True), dv_bar(r["t_slope"]), num(r["t_slope"], 2, True),
-             [("来源指标", f"MS-02-05、MS-02-06 均值（加权 {pct(ir['MS-02-05'], 2, True)}，等权 {pct(ir['MS-02-06'], 2, True)}）"),
+        _row(sn["t_wa_ma"], "偏离 " + pct(ir[tc["wa_ma"]], 2, True), dv_bar(r["t_wa_ma"]), num(r["t_wa_ma"], 2, True),
+             [("来源指标", f"{tc['wa_ma']} 加权全A相对{n}日线"), ("映射", f"clip(d ÷ {pct(m['ma_dev'], 0)})"), ("数据来源", src_wa)], trail=_trail(ctx, "t_wa_ma", -1, 1, [0], lambda v: num(v, 2, True))),
+        _row(sn["t_ew_ma"], "偏离 " + pct(ir[tc["ew_ma"]], 2, True), dv_bar(r["t_ew_ma"]), num(r["t_ew_ma"], 2, True),
+             [("来源指标", f"{tc['ew_ma']} 等权全A相对{n}日线"), ("映射", f"clip(d ÷ {pct(m['ma_dev'], 0)})"), ("数据来源", src_ew)], trail=_trail(ctx, "t_ew_ma", -1, 1, [0], lambda v: num(v, 2, True))),
+        _row(sn["t_slope"], "斜率 " + pct(r["slope_mean"], 2, True), dv_bar(r["t_slope"]), num(r["t_slope"], 2, True),
+             [("来源指标", f"{sl[0]}、{sl[1]} 均值（加权 {pct(ir[sl[0]], 2, True)}，等权 {pct(ir[sl[1]], 2, True)}）"), ("计算", sl_f),
               ("映射", f"clip(s ÷ {pct(m['slope'], 0)})"), ("数据来源", "同上两项")], trail=_trail(ctx, "t_slope", -1, 1, [0], lambda v: num(v, 2, True))),
-        _row("站上60日线占比", "占比 " + pct(ir["MS-05-02"], 1), dv_bar(r["t_breadth"]), num(r["t_breadth"], 2, True),
-             [("来源指标", "MS-05-02 站上60日线占比"), ("映射", f"clip((b − {pct(m['breadth_mid'], 0)}) ÷ {pct(m['breadth_scale'], 0)})"), ("数据来源", src_panel)], trail=_trail(ctx, "t_breadth", -1, 1, [0], lambda v: num(v, 2, True))),
-        _row("中期动量", "分位均值 " + pct(r["mom_pct"], 1), dv_bar(r["t_mom"]), num(r["t_mom"], 2, True),
-             [("来源指标", "MS-03-01～04 四个分位均值（加权 / 等权 × 两个期限）"),
-              ("映射", f"clip((m − {pct(m['mom_mid'], 0)}) ÷ {pct(m['mom_scale'], 0)})；分位窗口 {W['MS-03-01']} 日"), ("数据来源", "加权全A + 自建等权全A")], trail=_trail(ctx, "t_mom", -1, 1, [0], lambda v: num(v, 2, True))),
+        _row(sn["t_breadth"], "占比 " + pct(ir[tc["breadth"]], 1), dv_bar(r["t_breadth"]), num(r["t_breadth"], 2, True),
+             [("来源指标", f"{tc['breadth']} 站上{n}日线占比"), ("映射", f"clip((b − {pct(m['breadth_mid'], 0)}) ÷ {pct(m['breadth_scale'], 0)})"), ("数据来源", src_panel)], trail=_trail(ctx, "t_breadth", -1, 1, [0], lambda v: num(v, 2, True))),
+        _row(sn["t_mom"], "分位均值 " + pct(r["mom_pct"], 1), dv_bar(r["t_mom"]), num(r["t_mom"], 2, True),
+             [("来源指标", mom_src),
+              ("映射", f"clip((m − {pct(m['mom_mid'], 0)}) ÷ {pct(m['mom_scale'], 0)})；分位窗口 {W[tc['mom'][0]]} 日"), ("数据来源", "加权全A + 自建等权全A")], trail=_trail(ctx, "t_mom", -1, 1, [0], lambda v: num(v, 2, True))),
         _row("趋势分", "五项等权平均", dv_bar(r["trend"]), num(r["trend"], 2, True), None, "tot", trail=_trail(ctx, "trend", -1, 1, list(tb), lambda v: num(v, 2, True))),
     ]
     heat, panic = r["heat"], r["panic"]
@@ -1103,7 +1214,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
             + f"""
   <section id="subitems-trend" class="blk" aria-labelledby="h-bt">
     <header class="blk-h">
-      <div><h3 id="h-bt" class="st"><span class="blk-k">A</span>趋势分</h3><p class="blk-d">&gt; {num(tb[1], 2, True)} 上行 · &lt; {num(tb[0], 2, True)} 下行{tip(E("五项 clip 子打分等权平均（方案 2.1）。"), "趋势分怎么算")}</p></div>
+      <div><h3 id="h-bt" class="st"><span class="blk-k">A</span>趋势分</h3><p class="blk-d">&gt; {num(tb[1], 2, True)} 上行 · &lt; {num(tb[0], 2, True)} 下行{ma_tag(p)}{tip(E("五项 clip 子打分等权平均（方案 2.1）。" + ma_why(p)), "趋势分怎么算")}</p></div>
       <div class="blk-sum"><p class="kpi-v">{num(r["trend"], 2, True)}</p>{band_label("t", tl)}</div>
     </header>
     <div class="b-list b-dv" style="{guide_style("dv", tb)}">
@@ -1292,6 +1403,7 @@ def view_eval(ctx: Ctx, asof) -> str:
             + f"""
   <details class="disc" id="eval-read"><summary>{icon("chevron")}解读须知<span class="st-s">有效区间 {E(ev['first'])} ~ {E(ev['last'])} · p 值偏乐观</span></summary>
     <ul>{read_li}</ul></details>
+  {trend_cmp_html(ctx)}
   <section class="sec" aria-labelledby="db-t">
     <h3 id="db-t" class="st">前段 vs 后段：各格之后 20 日的等权全A 平均收益</h3>
     <p class="legend"><span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><circle class="db-a" cx="5" cy="5" r="3.5"/></svg>前段 {tr[0][:7]} ~ {tr[1][:7]}</span>
@@ -1387,7 +1499,9 @@ def view_method(ctx: Ctx, asof) -> str:
               f"{pe_start} 起才有，此前过热 override 不可能触发。</li>"
               if info.get("lib_cols") and "MS-27-01" in info["lib_cols"] else
               f"<li>个股总市值、归母净利润没有，全A PE 用中证全指官方滚动市盈率代替；PE 分位要满 {min_valid(W['MS-27-01'])} 个有效日，{pe_start} 起才有，此前过热 override 不可能触发。</li>")
-    lag = (f'<p class="note">{icon("info")}个股日线到 {E(panel_end)}，但趋势分里的加权均线位置、60日线斜率和中期动量都用到加权全A，'
+    sn, (n_ma, k_sl, mom) = trend_sub_names(p), trend_spec(p)
+    bn = int(br.get("slope_ma", 60))
+    lag = (f'<p class="note">{icon("info")}个股日线到 {E(panel_end)}，但趋势分里的加权均线位置、{sn["t_slope"]}和{sn["t_mom"]}都用到加权全A，'
            f'它的数据只到 {E(wa_last)}；趋势分要五项齐全才出数，所以状态截至 {E(str(asof))}。</p>'
            if wa_last and panel_end and wa_last < panel_end else "")
     src_rows = [
@@ -1413,10 +1527,10 @@ def view_method(ctx: Ctx, asof) -> str:
   <section class="sec" aria-labelledby="me-rules"><h3 id="me-rules" class="st">规则</h3>
   <ul class="rules">
     <li><b>指标口径</b>：一律按 P0-1 三级指标与符号说明（WA = 中证全指；EW = <var class="v">U</var><sub>t</sub> 等权日收益累乘；<var class="v">U</var><sub>t</sub> 剔除停牌、上市不足 60 个交易日；<var class="v">U</var><sup>L</sup><sub>t</sub> 再剔除 ST 和退市整理期；Pct 为“≤ 当日值”的占比，有效值不足窗口 40% 不出数；分位窗口 {W["MS-10-01"]} 日，换手率 {W["MS-18-01"]} 日，PE {W["MS-27-01"]} 日）。</li>
-    <li><b>趋势分</b>：五项 clip 子打分等权（2.1），&gt; {num(tb[1], 2, True)} 上行，&lt; {num(tb[0], 2, True)} 下行。<b>温度分</b>：{temp_rule}，&lt; {num(mb[0], 2)} 低温，&gt; {num(mb[1], 2)} 高温。</li>
+    <li><b>趋势分</b>：五项 clip 子打分等权（2.1），&gt; {num(tb[1], 2, True)} 上行，&lt; {num(tb[0], 2, True)} 下行；{trend_rule(p)}。<b>温度分</b>：{temp_rule}，&lt; {num(mb[0], 2)} 低温，&gt; {num(mb[1], 2)} 高温。</li>
     <li id="me-sw"><b>状态切换</b>：阈值带（上行退出 &lt; {num(tx["up"], 2, True)}、下行退出 &gt; {num(tx["down"], 2, True)}、高温退出 &lt; {num(mx["high"], 2)}、低温退出 &gt; {num(mx["low"], 2)}）+ 连续确认（趋势 {p["trend"]["confirm_days"]} 日、温度 {p["temperature"]["confirm_days"]} 日，中途回到当前档清零）。</li>
     <li id="me-conf"><b>置信度</b> = min(两维距最近档边界 ÷ {num(cf["scale"], 2)})，截到 [0, 1]；任一维距边界 ≤ {num(cf["transition_band"], 2)} 标过渡态并给出方向。</li>
-    <li><b>底部修复</b>：趋势在下行档、近 {br["hot_lookback"]} 日到过 ⑨，且同时满足站上20日线占比 &gt; {pct(br["breadth20_min"], 0)}、RV 分位 {br["rv_days"]} 日内从 &gt; {pct(br["rv_from"], 0)} 回落到 &lt; {pct(br["rv_to"], 0)}、MIN(EW,5) 抬高、两条 60 日线斜率仍 &lt; 0{repair_iv}；趋势分 ≥ {num(tb[0], 2, True)} 且斜率均值 ≥ 0 时直接升为走平档；站上20日线占比跌回 &lt; {pct(br["rollback_breadth20"], 0)}{rollback_iv} 回退。</li>
+    <li><b>底部修复</b>：趋势在下行档、近 {br["hot_lookback"]} 日到过 ⑨，且同时满足站上20日线占比 &gt; {pct(br["breadth20_min"], 0)}、RV 分位 {br["rv_days"]} 日内从 &gt; {pct(br["rv_from"], 0)} 回落到 &lt; {pct(br["rv_to"], 0)}、MIN(EW,5) 抬高、两条 {bn} 日线斜率仍 &lt; 0{repair_iv}；趋势分 ≥ {num(tb[0], 2, True)} 且 {bn} 日线斜率均值 ≥ 0 时直接升为走平档；站上20日线占比跌回 &lt; {pct(br["rollback_breadth20"], 0)}{rollback_iv} 回退。</li>
   </ul></section>
   <section class="sec" aria-labelledby="me-src"><h3 id="me-src" class="st">数据来源与截止日</h3>
   {table(["数据", "来源", "区间 / 说明"], src_rows, labelledby="me-src")}{lag}</section>
@@ -1432,7 +1546,7 @@ def view_method(ctx: Ctx, asof) -> str:
   <section class="sec" aria-labelledby="me-gap"><h3 id="me-gap" class="st">已知缺口</h3>
   <ul class="rules">
     {gap_iv}{gap_pe}
-    <li>加权全A 只有 {wa_first.year} 年起的数据，所以 120 日动量的 5 年分位 {E(ev["first"][:7])} 才满足 40% 门槛，前段只有约 {num(years(ev["train"]), 1)} 年。</li>
+    <li>加权全A 只有 {wa_first.year} 年起的数据，所以 {max(mom)} 日动量的 5 年分位 {E(ev["first"][:7])} 才满足 40% 门槛，前段只有约 {num(years(ev["train"]), 1)} 年。</li>
   </ul></section>
   <section class="sec" aria-labelledby="me-links"><h3 id="me-links" class="st">报告与代码</h3>
   <ul class="links">

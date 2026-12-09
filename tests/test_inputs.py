@@ -1,7 +1,58 @@
 import numpy as np
 import pandas as pd
+import pytest
 
-from mstate.inputs import _avg_corr, _listed_days, limit_pct, round_cents
+from mstate.config import load_params
+from mstate.inputs import _avg_corr, _listed_days, add_trend, limit_pct, round_cents
+
+
+class _FakeData:
+    def __init__(self, wa):
+        self.wa = wa
+
+    def bars(self, code):
+        assert code == "000985"
+        return pd.DataFrame({"close": self.wa})
+
+
+def _trend_inputs(T=120, pre=40, seed=5):
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2020-01-01", periods=T + pre)
+    wa = pd.Series(3000 * np.exp(np.cumsum(rng.normal(0, 0.01, T + pre))), index=idx)
+    ind = pd.DataFrame(index=idx[pre:])               # 指标表从 pre 天之后开始，加权全A 有更早的历史
+    ind["EW"] = 1000 * np.exp(np.cumsum(rng.normal(0, 0.012, T)))
+    ind["MS-05-01"] = 0.5
+    ind["MS-01-02"] = 123.0                           # 已有的列不动
+    return wa, ind
+
+
+def test_add_trend_formulas_20d():
+    """趋势分 20 日线（经理 12-09 通知，用户 12-09 定 20 / 5 / [20]）要用的列，公式同 P0-1：
+    偏离 = X ÷ MA20 − 1；斜率 = MA20_t ÷ MA20_{t−5} − 1；涨跌幅 = X_t ÷ X_{t−20} − 1。加权全A 用指标表起点前的历史。"""
+    p = load_params()
+    wa, ind = _trend_inputs()
+    out = add_trend(ind.copy(), _FakeData(wa), p)
+    ew = ind["EW"]
+    for side, x, dev, sl, ret in (("WA", wa, "MS-01-01", "TS-WA-20-5", "OS-01-05"), ("EW", ew, "MS-01-05", "TS-EW-20-5", "OS-01-06")):
+        ma = x.rolling(20).mean()
+        exp = {dev: x / ma - 1, sl: ma / ma.shift(5) - 1, ret: x / x.shift(20) - 1}
+        for c, e in exp.items():
+            got, want = out[c], e.reindex(ind.index)
+            assert np.allclose(got.to_numpy(), want.to_numpy(), equal_nan=True, rtol=0, atol=1e-12), c
+    assert out["MS-01-01"].notna().all()               # 加权全A 有前 40 天历史：第一天就有 20 日线
+    assert out["MS-01-05"].iloc[:19].isna().all() and out["MS-01-05"].iloc[19:].notna().all()
+    assert (out["MS-01-02"] == 123.0).all()
+    # 截掉后面的日子不改变前面的值（不带未来信息）
+    cut = add_trend(ind.iloc[:80].copy(), _FakeData(wa.iloc[:120]), p)
+    for c in ("MS-01-01", "MS-01-05", "TS-WA-20-5", "TS-EW-20-5", "OS-01-05", "OS-01-06"):
+        assert np.allclose(cut[c].to_numpy(), out[c].iloc[:80].to_numpy(), equal_nan=True, rtol=0, atol=0), c
+
+
+def test_add_trend_needs_breadth():
+    p = load_params()
+    wa, ind = _trend_inputs()
+    with pytest.raises(ValueError):
+        add_trend(ind.drop(columns=["MS-05-01"]), _FakeData(wa), p)
 
 
 def test_avg_corr_equals_pairwise_mean():

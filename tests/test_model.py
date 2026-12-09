@@ -3,22 +3,26 @@ import pandas as pd
 import pytest
 
 from mstate.config import load_params
-from mstate.model import Band, candidate, cell_no, label, run, scores, with_params
+from mstate.model import (ORIGINAL_TREND, Band, br_slope_cols, candidate, cell_no, label, run, scores, trend_cols, trend_sub_names,
+                          used_codes, with_params)
 from mstate.pct import rolling_pct, rolling_pct_slow
 
-P = load_params()
+LIVE = load_params()   # 现行参数：趋势分 20 日线（经理 12-09 通知，用户 12-09 定）
+# 下面原有的用例照方案原文的 60 日线写列名，所以用原文参数跑；20 日线另有用例
+P = with_params(LIVE, **{f"trend.{k}": v for k, v in ORIGINAL_TREND.items()})
 
 
 def frames(T=60, **kw):
-    """合成输入：默认走平·常温、没有任何 override。kw 里给列名 → 常数或数组。"""
+    """合成输入：默认走平·常温、没有任何 override。kw 里给列名 → 常数或数组。60 日、20 日两套趋势列都给。"""
     idx = pd.bdate_range("2020-01-01", periods=T)
     ind = pd.DataFrame(index=idx)
     for c, v in {"MS-01-02": 0.0, "MS-01-06": 0.0, "MS-02-05": 0.0, "MS-02-06": 0.0, "MS-05-02": 0.5,
+                 "MS-01-01": 0.0, "MS-01-05": 0.0, "TS-WA-20-5": 0.0, "TS-EW-20-5": 0.0,
                  "MS-05-01": 0.5, "MS-08-03": 0.0, "OS-04-03": 0.05, "OS-01-09": -0.10, "EW_MIN5": 1000.0,
                  "OS-07-01": 0.0, "OS-08-01": 0.0}.items():
         ind[c] = v
     pct = pd.DataFrame(index=idx)
-    for c in ["MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04", "MS-10-01", "MS-11-01", "OS-13-02", "OS-04-02",
+    for c in ["MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04", "OS-01-05", "OS-01-06", "MS-10-01", "MS-11-01", "OS-13-02", "OS-04-02",
               "MS-18-01", "MS-27-01", "MS-04-01", "OS-04-03"]:
         pct[c] = 0.5
     for k, v in kw.items():
@@ -254,3 +258,75 @@ def test_pct_definition_and_gate():
 def test_with_params():
     q = with_params(P, **{"trend.confirm_days": 1})
     assert q["trend"]["confirm_days"] == 1 and P["trend"]["confirm_days"] == 5
+
+
+# ---------------------------------------------------------------- 趋势分 20 日线（经理 12-09 通知，用户 12-09 定 20 / 5 / [20]）
+def test_trend_spec_live_and_original():
+    t = LIVE["trend"]
+    assert (t["ma"], t["slope_lag"], t["mom"]) == (20, 5, [20])
+    assert trend_cols(LIVE) == {"wa_ma": "MS-01-01", "ew_ma": "MS-01-05", "slope": ["TS-WA-20-5", "TS-EW-20-5"],
+                                "breadth": "MS-05-01", "mom": ["OS-01-05", "OS-01-06"]}
+    assert trend_cols(P) == {"wa_ma": "MS-01-02", "ew_ma": "MS-01-06", "slope": ["MS-02-05", "MS-02-06"],
+                             "breadth": "MS-05-02", "mom": ["MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04"]}
+    assert trend_sub_names(LIVE)["t_slope"] == "20日线斜率" and trend_sub_names(P)["t_mom"] == "中期动量"
+    # 底部修复的斜率照原文看 60 日线，两套参数都一样
+    assert br_slope_cols(LIVE) == br_slope_cols(P) == ["MS-02-05", "MS-02-06"]
+
+
+def test_scores_follow_trend_ma():
+    """20 日参数只读 20 日的列：60 日的列取什么值都不影响趋势分。"""
+    kw = {"MS-01-01": 0.01, "MS-01-05": -0.01, "TS-WA-20-5": 0.005, "TS-EW-20-5": 0.005, "MS-05-01": 0.6,
+          "pct:OS-01-05": 0.6, "pct:OS-01-06": 0.8}
+    a = scores(*frames(5, **kw), LIVE).iloc[0]
+    assert a["t_wa_ma"] == pytest.approx(0.5) and a["t_ew_ma"] == pytest.approx(-0.5)
+    assert a["t_slope"] == pytest.approx(0.5) and a["t_breadth"] == pytest.approx(0.5)
+    assert a["mom_pct"] == pytest.approx(0.7) and a["t_mom"] == pytest.approx(1.0)
+    b = scores(*frames(5, **kw, **{"MS-01-02": 0.9, "MS-01-06": -0.9, "MS-02-05": 0.3, "MS-02-06": -0.3, "MS-05-02": 0.0,
+                                   "pct:MS-03-01": 0.0, "pct:MS-03-04": 1.0}), LIVE).iloc[0]
+    for c in ("t_wa_ma", "t_ew_ma", "t_slope", "t_breadth", "t_mom", "trend"):
+        assert a[c] == pytest.approx(b[c]), c
+    # 6.2 用的斜率均值来自 60 日线，与趋势分的斜率分开
+    assert b["br_slope_mean"] == pytest.approx(0.0) and b["slope_mean"] == pytest.approx(0.005)
+
+
+def test_bottom_repair_ignores_trend_ma():
+    """趋势分用 20 日线时，底部修复的「两条 60 日线斜率 < 0」仍看 MS-02-05/06：20 日线斜率已转正也照样触发。"""
+    T = 40
+    ind, pct = _repair_frames(T)
+    v = np.r_[np.full(10, -0.6), np.full(T - 10, -0.5)]
+    ind["MS-01-01"], ind["MS-01-05"] = v * 0.02, v * 0.02
+    ind["TS-WA-20-5"] = ind["TS-EW-20-5"] = 0.001            # 20 日线斜率为正（子打分 +0.1），趋势分仍在下行档
+    pct["OS-01-05"] = pct["OS-01-06"] = 0.5 + v * 0.2
+    ind["MS-05-01"] = np.r_[np.full(12, 0.1), np.full(T - 12, 0.35)]
+    for c in ("MS-15-01", "MS-15-02", "MS-15-04"):
+        pct[c] = np.r_[np.full(9, 0.99), np.linspace(0.85, 0.30, T - 9)]
+    out = run(ind, pct, LIVE)
+    assert out["cell"].iloc[5] == 9
+    starts = out.index[out["events"].str.contains("底部修复开始", na=False)]
+    assert len(starts) == 1 and starts[0] == out.index[12]
+    # 60 日线斜率转正：条件不满足，不开始（证明看的是 60 日线）
+    ind2 = ind.copy()
+    ind2["MS-02-05"] = ind2["MS-02-06"] = 0.001
+    assert not run(ind2, pct, LIVE)["events"].str.contains("底部修复开始", na=False).any()
+
+
+def test_no_lookahead_live():
+    rng = np.random.default_rng(2)
+    T = 200
+    ind, pct = frames(T)
+    for c in ["MS-01-01", "MS-01-05", "TS-WA-20-5", "TS-EW-20-5"]:
+        ind[c] = np.cumsum(rng.normal(0, 0.003, T))
+    for c in pct.columns:
+        pct[c] = rng.uniform(0, 1, T)
+    full = run(ind, pct, LIVE)
+    part = run(ind.iloc[:150], pct.iloc[:150], LIVE)
+    pd.testing.assert_frame_equal(full.iloc[:150], part, check_dtype=False)
+
+
+def test_used_codes_follow_trend_ma():
+    """08 页「v3.1 用到」：20 日线时，只留作对照的 60 日趋势列不算用到；底部修复照原文用的 60 日线斜率、站上20日线占比仍算。"""
+    cols = ["MS-01-01", "MS-01-02", "MS-01-05", "MS-01-06", "MS-02-05", "MS-02-06", "MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04",
+            "MS-05-01", "MS-05-02", "OS-01-05", "OS-01-06", "TS-WA-20-5", "TS-EW-20-5", "MS-10-01", "OS-01-09", "MS-27-01"]
+    u = used_codes(LIVE, cols)
+    assert u == set(cols) - {"MS-01-02", "MS-01-06", "MS-03-01", "MS-03-02", "MS-03-03", "MS-03-04", "MS-05-02"}
+    assert used_codes(P, cols) == set(cols)

@@ -28,6 +28,8 @@ PCT_WINDOWS = {
     "MS-18-01": 756, "MS-27-01": 2520,
     "OS-04-02": 1260, "OS-04-03": 1260, "OS-13-02": 1260,
     "MS-15-01": 1260, "MS-15-02": 1260, "MS-15-04": 1260,   # 期权 IV（用户 12-09 要求接进温度分；数据来自指标库，见 bridge.py）
+    # 趋势分动量改 20 日涨跌幅时用（经理 12-09 通知改 20 日线；P0-1 分位窗口 1260）；表里没有的列不出分位
+    "OS-01-05": 1260, "OS-01-06": 1260, "OS-01-16": 1260, "OS-01-19": 1260,
 }
 
 
@@ -284,6 +286,29 @@ def compute(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFrame,
     info["etf_used"] = used
     info["wa_last"] = ib["WA"].last_valid_index()
     return ind, info
+
+
+def add_trend(ind: pd.DataFrame, data: Data, p: dict) -> pd.DataFrame:
+    """趋势分按 params.yaml 的均线长度、斜率回看、动量期限要用、指标表里还没有的列（经理 12-09 通知改 20 日线）。
+    已有的列不动（原文的 60 日各列照旧，底部修复、基准和对照要用）。公式与 P0-1 及 index_block 相同：
+    加权全A 带起点前 400 天的历史算均线（与 index_block 一致），等权全A 从个股面板起点算（与 MS-01-06 一致）。"""
+    from .model import BREADTH, MA_DEV, RET, slope_code, trend_spec
+    n, k, mom = trend_spec(p)
+    if BREADTH[n] not in ind:
+        raise ValueError(f"站上{n}日线占比没有算（个股面板只算 20、60 日）")
+    wa = data.bars("000985")["close"].astype("float64")
+    wa = wa[wa.index >= ind.index[0] - pd.Timedelta(days=400)]
+    new = {}
+    for side, x in (("WA", wa), ("EW", ind["EW"])):
+        ma = x.rolling(n, min_periods=n).mean()
+        new[MA_DEV[side][n]] = x / ma - 1
+        new[slope_code(side, n, k)] = ma / ma.shift(k) - 1
+        for h in mom:
+            new[RET[side][h]] = x / x.shift(h) - 1
+    for c, v in new.items():
+        if c not in ind:
+            ind[c] = v.reindex(ind.index)
+    return ind
 
 
 def percentiles(ind: pd.DataFrame) -> pd.DataFrame:

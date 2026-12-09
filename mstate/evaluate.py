@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .model import CIRCLED, SEMANTIC, label, neutral_name, run, with_params
+from .model import CIRCLED, ORIGINAL_TREND, SEMANTIC, label, neutral_name, run, trend_spec, with_params
 
 KEY_DATES = [
     ("2016-01-28", "熔断后低点"),
@@ -227,6 +227,148 @@ def sensitivity(ind, pct, p, f20, train, test, log=print) -> dict:
     }
 
 
+# ---------------------------------------------------------------- 趋势分均线长度对照（经理 12-09 通知 60 日线滞后、改 20 日线）
+ORIGINAL_MAP = {"ma_dev": 0.02, "slope": 0.01, "breadth_scale": 0.20, "mom_scale": 0.20}   # 方案原文 2.1 的映射常数
+SEARCH = {"ma_dev": [0.01, 0.015, 0.02, 0.03, 0.04], "slope": [0.005, 0.01, 0.015, 0.02],
+          "breadth_scale": [0.10, 0.15, 0.20, 0.25], "mom_scale": [0.10, 0.15, 0.20, 0.25]}   # 用户 12-09：常数多试几组
+TURN = 0.15   # 找顶和底：加权全A 从上一个极值反向走了 15% 以上，就把那个极值记为一个顶或底（我定，只用于事后量滞后）
+
+
+def _with(p, spec=None, mp=None) -> dict:
+    ch = {}
+    for k, v in (spec or {}).items():
+        ch[f"trend.{k}"] = v
+    for k, v in (mp or {}).items():
+        ch[f"trend.map.{k}"] = v
+    return with_params(p, **ch)
+
+
+def turning_points(px: pd.Series, thr: float = TURN) -> list[tuple[pd.Timestamp, str]]:
+    """折线法找顶和底（事后才知道，只用来量趋势档的滞后，不进判定）。"""
+    x = px.dropna()
+    pts, mode = [], None
+    if x.empty:
+        return pts
+    hi_t = lo_t = x.index[0]
+    hi_v = lo_v = float(x.iloc[0])
+    for t, v in x.items():
+        v = float(v)
+        if mode != "down" and v > hi_v:
+            hi_t, hi_v = t, v
+        if mode != "up" and v < lo_v:
+            lo_t, lo_v = t, v
+        if mode != "down" and v <= hi_v * (1 - thr):
+            pts.append((hi_t, "顶"))
+            mode, lo_t, lo_v = "down", t, v
+        elif mode != "up" and v >= lo_v * (1 + thr):
+            pts.append((lo_t, "底"))
+            mode, hi_t, hi_v = "up", t, v
+    return pts
+
+
+def turn_lags(out: pd.DataFrame, pts) -> list[dict]:
+    """每个顶或底之后，趋势档要过几个交易日才进入对应方向（底 → 上行，顶 → 下行）；到下一个顶或底还没进入记为空。
+    另记离开原方向（底时离开下行、顶时离开上行）用了几天；那天本来就不在原方向记 0。"""
+    lv, idx = out["trend_lvl"], out.index
+    res = []
+    for j, (t, kind) in enumerate(pts):
+        end = pts[j + 1][0] if j + 1 < len(pts) else idx[-1]
+        seg = lv.loc[t:end].dropna()
+        if seg.empty or pd.isna(lv.get(t)):
+            continue
+        old, new = (0, 2) if kind == "底" else (2, 0)
+        leave, enter = seg.index[seg != old], seg.index[seg == new]
+        i0 = idx.get_loc(t)
+        res.append({"date": str(t.date()), "kind": kind,
+                    "leave": int(idx.get_loc(leave[0]) - i0) if len(leave) else None,
+                    "enter": int(idx.get_loc(enter[0]) - i0) if len(enter) else None})
+    return res
+
+
+def _lag_sum(lags) -> dict:
+    r = {}
+    for kind in ("底", "顶"):
+        e = [x["enter"] for x in lags if x["kind"] == kind]
+        got = [v for v in e if v is not None]
+        r[kind] = {"n": len(e), "missed": len(e) - len(got), "median": float(np.median(got)) if got else None,
+                   "mean": float(np.mean(got)) if got else None}
+    return r
+
+
+def variant_metrics(o: pd.DataFrame, f: dict, b: pd.Series, train, test, pts) -> dict:
+    r = {}
+    for name, seg in (("前段", train), ("后段", test)):
+        oo = o.loc[seg[0]:seg[1]].dropna(subset=["cell"])
+        y = f[20].reindex(oo.index)
+        up, dn = y[oo["trend_lvl"] == 2].mean(), y[oo["trend_lvl"] == 0].mean()
+        st = switch_stats(o["cell"], seg)
+        r[name] = {**{f"eta2_{h}": eta2(s.reindex(oo.index), oo["cell"]) for h, s in f.items()},
+                   "sw": st["per_year"], "flip": st["flip_back_5d"],
+                   "trend_sw": float(oo["trend_switch"].astype(bool).sum() / (len(oo) / 244)) if len(oo) else np.nan,
+                   "up20": float(up), "down20": float(dn), "spread20": float(up - dn),
+                   "share_up": float((oo["trend_lvl"] == 2).mean()), "share_down": float((oo["trend_lvl"] == 0).mean())}
+    r["ic20"] = oos_ic(o, b, {20: f[20]}, train, test)[20]["ic_model"]
+    r["lags"] = turn_lags(o, pts)
+    r["lag"] = _lag_sum(r["lags"])
+    return r
+
+
+def trend_search(ind, pct, p, f, b, train, test, pts, log=print) -> dict:
+    """映射常数寻优（用户 12-09：多试几组）：照第八章只在前段定。目标同 sensitivity()：前段 20 日 η² 最大，
+    且前段每年切换次数不多于同一均线长度下的原文常数。前段排名前十的组合再看后段，供经理定（修改建议）。"""
+    base = run(ind, pct, _with(p, mp=ORIGINAL_MAP))
+    base_sw = switch_stats(base["cell"], train)["per_year"]
+    rows = []
+    for vals in itertools.product(*SEARCH.values()):
+        mp = dict(zip(SEARCH, vals))
+        o = run(ind, pct, _with(p, mp=mp))
+        tr = o.loc[train[0]:train[1]].dropna(subset=["cell"])
+        rows.append({**mp, "eta2_train": eta2(f[20].reindex(tr.index), tr["cell"]),
+                     "sw_train": switch_stats(o["cell"], train)["per_year"]})
+    df = pd.DataFrame(rows)
+    ok = df[df["sw_train"] <= base_sw + 1e-9].sort_values("eta2_train", ascending=False)
+    top = []
+    for _, r in ok.head(10).iterrows():
+        mp = {k: float(r[k]) for k in SEARCH}
+        m = variant_metrics(run(ind, pct, _with(p, mp=mp)), f, b, train, test, pts)
+        top.append({**mp, "前段": m["前段"], "后段": m["后段"], "ic20": m["ic20"], "lag": m["lag"],
+                    "is_original": all(abs(mp[k] - ORIGINAL_MAP[k]) < 1e-12 for k in SEARCH)})
+    log(f"常数寻优：{len(df)} 组，前段切换不多于原文常数的 {len(ok)} 组")
+    return {"n": int(len(df)), "n_ok": int(len(ok)), "base_sw_train": base_sw, "grid": {k: v for k, v in SEARCH.items()},
+            "top": top, "best": top[0] if top else None}
+
+
+def trend_compare(ind, pct, p, f, b, train, test, first, last, log=print, search: bool = True) -> dict:
+    """三组对照：60 日 · 方案原文；现行均线长度 · 原文常数；现行均线长度 · 前段寻优常数。
+    各组出数的起点不同（20 日动量比 120 日动量早出分位），对照一律从各组都有判断的那天算起，前段也从那天起。"""
+    n, k, mom = trend_spec(p)
+    vs = [("orig", f"{ORIGINAL_TREND['ma']} 日 · 方案原文", _with(p, ORIGINAL_TREND, ORIGINAL_MAP)),
+          ("cur", f"{n} 日 · 原文常数", _with(p, mp=ORIGINAL_MAP))]
+    outs = {key: run(ind, pct, q) for key, _, q in vs}
+    c0 = max(o.dropna(subset=["cell"]).index[0] for o in outs.values())
+    tr = (str(max(pd.Timestamp(train[0]), c0).date()), train[1])
+    x = ind["WA"].loc[c0:last]
+    pts = [(t, kd) for t, kd in turning_points(x) if t != x.index[0]]   # 起点那天不算顶或底
+    res = {"turn_thr": TURN, "turns": [{"date": str(t.date()), "kind": kd} for t, kd in pts],
+           "window": {"start": str(c0.date()), "train": list(tr), "test": list(test)},
+           "spec": {"ma": n, "slope_lag": k, "mom": mom}, "original": dict(ORIGINAL_TREND), "original_map": ORIGINAL_MAP,
+           "live_map": {kk: p["trend"]["map"][kk] for kk in ORIGINAL_MAP}}
+    if search:
+        log("趋势分映射常数寻优…")
+        res["search"] = trend_search(ind, pct, p, f, b, tr, test, pts, log)
+        best = res["search"]["best"]
+        if best:
+            q = _with(p, mp={kk: best[kk] for kk in SEARCH})
+            vs.append(("best", f"{n} 日 · 前段寻优常数", q))
+            outs["best"] = run(ind, pct, q)
+    res["variants"] = []
+    for key, name, q in vs:
+        m = variant_metrics(outs[key], f, b, tr, test, pts)
+        res["variants"].append({"key": key, "name": name, "map": {kk: q["trend"]["map"][kk] for kk in ORIGINAL_MAP},
+                                "spec": dict(zip(("ma", "slope_lag", "mom"), trend_spec(q))), **m})
+    return res
+
+
 def key_dates(out: pd.DataFrame) -> list[dict]:
     res = []
     for d, note in KEY_DATES + [(str(out.dropna(subset=["cell"]).index[-1].date()), "最新")]:
@@ -333,4 +475,7 @@ def evaluate(ind: pd.DataFrame, pct: pd.DataFrame, out: pd.DataFrame, p: dict, l
     if grid:
         log("前段参数敏感性…")
         res["sensitivity"] = sensitivity(ind, pct, p, f[20], train, test, log)
+    if 20 in f and 5 in f:
+        log("趋势分均线长度对照…")
+        res["trend"] = trend_compare(ind, pct, p, f, b, train, test, res["first"], res["last"], log, search=grid)
     return res
