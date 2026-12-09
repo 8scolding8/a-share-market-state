@@ -217,7 +217,7 @@ def _key_points(lf: LowFreq, sigs, mon) -> tuple[str, str]:
                           f'<span>已满期 {_wins(c["已满期120"], c["胜率120"]).replace(" · ", " · 胜率 ")} {_q("下跌中途也会触发")}</span>'))
     neg = sum(_f(s["保守下界120"]) <= 0 for s in top)
     pts.append(f'<li><b>顶部</b>：{len(top)} 条候选里 {neg} 条的 120 日保守下界不为正，都在上涨中途就触发，按现有指标做不出能用的低频顶部信号。</li>')
-    facts.append(("顶部", f'<span>{neg} / {len(top)} 条 120 日保守下界不为正 {_q("做不出能用的顶部信号")}</span>'))
+    facts.append(("顶部", f'<span>{neg} / {len(top)} 条 120 日保守下界不为正 {_q("现有指标做不出能用的顶部信号")}</span>'))
     bp = min(sigs, key=lambda s: _key(s.get("整体校正p120")) if not isnan(_f(s.get("整体校正p120"))) else 9)
     pts.append(f'<li><b>证据强度</b>：每条信号只有几次到二十几次触发。按一共检验了多少条做整体校正后，最好的一条（{E(bp["编号"])}）校正 p＝{num(_f(bp["整体校正p120"]), 2)}，'
                f'没有一条显著。所以这份清单是值得跟踪的候选，不是已经证实的规则。</li>')
@@ -427,7 +427,7 @@ def view_lowfreq(lf: LowFreq, n: str, view_header) -> str:
   <section class="sec" aria-labelledby="lq-mx"><h3 id="lq-mx" class="st">指标矩阵<span class="lq-n">点图看原图 · 60 日的两张在「文件下载」</span></h3>
   {_figs(lf)}</section>
   <section class="sec" aria-labelledby="lq-fail"><h3 id="lq-fail" class="st">失败案例与失效条件</h3>
-  <p class="fig-sum md-ln"><span>失败 = 亏损或期间最大不利幅度超过 15%</span><span>价格类集中失败：</span><span>2008 年初到年中 · 2011 年 · 2015-06 到 07 · 2018 年上半年</span><span>{_q("只有估值是否便宜有区分度")}{tip(E(t_fail), "失败怎么算")}</span></p>
+  <p class="fig-sum md-ln"><span>失败 = 亏损或期间最大不利幅度超过 15%</span><span>价格类集中失败：</span><span>2008 年初到年中 · 2011 年 · 2015-06 到 07 · 2018 年上半年</span><span>{_q("失效条件里只有估值有区分度")}{tip(E(t_fail), "失败怎么算")}</span></p>
   {_fail_table(lf)}</section>
   <section class="sec" aria-labelledby="lq-me"><h3 id="lq-me" class="st">做法</h3>
   {_method(lf, sigs, combos)}</section>
