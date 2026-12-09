@@ -34,6 +34,16 @@ def raw_dir(extra: Path) -> Path:
     return Path(extra) / "tushare" / "raw"
 
 
+def hist_dir(extra: Path) -> Path:
+    """更早的 tushare 数据（scripts/fetch_hist.py：2002–2004 每日指标、2000–2003 财报、2000–2003 GDP；用户 12-09 要求补历史）。"""
+    return Path(extra) / "hist-ts" / "raw"
+
+
+def _read_fin(extra: Path, name: str) -> pd.DataFrame:
+    ps = [p for p in (raw_dir(extra) / "fin" / name, hist_dir(extra) / "fin" / name) if p.exists()]
+    return pd.concat([pd.read_parquet(p) for p in ps], ignore_index=True)
+
+
 def available(extra: Path) -> bool:
     r = raw_dir(extra)
     return (r / "fin" / "income_vip.parquet").exists() and (r / "fin" / "balancesheet_vip.parquet").exists() \
@@ -51,9 +61,9 @@ def _ymd(s: pd.Series) -> pd.Series:
 # ---------------------------------------------------------------- 个股每日总市值、股息率
 def daily_panel(extra: Path, dates: pd.DatetimeIndex, codes: pd.Index) -> tuple[np.ndarray | None, np.ndarray | None, dict]:
     """T×N 的总市值（元）和股息率 TTM（%）。"""
-    d = raw_dir(extra) / "daily_basic"
+    ds = (raw_dir(extra) / "daily_basic", hist_dir(extra) / "daily_basic")
     parts = [pd.read_parquet(p, columns=["ts_code", "trade_date", "total_mv", "dv_ttm"])
-             for y in range(dates[0].year, dates[-1].year + 1) if (p := d / f"{y}.parquet").exists()]
+             for y in range(dates[0].year, dates[-1].year + 1) for d in ds if (p := d / f"{y}.parquet").exists()]
     if not parts:
         return None, None, {"error": "缺 daily_basic"}
     x = pd.concat(parts, ignore_index=True)
@@ -137,7 +147,7 @@ def asof_wide(ev: pd.DataFrame, dates: pd.DatetimeIndex, codes: pd.Index) -> np.
 # ---------------------------------------------------------------- GDP
 def gdp4(extra: Path, dates: pd.DatetimeIndex) -> tuple[pd.Series, dict]:
     """t 日已公布的最近四个季度名义 GDP 之和（元）。"""
-    g = pd.read_parquet(raw_dir(extra) / "fin" / "cn_gdp.parquet", columns=["quarter", "gdp"])
+    g = _read_fin(extra, "cn_gdp.parquet")[["quarter", "gdp"]].drop_duplicates("quarter", keep="first")
     g = g.assign(y=g["quarter"].str[:4].astype(int), q=g["quarter"].str[-1].astype(int),
                  cum=pd.to_numeric(g["gdp"], errors="coerce")).sort_values(["y", "q"])
     g["qv"] = g["cum"] - g.groupby("y")["cum"].shift(1).fillna(0)
@@ -177,9 +187,8 @@ def compute(extra: Path, dates: pd.DatetimeIndex, codes: pd.Index, UA: np.ndarra
     MV, DV, info["daily_basic"] = daily_panel(extra, dates, codes)
     if MV is None:
         return {}, info
-    r = raw_dir(extra) / "fin"
-    inc, info["income"] = clean_fin(pd.read_parquet(r / "income_vip.parquet"), "n_income_attr_p")
-    bs, info["balance"] = clean_fin(pd.read_parquet(r / "balancesheet_vip.parquet"), "total_hldr_eqy_exc_min_int")
+    inc, info["income"] = clean_fin(_read_fin(extra, "income_vip.parquet"), "n_income_attr_p")
+    bs, info["balance"] = clean_fin(_read_fin(extra, "balancesheet_vip.parquet"), "total_hldr_eqy_exc_min_int")
     log("归母净利润 TTM …")
     NI = asof_wide(ttm_events(inc), dates, codes)
     BV = asof_wide(latest_events(bs), dates, codes)

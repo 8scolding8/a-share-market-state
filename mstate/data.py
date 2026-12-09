@@ -6,11 +6,17 @@
   series/{field}.parquet       序列：period_end, release_date, value（按公布日取数，避免前视）
   meta/stocks.parquet          股票列表：code, name, list_date, delist_date, board, is_st_now
   fundamentals/{code}.parquet  baostock 个股日度：date, is_st, pe_ttm, pb_mrq, trading（scripts/fetch_fundamentals.py）
+  hist/                        更早的历史（scripts/build_hist.py 由 tushare 生成，用户 12-09 要求补历史）：
+                               panel_*.parquet 接缝（source.json 的 seam）以前的个股宽表，含交易所前收盘 preclose；
+                               fund_*.parquet 现有 fundamentals 以前的 ST、市净率；bars/{code}.parquet 现有日线以前的指数日线；
+                               meta_extra.parquet 现有名单里没有的代码
 
-宽表缓存写在 cache/ms_*.parquet（只追加新日期），不改动原有文件。
+宽表缓存写在 cache/ms_*.parquet（只追加新日期），不改动原有文件。hist/ 只在读的时候接到前面，接缝以后的数一格不换。
 """
 from __future__ import annotations
 
+import json
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -21,16 +27,39 @@ FUND_FIELDS = ("is_st", "pb_mrq", "pe_ttm")
 
 
 class Data:
-    def __init__(self, root: str | Path):
+    def __init__(self, root: str | Path, use_hist: bool = True):
         self.root = Path(root).expanduser()
         if not (self.root / "stocks").is_dir():
             raise FileNotFoundError(f"数据目录不对：{self.root}（缺 stocks/）")
         (self.root / "cache").mkdir(exist_ok=True)
+        src = self.root / "hist" / "source.json"
+        self.hist = json.loads(src.read_text("utf-8")) if use_hist and src.exists() else None
+
+    # ------------------------------------------------------------ 历史接缝
+    def _hist_join(self, cur: pd.DataFrame, name: str, before: pd.Timestamp, hdates: pd.DatetimeIndex) -> pd.DataFrame:
+        """hist/{name}.parquet 里 before 以前的行 + cur 里 before 当天起的行；hist 没有这张表时前段为空。"""
+        p = self.root / "hist" / f"{name}.parquet"
+        h = pd.read_parquet(p) if p.exists() else pd.DataFrame(index=hdates)
+        h = h[h.index < before]
+        c = cur[cur.index >= before]
+        cols = c.columns.union(h.columns)
+        v = np.vstack([h.reindex(columns=cols).to_numpy(dtype="float32"), c.reindex(columns=cols).to_numpy(dtype="float32")])
+        out = pd.DataFrame(v, index=pd.DatetimeIndex(h.index.append(c.index), name="date"), columns=pd.Index(cols, name=None))
+        return out
+
+    def _hist_dates(self, name: str) -> pd.DatetimeIndex:
+        return pd.read_parquet(self.root / "hist" / f"{name}.parquet", columns=[]).index
 
     # ------------------------------------------------------------ 元数据 / 日线 / 序列
     def meta(self) -> pd.DataFrame:
         m = self.root / "meta" / "stocks.parquet"
         df = pd.read_parquet(m)
+        if self.hist is not None and (p := self.root / "hist" / "meta_extra.parquet").exists():
+            ex = pd.read_parquet(p)
+            ex = ex[~ex["code"].astype(str).isin(set(df["code"].astype(str)))].reindex(columns=df.columns)
+            with warnings.catch_warnings():     # 两边的日期列下面统一 to_datetime，拼接时的列类型推断不影响结果
+                warnings.simplefilter("ignore", FutureWarning)
+                df = pd.concat([df, ex], ignore_index=True)
         df["code"] = df["code"].astype(str)
         df["list_date"] = pd.to_datetime(df["list_date"])
         df["delist_date"] = pd.to_datetime(df["delist_date"])
@@ -39,6 +68,11 @@ class Data:
     def bars(self, code: str) -> pd.DataFrame:
         df = pd.read_parquet(self.root / "bars" / f"{code}.parquet")
         df = df.drop_duplicates("date", keep="last").set_index("date").sort_index()
+        if self.hist is not None and (p := self.root / "hist" / "bars" / f"{code}.parquet").exists():
+            h = pd.read_parquet(p).drop_duplicates("date", keep="last").set_index("date").sort_index()
+            with warnings.catch_warnings():     # 现有日线比 hist 多的列在 hist 段为空，列类型取现有那份
+                warnings.simplefilter("ignore", FutureWarning)
+                df = pd.concat([h[h.index < df.index.min()].reindex(columns=df.columns), df])
         if "volume" in df:
             df = df[~(df["volume"] == 0)]  # 成交量为 0 的占位行不是交易日
         return df
@@ -116,13 +150,31 @@ class Data:
             import os
             for p in mine.values():
                 os.utime(p, (0, 0))
-        return self._wide_cached("stocks", PANEL_FIELDS, "ms_panel", "float32")
+        P = self._wide_cached("stocks", PANEL_FIELDS, "ms_panel", "float32")
+        # preclose：交易所前收盘价，只有 hist 段有；现有段为空，除权参考价照旧由前收、派现、送转算
+        P["preclose"] = pd.DataFrame(np.nan, index=P["close"].index, columns=P["close"].columns, dtype="float32")
+        if self.hist is None:
+            return P
+        seam, hd = pd.Timestamp(self.hist["seam"]), self._hist_dates("panel_close")
+        return {f: self._hist_join(w, f"panel_{f}", seam, hd) for f, w in P.items()}
+
+    def stock_wide(self, fields: tuple[str, ...]) -> dict[str, pd.DataFrame]:
+        """个股日线里的其他字段（如最高价）的宽表，接上 hist 段。"""
+        W = self._wide_cached("stocks", fields, "ms_lib", "float32")
+        if self.hist is None:
+            return W
+        seam, hd = pd.Timestamp(self.hist["seam"]), self._hist_dates("panel_close")
+        return {f: self._hist_join(w, f"panel_{f}", seam, hd) for f, w in W.items()}
 
     def fundamentals(self) -> dict[str, pd.DataFrame] | None:
-        """baostock 个股日度 ST / 市净率 / 市盈率宽表；没有下载时返回 None。"""
+        """baostock 个股日度 ST / 市净率 / 市盈率宽表（hist 段为 tushare 还原的 ST 和市净率）；没有下载时返回 None。"""
         if not (self.root / "fundamentals").is_dir() or not self._stock_files("fundamentals"):
             return None
-        return self._wide_cached("fundamentals", FUND_FIELDS, "ms_fund", "float32")
+        F = self._wide_cached("fundamentals", FUND_FIELDS, "ms_fund", "float32")
+        if self.hist is None:
+            return F
+        before, hd = pd.Timestamp(self.hist["fund_before"]), self._hist_dates("fund_is_st")
+        return {f: self._hist_join(w, f"fund_{f}", before, hd) for f, w in F.items()}
 
 
 def trading_calendar(panel_close: pd.DataFrame, min_names: int = 500) -> pd.DatetimeIndex:

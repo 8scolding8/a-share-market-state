@@ -54,7 +54,7 @@ items:
   MS-06-06: {unit: share, source: 个股日线（后复权）, note: 窗口内有效收盘价不足 75% 的个股不参与统计}
   MS-07-01: {unit: share, source: 个股日线}
   MS-07-02: {unit: share, source: 个股日线}
-  MS-08-01: {unit: level, source: 个股日线, note: 起始日为个股面板起点（2014-04-16）}
+  MS-08-01: {unit: level, source: 个股日线, note: 起始日为个股面板起点（2002-01-04；2014-04-16 以前为 tushare 日线）}
   MS-08-02: {unit: level, source: 个股日线}
   MS-08-03: {unit: label, source: 中证全指日线、涨跌家数线}
   MS-09-02: {unit: share, source: 申万一级行业指数（2021 版 31 个）日线，申万宏源研究, note: 行业指数日线 2016-01-04 起}

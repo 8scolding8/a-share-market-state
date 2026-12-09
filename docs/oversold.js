@@ -21,7 +21,7 @@
     var n = c.length, f = new Float64Array(n).fill(NaN), m = new Float64Array(n).fill(NaN);
     for (var i = 0; i + 1 + h < n; i++) {
       var e = c[i + 1], x = c[i + 1 + h];
-      if (e == null || x == null) continue;
+      if (c[i] == null || e == null || x == null) continue;   // 当天没有收盘价的日子没有路径（同 Python 先 dropna；加权全A 2004-12-31 才有）
       f[i] = x / e - 1;
       var lo = Infinity, bad = false;
       for (var j = i + 2; j <= i + 1 + h; j++) { if (c[j] == null) { bad = true; break; } if (c[j] < lo) lo = c[j]; }

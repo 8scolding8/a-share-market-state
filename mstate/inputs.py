@@ -102,6 +102,8 @@ def stock_block(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFr
     codes = close.columns
     meta = meta_all.reindex(codes)
     info = {"panel_start": cal[0], "panel_end": cal[-1], "n_codes": len(codes)}
+    if data.hist is not None:
+        info["hist"] = data.hist
     log(f"个股面板 {cal[0].date()} ~ {cal[-1].date()}，{len(codes)} 只")
 
     c = close.loc[idx].astype("float64")
@@ -109,7 +111,11 @@ def stock_block(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFr
     ratio = P["ratio"].loc[idx].astype("float64").fillna(0.0)
     prev = round_cents(c.ffill().shift(1)).where(c.notna())
     exref = round_cents((prev - cash) / (1 + ratio))
-    del prev, cash, ratio
+    # 接缝以前（hist 段，tushare）直接用交易所公布的前收盘价，已含除权除息和股权分置对价
+    pre = P["preclose"].loc[idx].astype("float64") if "preclose" in P else None
+    if pre is not None:
+        exref = exref.where(pre.isna(), pre)
+    del prev, cash, ratio, pre
     ret = c / exref - 1
     board = meta["board"].fillna("main").to_numpy()
     lp = limit_pct(board, idx)
@@ -138,7 +144,8 @@ def stock_block(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFr
         st_f = fund["is_st"].reindex(index=dates, columns=codes).ffill(limit=5)
         cover = st_f.notna().to_numpy()
         st = (st_f.to_numpy() == 1) | (~cover & meta["is_st_now"].fillna(False).to_numpy().astype(bool)[None, :])
-        info["st_source"] = "baostock 日度 isST"
+        info["st_source"] = "baostock 日度 isST" + (f"；{data.hist['fund_before']} 以前由 tushare 历次更名还原"
+                                                   if data.hist is not None else "")
         info["st_cover"] = float(cover[U].mean())
     else:
         st = np.broadcast_to(meta["is_st_now"].fillna(False).to_numpy().astype(bool), c.shape)
@@ -196,7 +203,8 @@ def stock_block(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFr
         out["OS-04-03"] = (pos & (pb < 1)).sum(axis=1) / np.maximum(pos.sum(axis=1), 1)
         out["pb_cover"] = pos.sum(axis=1) / np.maximum(U.sum(axis=1), 1)
         out.loc[out["pb_cover"] < 0.5, "OS-04-03"] = np.nan
-        info["pb_source"] = "baostock 个股市净率（MRQ）"
+        info["pb_source"] = "baostock 个股市净率（MRQ）" + (f"；{data.hist['fund_before']} 以前 tushare 每日指标市净率"
+                                                         if data.hist is not None else "")
     info["bad_ret_share"] = float(bad[U].mean())
     return out, info
 

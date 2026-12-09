@@ -145,7 +145,10 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     ratio = P["ratio"].loc[idx].astype("float64").fillna(0.0)
     prev = round_cents(c.ffill().shift(1)).where(c.notna())
     exref = round_cents((prev - cash) / (1 + ratio))
-    del prev, cash, ratio
+    pre = P["preclose"].loc[idx].astype("float64") if "preclose" in P else None   # hist 段：交易所前收盘（同 inputs.stock_block）
+    if pre is not None:
+        exref = exref.where(pre.isna(), pre)
+    del prev, cash, ratio, pre
     ret = c / exref - 1
     board = meta["board"].fillna("main").to_numpy()
     lp = limit_pct(board, idx)
@@ -157,7 +160,7 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     hit_up = (cv >= lim_up - 0.001) & ~bad & ~np.isnan(cv) & ~np.isnan(ex)
     hit_dn = (cv <= round_cents(ex * (1 - lp)) + 0.001) & ~bad & ~np.isnan(cv) & ~np.isnan(ex)
     log("读个股最高价（炸板率用）…")
-    high = data._wide_cached("stocks", ("high",), "ms_lib", "float32")["high"]
+    high = data.stock_wide(("high",))["high"]
     hv = high.reindex(index=idx, columns=codes).to_numpy(dtype="float64")
     touch = (hv >= lim_up - 0.001) & ~bad & ~np.isnan(hv) & ~np.isnan(ex)
     del ex, exref, lp, lim_up, hv, high
@@ -178,7 +181,8 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
         st_f = fund["is_st"].reindex(index=dates, columns=codes).ffill(limit=5)
         cover = st_f.notna().to_numpy()
         st = (st_f.to_numpy() == 1) | (~cover & meta["is_st_now"].fillna(False).to_numpy().astype(bool)[None, :])
-        info["st_source"] = "baostock 日度 isST"
+        info["st_source"] = "baostock 日度 isST" + (f"；{data.hist['fund_before']} 以前由 tushare 历次更名还原"
+                                                   if data.hist is not None else "")
     else:
         st = np.broadcast_to(meta["is_st_now"].fillna(False).to_numpy().astype(bool), c.shape)
         info["st_source"] = "当前名称近似（无 ST 历史）"

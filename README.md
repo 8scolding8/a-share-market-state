@@ -50,9 +50,10 @@
 
 ## 数据与替代口径
 
-- **加权全A**：中证全指 000985 日线（中证指数公司），2015 年起。
-- **个股**：腾讯不复权日线 + 除权信息，自算复权、涨跌停价。早期个股文件不全，从覆盖率达到 85% 的日子（2014-04）起算。
-- **ST 与破净率**：用 baostock 个股日度 isST、市净率（MRQ）。没下载到时，ST 退回当前名称近似，破净率退回乐咕乐股的全部A股破净率。实际用的来源写在网站“方法与数据”里。
+- **加权全A**：中证全指 000985 日线。2015 年起取中证指数公司；2004-12-31（中证全指基日，再早没有）~ 2014-12-31 取 tushare 指数日线，与中证指数公司官网的那份逐日对账（2,427 天，收盘差不超过 0.005 点）。
+- **个股**：2014-04-16 起是腾讯不复权日线 + 除权信息，自算复权、涨跌停价；2002-01-04 ~ 2014-04-15 是 tushare 全市场日线（不复权价、成交额、换手率），除权参考价直接用交易所前收盘。接缝取腾讯数据覆盖率首次达到 85% 的日子，接缝以后的数一格不换。
+- **补历史**（用户 2026-12-09 要求，补齐 06 页「已知缺口」里 PE 分位和前段长度两条）：`scripts/fetch_hist.py` 从 tushare 抓，`scripts/build_hist.py` 整理成工作数据目录下的 `hist/` 并对账，`mstate/data.py` 读的时候接到现有数据前面；没有 `hist/` 时一切照旧。2014-04-16 ~ 12-31 两份数据逐格对账（`check.json`）：收盘价、最高价 409,389 格全同，成交额只有 1 格差 > 0.1%；换手率逐格差的中位数 0.14%，全市场合计（Σ成交额 ÷ Σ流通市值）差的中位数 1%，流通股本口径和变更日不同所致。
+- **ST 与破净率**：2013-11-01 起用 baostock 个股日度 isST、市净率（MRQ）。更早的 ST 由 tushare 历次更名还原（名称以 ST、*ST、SST、S*ST、PT 开头的区间），与 baostock 重叠的 726,158 格全部一致；没有更名记录可判的格子（各年 0.1%～0.3%）按当前名称近似。更早的市净率用 tushare 每日指标，重叠期全市场破净率逐日最大差 0.53 个百分点。没下载到 baostock 时，ST 退回当前名称近似，破净率退回乐咕乐股的全部A股破净率。实际用的来源写在网站“方法与数据”里。
 - **全A PE（MS-27-01）**：用三级指标库按 P0-1 由 tushare 个股总市值和归母净利润算的值（2026-12-09 起；此前用中证全指官方滚动市盈率代替）。
 - **国家队 ETF 份额（OS-07-01、OS-08-01）**：用三级指标库的 tushare 10 只 ETF 全部历史份额（2026-12-09 起；此前只有上交所 7 只，深交所 3 只没有历史）。
 - **期权 IV（MS-15-01、02、04）**：用户 2026-12-09 要求接进温度分（12-02 曾定先不用），数据是三级指标库的 30 日平值 IV（用户提供的 iFinD 合约级 IV，按 P0-1 插值）。
@@ -86,6 +87,10 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 .venv/bin/python -m pytest -q
 # 数据目录结构见 mstate/data.py 开头；个股 ST / 市净率用下面的脚本从 baostock 补（可续跑）
 .venv/bin/python -I scripts/fetch_fundamentals.py --data ~/data/a-share-market-state
+# 2014-04 以前的历史（tushare，token 从文件读；可续跑），整理成 <数据目录>/hist/ 并对账
+.venv/bin/python -I scripts/fetch_hist.py --token-file <token 文件> --qe <qe 目录> --stage cal daily basic stock_basic namechange index db fin
+.venv/bin/python -I scripts/build_hist.py --data ~/data/a-share-market-state --qe <qe 目录>
+.venv/bin/python -m mstate lib --data ~/data/a-share-market-state --extra <qe 目录>/data
 .venv/bin/python -m mstate run --data ~/data/a-share-market-state
 ```
 

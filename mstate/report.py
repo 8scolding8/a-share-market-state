@@ -76,7 +76,9 @@ def write_report(path: Path, ind, pct, out, ev, info, p):
     L.append(f"\n- override：过热 {cov['override_hot']} 天，恐慌 {cov['override_panic']} 天。")
     L.append(f"- ③ 经确认 {cov['cell3_confirmed']} 天、未确认 {cov['cell3_unconfirmed']} 天；⑨ 经确认 {cov['cell9_confirmed']} 天、未确认 {cov['cell9_unconfirmed']} 天。")
     L.append(f"- 过渡态占 {_pc(cov['transition_share'], 0, False)} 的交易日；低置信 {cov['low_conf_days']} 天。")
-    L.append(f"- 全A PE 分位（2520 日窗口，满 1008 个有效日）{cov['pe_pct_start']} 起才有，此前过热 override 不可能触发。")
+    pe_ps = cov.get("pe_pct_start")
+    L.append(f"- 全A PE 分位（2520 日窗口，满 1008 个有效日）{pe_ps} 起才有"
+             + ("，早于第一个判定日。" if pe_ps and pe_ps <= ev["first"] else "，此前过热 override 不可能触发。"))
     if ev["repairs"]:
         L.append("- 底部修复：" + "；".join(f"{r['start']} ~ {r['end'] or '进行中'}（{r['outcome']}）" for r in ev["repairs"]))
     else:
@@ -146,7 +148,13 @@ def write_report(path: Path, ind, pct, out, ev, info, p):
                          "；".join(x for x in [k.get("pending", ""), k.get("direction", "")] if x)])
     L.append(_tbl(["日期", "事件", "网格", "语义状态", "趋势分", "温度分", "待确认 / 过渡"], rows, right=(4, 5)))
     L.append("\n## 7. 数据与口径\n")
-    L.append(f"- 个股面板：{info.get('panel_start')} ~ {info.get('panel_end')}（早期个股文件不全，覆盖率达到 85% 的日子起算），{info.get('n_codes')} 只。")
+    h = info.get("hist") or {}
+    L.append(f"- 个股面板：{info.get('panel_start')} ~ {info.get('panel_end')}"
+             + (f"（{h['seam']} 以前为 tushare 不复权日线 + 交易所前收盘；之后为腾讯不复权日线 + 除权信息自算复权，从腾讯数据覆盖率达到 85% 的日子接上）"
+                if h.get("seam") else "（早期个股文件不全，覆盖率达到 85% 的日子起算）")
+             + f"，{info.get('n_codes')} 只。")
+    if h.get("bars_000985_before"):
+        L.append(f"- 加权全A（中证全指）：{h['bars_000985_before']} 以前为 tushare 指数日线（与中证指数公司官网逐日对账），之后为中证指数公司。")
     L.append(f"- ST：{info.get('st_source')}。破净率：{info.get('pb_source')}。全A PE：{info.get('pe_source')}。")
     if info.get("etf_source"):
         L.append(f"- 国家队 ETF 份额：{info['etf_source']}，{('、'.join(info.get('etf_used', [])))}。")

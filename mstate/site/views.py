@@ -1495,19 +1495,32 @@ def view_method(ctx: Ctx, asof) -> str:
     gap_iv = ("" if on_iv else
               f"<li>期权 IV（MS-15-01/02/04）暂未接入（2026-12-02 决定暂不使用），温度分按其余 {n_dv} 项。</li>")
     pe_first = ctx.ind["MS-27-01"].first_valid_index()
-    pe_start = E(str(ev['coverage'].get('pe_pct_start') or '—'))
-    gap_pe = (f"<li>全A PE（MS-27-01）{pe_first.date() if pe_first is not None else '—'} 起有数值；PE 分位窗口 {W['MS-27-01']} 日、要满 {min_valid(W['MS-27-01'])} 个有效日，"
+    pe_ps = ev['coverage'].get('pe_pct_start')
+    pe_start = E(str(pe_ps or '—'))
+    # 缺口只在真的截短了判定区间时才列（用户 12-09 要求用 tushare 补历史后，PE 分位、前段长度都不再缺）
+    gap_pe = ("" if pe_ps and pe_ps <= ev["first"] else
+              f"<li>全A PE（MS-27-01）{pe_first.date() if pe_first is not None else '—'} 起有数值；PE 分位窗口 {W['MS-27-01']} 日、要满 {min_valid(W['MS-27-01'])} 个有效日，"
               f"{pe_start} 起才有，此前过热 override 不可能触发。</li>"
               if info.get("lib_cols") and "MS-27-01" in info["lib_cols"] else
               f"<li>个股总市值、归母净利润没有，全A PE 用中证全指官方滚动市盈率代替；PE 分位要满 {min_valid(W['MS-27-01'])} 个有效日，{pe_start} 起才有，此前过热 override 不可能触发。</li>")
     sn, (n_ma, k_sl, mom) = trend_sub_names(p), trend_spec(p)
+    gap_wa = (f"<li>加权全A 只有 {wa_first.year} 年起的数据，所以 {max(mom)} 日动量的 5 年分位 {E(ev['first'][:7])} 才满足 40% 门槛，前段只有约 {num(years(ev['train']), 1)} 年。</li>"
+              if ev["train"][0] > p["validation"]["train"][0] else "")
+    gaps = gap_iv + gap_pe + ("\n    " if gap_wa else "") + gap_wa or (
+        f"<li>无。加权全A {E(str(wa_first))} 起有数据，{max(mom)} 日动量的 5 年分位满 40% 有效日后状态 {E(ev['first'])} 起才有；"
+        f"前段 {E(ev['train'][0])} ~ {E(ev['train'][1])} 完整，全A PE 分位 {pe_start} 起已有。</li>")
+    hist = info.get("hist") or {}
     bn = int(br.get("slope_ma", 60))
     lag = (f'<p class="note">{icon("info")}个股日线到 {E(panel_end)}，但趋势分里的加权均线位置、{sn["t_slope"]}和{sn["t_mom"]}都用到加权全A，'
            f'它的数据只到 {E(wa_last)}；趋势分要五项齐全才出数，所以状态截至 {E(str(asof))}。</p>'
            if wa_last and panel_end and wa_last < panel_end else "")
     src_rows = [
-        ["加权全A（WA）", "中证全指 000985 日线，中证指数公司", f'<span class="nw">{E(str(wa_first))} ~ {E(wa_last)}</span>'],
-        ["个股日线（EW、广度、相关性、涨跌停、换手率）", "腾讯行情不复权日线 + 除权信息自算复权", f'<span class="nw">{E(str(info.get("panel_start", "")))} ~ {E(str(info.get("panel_end", "")))}</span>'],
+        ["加权全A（WA）", "中证全指 000985 日线，中证指数公司"
+         + (f"；{E(hist['bars_000985_before'])} 以前 tushare（与中证指数公司官网逐日对账）" if hist.get("bars_000985_before") else ""),
+         f'<span class="nw">{E(str(wa_first))} ~ {E(wa_last)}</span>'],
+        ["个股日线（EW、广度、相关性、涨跌停、换手率）", "腾讯行情不复权日线 + 除权信息自算复权"
+         + (f"；{E(hist['seam'])} 以前 tushare 不复权日线 + 交易所前收盘" if hist.get("seam") else ""),
+         f'<span class="nw">{E(str(info.get("panel_start", "")))} ~ {E(str(info.get("panel_end", "")))}</span>'],
         ["全A PE（MS-27-01）", E(info.get("pe_source", "")), "按公布日"],
         ["破净率（OS-04-03）", E(info.get("pb_source", "")), "按公布日"],
         ['ST 状态（<var class="v">U</var><sup>L</sup> 股票池）', E(info.get("st_source", "")), ""],
@@ -1546,8 +1559,7 @@ def view_method(ctx: Ctx, asof) -> str:
   </ol></section>
   <section class="sec" aria-labelledby="me-gap"><h3 id="me-gap" class="st">已知缺口</h3>
   <ul class="rules">
-    {gap_iv}{gap_pe}
-    <li>加权全A 只有 {wa_first.year} 年起的数据，所以 {max(mom)} 日动量的 5 年分位 {E(ev["first"][:7])} 才满足 40% 门槛，前段只有约 {num(years(ev["train"]), 1)} 年。</li>
+    {gaps}
   </ul></section>
   <section class="sec" aria-labelledby="me-links"><h3 id="me-links" class="st">报告与代码</h3>
   <ul class="links">
