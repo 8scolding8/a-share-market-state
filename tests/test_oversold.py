@@ -132,8 +132,61 @@ def test_view_renders_and_links_only_known_cards():
     assert 'href="#lib/OS-01-05"' in h and 'href="#lib/OS-01-06"' not in h
     assert "一级·预警" in h and "仅观察" in h and "加主仓" in h     # 框架原文
     assert 'id="ovs-ctl" hidden' in h                              # 试算器没有脚本时不出现
+    assert f'id="ovs-rg" data-def="{OV.RANGE0}" hidden' in h        # 区间按钮也是开脚本后才出现，静态内容停在默认区间
+    assert 'data-r="5y" aria-pressed="true">近 5 年<' in h and h.count('aria-pressed="true">近') == 1
+    assert f'data-n="{len(o.dates)}" data-i0="{OV.win_start(o.dates, OV.RANGE0)}"' in h
     p = OV.payload(o)
     assert len(p["dates"]) == len(o.dates) and all(len(s) == len(o.dates) for t in p["k"].values() for s in t)
+    assert p["cfg"]["xs"] == O.load_cfg()["calc"]["level3_min"]
+
+
+def test_win_start_rules():
+    d = pd.bdate_range("2019-01-01", "2024-02-29")                 # 最后一天是闰日
+    first = {r: d[OV.win_start(d, r)] for r, _ in OV.RANGES}
+    assert OV.win_start(d, "all") == 0 and OV.win_start(d, "10y") == 0   # 往前推到数据开始以前：从第一天起
+    assert first["ytd"] == pd.Timestamp("2024-01-01")
+    assert first["1y"] == pd.Timestamp("2023-03-01")               # 推到 2023-02-28（那年没有 29 日），取之后的交易日
+    assert first["3y"] == pd.Timestamp("2021-03-01")               # 2021-02-28 是周日
+    assert first["5y"] == pd.Timestamp("2019-03-01")
+    cfg = O.load_cfg()                                             # oos_split 2021-12-31：前一年或更早开始才分前后两段
+    assert OV.has_early(cfg, "2020-12-31") and not OV.has_early(cfg, "2021-01-04")
+
+
+def test_x_ticks_by_year_or_month():
+    d = pd.bdate_range("2020-01-01", periods=420)                  # 约 1.6 年：按月
+    lab = [t for _, t in OV.x_ticks(d, 0)]
+    assert lab[0] == "2月" and "2021" in lab and "2020" not in lab  # 第一天不标；1 月标年份
+    i0 = int(d.searchsorted(pd.Timestamp("2020-03-10")))
+    assert OV.x_ticks(d, i0)[0][1] == "4月"                         # 区间第一天不在月初：不标
+    y = pd.bdate_range("2004-03-16", "2026-12-01")                 # 超过 730 天：按年
+    t = OV.x_ticks(y, 0)
+    assert t[0][1] == "2005" and t[-1][1] == "2026" and len(t) == 22
+    j = int(y.searchsorted(pd.Timestamp("2021-12-02")))
+    assert [x for _, x in OV.x_ticks(y, j)] == ["2022", "2023", "2024", "2025", "2026"]
+
+
+def test_stats_in_a_window():
+    """区间：段仍按全部历史并，只算区间内开始的段；天数只数区间内；平时只取区间内。"""
+    cfg = O.load_cfg()
+    pc, close = _data()
+    d = pc.index
+    for i in (60, 70, 150, 300, 310):
+        _hit(pc, d[i], low=["OS-01-05", "OS-01-06", "OS-01-07", "OS-02-01", "OS-03-04"])
+    o = O.compute(pc, close, cfg, _items())
+    m = o.lv["l3"].to_numpy()
+    i0 = int(o.dates.get_loc(d[65]))                               # 60–70 那段从区间起点以前开始：不算
+    s = O.stats(m, o.paths, o.dates, cfg["episode_gap"], cfg["oos_split"], i0)
+    assert [e["start"] for e in s["eps"]] == [str(d[150].date()), str(d[300].date())]
+    assert s["days"] == 4 and o.st[3]["days"] == 5 and o.st[3]["episodes"] == 3
+    assert np.isclose(s["per_year"], 2 / ((o.dates[-1] - o.dates[i0]).days / 365.25))
+    c = close["WA"].to_numpy()
+    assert np.isclose(s["by"]["WA20"]["mean"], np.mean([c[i + 21] / c[i + 1] - 1 for i in (150, 300)]))
+    b = O.baseline(o.paths, o.dates, cfg["oos_split"], i0)
+    f = o.paths[("WA", 20)]["fwd"].to_numpy()[i0:]
+    assert np.isclose(b["WA20"]["mean"], np.nanmean(f)) and b["WA20"]["n"] == int(np.isfinite(f).sum())
+    assert O.stats(m, o.paths, o.dates, cfg["episode_gap"], cfg["oos_split"], 0) == o.st[3]   # start = 0 与原来相同
+    w = OV.window(o, "all")
+    assert w["i0"] == 0 and w["st"][3] == o.st[3] and w["base"] == o.st["base"]
 
 
 @needs_lib
@@ -158,31 +211,70 @@ def test_real_site_order_and_numbers(tmp_path):
 @needs_lib
 @pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
 def test_script_matches_python(tmp_path):
-    """docs/oversold.js 的计算与 Python 逐项相同：现行、x = 2、x = 8 和 2% / 10% 门槛。"""
+    """docs/oversold.js 的计算与 Python 逐项相同：现行、x = 2、x = 8 和 2% / 10% 门槛，各在全部、近 5 年、今年以来三个区间。"""
     o = O.load(DER)
     data = tmp_path / "d.json"
     data.write_text(json.dumps(OV.payload(o), ensure_ascii=False), encoding="utf-8")
     rules = [{"x": 5, "ext": "0.01", "tail": "0.05"}, {"x": 2, "ext": "0.01", "tail": "0.05"}, {"x": 8, "ext": "0.02", "tail": "0.1"}]
+    wins = ["all", "5y", "ytd"]
     js = (f"const M=require({json.dumps(str(ROOT / 'docs' / 'oversold.js'))});const D=require({json.dumps(str(data))});"
-          "const K=M.decode(D),P=M.allPaths(D);const out=" + json.dumps(rules) + ".map(r=>{const c=M.levels(D,K,r);"
-          "return {lv:Array.from(c.lv),s:[1,2,3].map(k=>M.stats(D,P,c['l'+k]))}});out.push(M.baseline(D,P));"
-          "process.stdout.write(JSON.stringify(out));")
+          "const K=M.decode(D),P=M.allPaths(D);const W=" + json.dumps(wins) + ".map(r=>M.winStart(D,r));const out=" + json.dumps(rules) +
+          ".map(r=>{const c=M.levels(D,K,r);return {lv:Array.from(c.lv),s:W.map(s0=>[1,2,3].map(k=>M.stats(D,P,c['l'+k],s0)))}});"
+          "process.stdout.write(JSON.stringify({W,out,base:W.map(s0=>M.baseline(D,P,s0))}));")
     res = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
     cfg = o.cfg
-    for r, got in zip(rules, res):
+    starts = [OV.win_start(o.dates, r) for r in wins]
+    assert res["W"] == starts
+    for r, got in zip(rules, res["out"]):
         c2 = {**cfg, "level3_min": r["x"], "extreme_tail": float(r["ext"]), "tail": float(r["tail"])}
         lv = O.levels(o.k[float(r["tail"])], o.k[float(r["ext"])].sum(axis=1), c2)
         assert got["lv"] == lv["level"].tolist()
-        for k in (1, 2, 3):
-            want = O.stats(lv[f"l{k}"].to_numpy(), o.paths, o.dates, cfg["episode_gap"], cfg["oos_split"])
-            g = got["s"][k - 1]
-            assert (g["days"], g["episodes"], [e["start"] for e in g["eps"]]) == (want["days"], want["episodes"], [e["start"] for e in want["eps"]])
-            assert np.isclose(g["per_year"], want["per_year"])
-            for key, w in want["by"].items():
-                for part in ("mean", "win", "mae"):
-                    for a, b in ((g["by"][key][part], w[part]), (g["by"][key]["early"][part], w["early"][part]), (g["by"][key]["late"][part], w["late"][part])):
-                        # 数据文件里的收盘价取到 0.01 点，收益差在 1e-6 量级；页面显示到 0.1%
-                        assert (a is None and b is None) or np.isclose(a, b, rtol=0, atol=1e-5), (r, k, key, part)
-    base = res[-1]
-    for key, w in o.st["base"].items():
-        assert np.isclose(base[key]["mean"], w["mean"], rtol=0, atol=1e-5) and np.isclose(base[key]["late"]["mean"], w["late"]["mean"], rtol=0, atol=1e-5)
+        for s0, gs in zip(starts, got["s"]):
+            for k in (1, 2, 3):
+                want = O.stats(lv[f"l{k}"].to_numpy(), o.paths, o.dates, cfg["episode_gap"], cfg["oos_split"], s0)
+                g = gs[k - 1]
+                assert (g["days"], g["episodes"], [e["start"] for e in g["eps"]]) == (want["days"], want["episodes"], [e["start"] for e in want["eps"]])
+                assert (g["per_year"] is None and want["per_year"] is None) or np.isclose(g["per_year"], want["per_year"])
+                for key, w in want["by"].items():
+                    for part in ("mean", "win", "mae"):
+                        for a, b in ((g["by"][key][part], w[part]), (g["by"][key]["early"][part], w["early"][part]), (g["by"][key]["late"][part], w["late"][part])):
+                            # 数据文件里的收盘价取到 0.01 点，收益差在 1e-6 量级；页面显示到 0.1%
+                            assert (a is None and b is None) or np.isclose(a, b, rtol=0, atol=1e-5), (r, s0, k, key, part)
+    for s0, base in zip(starts, res["base"]):
+        for key, w in O.baseline(o.paths, o.dates, cfg["oos_split"], s0).items():
+            for part in ("mean", "win"):
+                for a, b in ((base[key][part], w[part]), (base[key]["early"][part], w["early"][part]), (base[key]["late"][part], w["late"][part])):
+                    assert (a is None and b is None) or np.isclose(a, b, rtol=0, atol=1e-5), (s0, key, part)
+
+
+def _nums(s: str) -> list[float]:
+    return [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", s)]
+
+
+@needs_lib
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_script_chart_matches_python(tmp_path):
+    """每个区间：脚本画的底色、竖线、价格线、纵横刻度与生成器写进 HTML 的同一张图相同（坐标差 ≤ 0.1，来自收盘价取到 0.01 点和末位舍入）。"""
+    o = O.load(DER)
+    data = tmp_path / "d.json"
+    data.write_text(json.dumps(OV.payload(o), ensure_ascii=False), encoding="utf-8")
+    g = {"l": OV.L, "r": OV.R, "bt": OV.BT, "pb": OV.PB, "nt": OV.NT, "nb": OV.NB, "ax": OV.AX, "nmax": len(o.mem)}
+    keys = [k for k, _ in OV.RANGES]
+    js = (f"const M=require({json.dumps(str(ROOT / 'docs' / 'oversold.js'))});const D=require({json.dumps(str(data))});const G={json.dumps(g)};"
+          "const K=M.decode(D),c=M.levels(D,K,{tail:String(D.cfg.tail),ext:String(D.cfg.ext),x:D.cfg.x});const out={};"
+          f"for(const r of {json.dumps(keys)}){{const i0=M.winStart(D,r),g=Object.assign({{}},G,{{i0,w:D.dates.length-i0}}),p=M.price(g,D.close.WA);"
+          "out[r]={i0,early:M.hasEarly(D,D.dates[i0]),bands:M.bands(g,c.lv),bars:M.bars(g,c.ne),pts:p.pts,yt:p.yt,xt:M.xTicks(g,D.dates)};}"
+          "process.stdout.write(JSON.stringify(out));")
+    res = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    for r in keys:
+        w = OV.window(o, r)
+        svg = OV._chart(o, w)
+        got = res[r]
+        assert (got["i0"], got["early"]) == (w["i0"], w["early"]), r
+        want = {"bands": re.search(r'<g class="ovs-bands">(.*?)</g>', svg).group(1), "yt": re.search(r'<g class="ovs-ty">(.*?)</g>', svg).group(1),
+                "xt": re.search(r'<g class="ovs-tx">(.*?)</g>', svg).group(1), "pts": re.search(r'class="ovs-px" points="([^"]*)"', svg).group(1),
+                "bars": re.search(r'class="ovs-n1" d="([^"]*)"', svg).group(1)}
+        for k, v in want.items():
+            a, b = _nums(got[k]), _nums(v)
+            assert len(a) == len(b) and np.allclose(a, b, rtol=0, atol=0.1 + 1e-9), (r, k, len(a), len(b))
+        assert re.sub(r"[\d.]+", "", got["xt"]) == re.sub(r"[\d.]+", "", want["xt"]), r   # 刻度的写法（年份、「M月」）相同

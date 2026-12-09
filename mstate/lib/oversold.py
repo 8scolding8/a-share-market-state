@@ -102,13 +102,16 @@ def _agg(f: np.ndarray, m: np.ndarray) -> dict:
     return {"n": n, "mean": float(f[ok].mean()), "win": float((f[ok] > 0).mean()), "mae": float(np.nanmean(m[ok])) if np.isfinite(m[ok]).any() else None}
 
 
-def stats(mask, paths: dict, dates: pd.DatetimeIndex, gap: int, split) -> dict:
-    """一个条件的历史统计。paths[(标的, 持有期)] = DataFrame[fwd, mae]，已对齐到 dates。"""
-    eps = episodes(mask, gap)
+def stats(mask, paths: dict, dates: pd.DatetimeIndex, gap: int, split, start: int = 0) -> dict:
+    """一个条件的历史统计。paths[(标的, 持有期)] = DataFrame[fwd, mae]，已对齐到 dates。
+    start：区间第一天的下标（07 页的区间选择，用户 12-09 要求；默认 0 = 全部历史）。段仍按全部历史并，只留区间内开始的段
+    （区间起点以前开始、延续进来的段不算）；天数只数区间内的交易日；每年段数按区间长度算。docs/oversold.js 的 stats() 相同。"""
+    mask = np.asarray(mask, bool)
+    eps = [e for e in episodes(mask, gap) if e[0] >= start]
     st = np.array([e[0] for e in eps], int)
-    years = (dates[-1] - dates[0]).days / 365.25
+    years = (dates[-1] - dates[start]).days / 365.25
     early = dates[st] <= pd.Timestamp(split) if len(st) else np.array([], bool)
-    out = {"days": int(np.asarray(mask, bool).sum()), "episodes": len(eps), "per_year": len(eps) / years if years > 0 else None,
+    out = {"days": int(mask[start:].sum()), "episodes": len(eps), "per_year": len(eps) / years if years > 0 else None,
            "eps": [{"start": str(dates[s].date()), "end": str(dates[e].date()), "days": n} for s, e, n in eps], "by": {}}
     for (k, h), p in paths.items():
         f, m = p["fwd"].to_numpy(float), p["mae"].to_numpy(float)
@@ -118,12 +121,12 @@ def stats(mask, paths: dict, dates: pd.DatetimeIndex, gap: int, split) -> dict:
     return out
 
 
-def baseline(paths: dict, dates: pd.DatetimeIndex, split) -> dict:
-    """平时：所有交易日（已满期的），前后两段同样分开。"""
-    early = dates <= pd.Timestamp(split)
+def baseline(paths: dict, dates: pd.DatetimeIndex, split, start: int = 0) -> dict:
+    """平时：所有交易日（已满期的），前后两段同样分开。start：只取区间内（下标 ≥ start）的交易日。"""
+    early = dates[start:] <= pd.Timestamp(split)
     out = {}
     for (k, h), p in paths.items():
-        f, m = p["fwd"].to_numpy(float), p["mae"].to_numpy(float)
+        f, m = p["fwd"].to_numpy(float)[start:], p["mae"].to_numpy(float)[start:]
         out[f"{k}{h}"] = {**_agg(f, m), "early": _agg(f[early], m[early]), "late": _agg(f[~early], m[~early])}
     return out
 

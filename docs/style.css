@@ -1536,6 +1536,10 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ovs-cg { display: grid; gap: var(--sp-1); min-width: 0; max-width: 100%; }
 .ovs-ctl .seg { flex-wrap: wrap; max-width: 100%; }   /* 手机上一组按钮折行，不把页面撑宽 */
 .ovs-cl { font-size: var(--fs-xs); color: var(--ink-3); }
+/* 区间（12-09，用户要求可选近十年、五年、三年、一年、今年以来）：图上方一行，开脚本后才出现；管图、各级的表现、各段和 x 对照 */
+.ovs-rg { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0 0 var(--sp-3); }
+.ovs-rg[hidden] { display: none; }
+.ovs-rg .seg { flex-wrap: wrap; max-width: 100%; }
 .tbl td .ovs-w { color: var(--ink-3); }
 .ovs-st tbody th, .ovs-xt tbody th { min-width: 9em; }
 .ovs-h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-0) var(--sp-2); margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600; }
@@ -1549,7 +1553,7 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
   .ovs-now { gap: var(--sp-3); padding: var(--sp-3); }
   .ovs-badge { width: 44px; height: 44px; font-size: var(--fs-2xl); }
 }
-@media (hover: none) and (pointer: coarse) { .ovs-ctl .seg button { min-height: 40px; } .ovs-more summary { min-height: 32px; display: flex; align-items: center; } }
+@media (hover: none) and (pointer: coarse) { .ovs-ctl .seg button, .ovs-rg .seg button { min-height: 40px; } .ovs-more summary { min-height: 32px; display: flex; align-items: center; } }
 @media (forced-colors: active) {
   .ovs-svg .ovs-b1, .ovs-svg .ovs-b2, .ovs-svg .ovs-b3, .ovs-sw1, .ovs-sw2, .ovs-sw3 { forced-color-adjust: none; fill: GrayText; background: GrayText; }
   .ovs-svg .ovs-b1, .ovs-sw1 { opacity: .3; } .ovs-svg .ovs-b2, .ovs-sw2 { opacity: .55; }

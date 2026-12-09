@@ -7,6 +7,8 @@
 - 颜色只用 style.css 的令牌（ovs- 前缀），不写色值。
 - 文字（12-09 精简，用户要求删掉不必要的描述）：页面上只留级别、读数、门槛表、试算器和防误读的短标签；
   说明原文一字不改收进提示（fmt.tip）或折叠，口径表和「请经理确认」收进折叠。读数行和摘要改成两行短事实，docs/oversold.js 同步。
+- 区间（用户 12-09 要求：可选近十年、五年、三年、一年、今年以来，不要把全部历史都放上去）：图、统计表、各段和 x 对照都只看所选区间。
+  静态内容按默认区间（近 5 年，我定）写好；开脚本后在「放在历史上看」上方换区间，docs/oversold.js 用同一套算法重画、重算。
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from .fmt import E, isnan, num, pct, ret_cls, table, tip
 from .icons import icon
@@ -33,11 +36,48 @@ BT = 10            # 级别底色的上沿（也是价格图的上沿）
 PB = 186           # 价格图的下沿
 NT, NB = 202, 266  # 下图：进入极端分位的指标个数
 SEP = (PB + NT) // 2   # 上下两图之间的分隔线
-AX = 284           # 年份标签的基线
+AX = 284           # 横轴刻度标签（年份或月份）的基线
+
+# 区间：(键, 按钮上的字)。用户 12-09 要求可选近十年、五年、三年、一年、今年以来；「全部」保留；默认近 5 年（我定：图上每天约一个单位宽，三级仍有几段可看）
+RANGES = (("all", "全部"), ("10y", "近 10 年"), ("5y", "近 5 年"), ("3y", "近 3 年"), ("1y", "近 1 年"), ("ytd", "今年以来"))
+RANGE0 = "5y"
 
 
 def _x(i: int, n: int) -> float:
     return L + (i / (n - 1) if n > 1 else 0.0) * (R - L)
+
+
+def win_start(dates: pd.DatetimeIndex, r: str) -> int:
+    """区间第一天的下标。近 N 年：截止日往前推 N 个日历年（同月同日，2 月 29 日推到 2 月 28 日），取那天之后的交易日；
+    今年以来：截止日所在年份的交易日；全部（或不认识的键）：0。docs/oversold.js 的 winStart() 相同。"""
+    last = dates[-1]
+    if r == "ytd":
+        return int(dates.searchsorted(pd.Timestamp(last.year, 1, 1)))
+    if r.endswith("y") and r[:-1].isdigit():
+        return int(dates.searchsorted(last - pd.DateOffset(years=int(r[:-1])), side="right"))
+    return 0
+
+
+def range_name(r: str) -> str:
+    return dict(RANGES).get(r, r)
+
+
+def has_early(cfg: dict, d0) -> bool:
+    """区间在前后分界（oos_split）前一年或更早就开始时，才把统计分成前后两段列出；否则前段只有几天，两列几乎是空的。docs/oversold.js 的 hasEarly() 相同。"""
+    return pd.Timestamp(d0) <= pd.Timestamp(cfg["oos_split"]) - pd.DateOffset(years=1)
+
+
+def window(o, r: str = RANGE0) -> dict:
+    """所选区间的下标、各级统计、平时（docs/oversold.js 换区间时按同一算法重算）。"""
+    from ..lib.oversold import baseline, stats
+    cfg = o.cfg
+    i0 = win_start(o.dates, r)
+    st = {k: stats(o.lv[f"l{k}"].to_numpy(), o.paths, o.dates, cfg["episode_gap"], cfg["oos_split"], i0) for k in (1, 2, 3)}
+    return {"r": r, "i0": i0, "st": st, "base": baseline(o.paths, o.dates, cfg["oos_split"], i0), "early": has_early(cfg, o.dates[i0])}
+
+
+def range_label(o, w: dict) -> str:
+    return f"{range_name(w['r'])} · {o.dates[w['i0']].date()} 起"
 
 
 def _tp(t: float) -> str:
@@ -225,11 +265,38 @@ def bars(cnt, n: int, nmax: int) -> str:
     return "".join(f"M{_x(i, n):.1f} {NB}V{NB - min(int(v), nmax) / nmax * (NB - NT):.1f}" for i, v in enumerate(cnt) if int(v) > 0)
 
 
-def _chart(o) -> str:
+def x_ticks(d: pd.DatetimeIndex, i0: int) -> list[tuple[int, str]]:
+    """横轴刻度 (下标, 标签)：区间超过 730 天按年（标年份），否则按月（1 月标年份，其余标「M月」）。
+    只在换年（月）的那天标；区间第一天只有前一个交易日在上一年（月）时才标，全部历史的第一天只有在 1 月时标年份。docs/oversold.js 的 xTicks() 相同。"""
+    yearly = (d[-1] - d[i0]).days > 730
+    ys, ms = d.year.to_numpy(), d.month.to_numpy()
+    out = []
+    for i in range(i0, len(d)):
+        if i == 0:
+            new = yearly and ms[0] == 1
+        elif yearly:
+            new = ys[i] != ys[i - 1]
+        else:
+            new = ys[i] != ys[i - 1] or ms[i] != ms[i - 1]
+        if new:
+            out.append((i, str(ys[i]) if yearly or ms[i] == 1 else f"{ms[i]}月"))
+    return out
+
+
+def chart_aria(o, i0: int, lvl, cnt_days: dict, ext: float) -> str:
+    """图的文字说明（读屏）；docs/oversold.js 换区间或门槛后按同一写法重写。"""
+    cfg = o.cfg
+    return (f"{o.dates[i0].date()} 至 {o.asof} 的中证全指（对数刻度）与超跌级别底色，下方是每天进入 {_tp(ext)} 分位的指标个数。"
+            f"满足一级 {cnt_days[1]} 天、二级 {cnt_days[2]} 天、三级 {cnt_days[3]} 天；今天{lv_name(cfg, int(lvl[-1])) if lvl[-1] else '未到一级'}。")
+
+
+def _chart(o, w: dict) -> str:
+    """所选区间的图：级别底色、中证全指、进入极端分位的个数。区间内的天数均分横轴。"""
     cfg = o.cfg
     d = o.dates
-    n = len(d)
-    wa = o.close["WA"].to_numpy(float)
+    i0 = w["i0"]
+    n = len(d) - i0
+    wa = o.close["WA"].to_numpy(float)[i0:]
     ok = wa[~np.isnan(wa)]
     lo, hi = float(ok.min()) * 0.97, float(ok.max()) * 1.03
     ly0, ly1 = math.log(lo), math.log(hi)
@@ -242,21 +309,17 @@ def _chart(o) -> str:
     ty = NB - min(x, nmax) / nmax * (NB - NT)
     yt = "".join(f'<line class="ovs-g" x1="{L}" x2="{R}" y1="{py(t):.1f}" y2="{py(t):.1f}"/><text class="ovs-yl" x="{L - 6}" y="{py(t) + 4:.1f}">{t}</text>'
                  for t in _price_ticks(lo, hi))
-    years = sorted({t.year for t in d})
-    xt = []
-    for y in years:
-        i = int(np.argmax(d.year == y))
-        if i == 0 and (d[0].month > 1):
-            continue
-        xt.append(f'<line class="ovs-g" x1="{_x(i, n):.1f}" x2="{_x(i, n):.1f}" y1="{NB}" y2="{NB + 5}"/><text class="ovs-xl" x="{_x(i, n):.1f}" y="{AX}">{y}</text>')
-    lvl = o.lv["level"].to_numpy()
-    cnt = o.n_ext().to_numpy()
-    days = {k: int(o.lv[f"l{k}"].sum()) for k in (1, 2, 3)}
-    aria = (f"{d[0].date()} 至 {o.asof} 的中证全指（对数刻度）与超跌级别底色，下方是每天进入 {_tp(cfg['extreme_tail'])} 分位的指标个数。"
-            f"满足一级 {days[1]} 天、二级 {days[2]} 天、三级 {days[3]} 天；今天{lv_name(cfg, int(lvl[-1])) if lvl[-1] else '未到一级'}。")
-    attrs = f'data-l="{L}" data-r="{R}" data-bt="{BT}" data-nt="{NT}" data-nb="{NB}" data-nmax="{nmax}" data-n="{n}"'
+    xt = "".join(f'<line class="ovs-g" x1="{_x(i - i0, n):.1f}" x2="{_x(i - i0, n):.1f}" y1="{NB}" y2="{NB + 5}"/>'
+                 f'<text class="ovs-xl" x="{_x(i - i0, n):.1f}" y="{AX}">{lab}</text>' for i, lab in x_ticks(d, i0))
+    lvl = o.lv["level"].to_numpy()[i0:]
+    cnt = o.n_ext().to_numpy()[i0:]
+    days = {k: int(o.lv[f"l{k}"].to_numpy()[i0:].sum()) for k in (1, 2, 3)}
+    aria = chart_aria(o, i0, lvl, days, cfg["extreme_tail"])
+    # data-n 是全部历史的天数（脚本据此确认数据和页面是同一次生成的），data-i0 是静态内容所画区间的第一天
+    attrs = (f'data-l="{L}" data-r="{R}" data-bt="{BT}" data-pb="{PB}" data-nt="{NT}" data-nb="{NB}" data-ax="{AX}" '
+             f'data-nmax="{nmax}" data-n="{len(d)}" data-i0="{i0}"')
     return (f'<svg class="ovs-svg" id="ovs-svg" viewBox="0 0 {W} {H}" role="img" aria-label="{E(aria)}" {attrs}>'
-            f'<g class="ovs-bands">{bands(lvl, n)}</g>{yt}'
+            f'<g class="ovs-bands">{bands(lvl, n)}</g><g class="ovs-ty">{yt}</g>'
             f'<line class="ovs-sep" x1="{L}" x2="{R}" y1="{SEP}" y2="{SEP}"/>'
             f'<line class="ovs-axis" x1="{L}" x2="{R}" y1="{NB}" y2="{NB}"/>'
             f'<polyline class="ovs-px" points="{pts}"/>'
@@ -264,12 +327,19 @@ def _chart(o) -> str:
             f'<line class="ovs-thr" x1="{L}" x2="{R}" y1="{ty:.1f}" y2="{ty:.1f}"/>'
             f'<text class="ovs-thr-t" x="{R}" y="{ty - 4:.1f}">x = {x}</text>'
             f'<text class="ovs-yl" x="{L - 6}" y="{NB + 4}">0</text><text class="ovs-yl" x="{L - 6}" y="{NT + 4}">{nmax}</text>'
-            f'{"".join(xt)}'
+            f'<g class="ovs-tx">{xt}</g>'
             f'<text class="ovs-pn" x="{L + 6}" y="{BT + 14}">中证全指（对数刻度）</text>'
             f'<text class="ovs-pn" id="ovs-pn2" x="{L + 6}" y="{NT + 12}">进入 {_tp(cfg["extreme_tail"])} 分位的指标个数</text>'
             f'<line class="ovs-today" x1="{_x(n - 1, n):.1f}" x2="{_x(n - 1, n):.1f}" y1="{BT}" y2="{NB}"/>'
             f'<line class="ovs-cur" x1="0" x2="0" y1="{BT}" y2="{NB}" visibility="hidden"/>'
             "</svg>")
+
+
+def _range_bar(w: dict) -> str:
+    """区间按钮（开脚本后才出现）；静态内容停在默认区间，标题旁写着是哪个区间。"""
+    b = "".join(f'<button type="button" data-r="{k}" aria-pressed="{"true" if k == w["r"] else "false"}">{E(t)}</button>' for k, t in RANGES)
+    return (f'<div class="ovs-rg" id="ovs-rg" data-def="{w["r"]}" hidden><span class="ovs-cl" id="ovs-l-r">区间</span>'
+            f'<div class="seg" role="group" aria-labelledby="ovs-l-r">{b}</div></div>')
 
 
 def _legend(o) -> str:
@@ -289,35 +359,41 @@ def _readout(o, i: int) -> str:
             f'<span><span class="sr">，</span>进入 {_tp(cfg["tail"])}：{parts} · 进入 {_tp(cfg["extreme_tail"])}：{int(o.n_ext().iloc[i])} 个</span>')
 
 
-def stats_rows(o, tgt: str) -> list:
+def stats_rows(o, tgt: str, w: dict) -> list:
+    """各级在所选区间里的表现；区间不跨前后分界时（has_early 为假）不列前后两段。"""
     cfg = o.cfg
     h1, h2 = cfg["horizons"][0], cfg["horizons"][-1]
     rows = []
     for k in (1, 2, 3):
-        s = o.st[k]
+        s = w["st"][k]
         b = s["by"]
         rows.append([f'{E(lv_name(cfg, k))}<span class="ovs-d">{E(cond_short(cfg, k))}</span>', str(s["days"]), str(s["episodes"]),
-                     num(s["per_year"], 1), _ret(b[f"{tgt}{h1}"]), _ret(b[f"{tgt}{h2}"]), _one(b[f"{tgt}{h2}"]["mae"]),
-                     _split(b[f"{tgt}{h2}"]["early"]), _split(b[f"{tgt}{h2}"]["late"])])
-    base = o.st["base"]
+                     num(s["per_year"], 1), _ret(b[f"{tgt}{h1}"]), _ret(b[f"{tgt}{h2}"]), _one(b[f"{tgt}{h2}"]["mae"])]
+                    + ([_split(b[f"{tgt}{h2}"]["early"]), _split(b[f"{tgt}{h2}"]["late"])] if w["early"] else []))
+    base = w["base"]
     a2 = base[f"{tgt}{h2}"]
-    rows.append([("平时<span class=\"ovs-d\">所有交易日</span>", "base"), (str(len(o.dates)), "base"), ("—", "base"), ("—", "base"),
-                 _ret(base[f"{tgt}{h1}"]), _ret(a2), _one(a2["mae"]),
-                 f'{pct(a2["early"]["mean"], 1, True)}', f'{pct(a2["late"]["mean"], 1, True)}'])
+    rows.append([("平时<span class=\"ovs-d\">区间内所有交易日</span>", "base"), (str(len(o.dates) - w["i0"]), "base"), ("—", "base"), ("—", "base"),
+                 _ret(base[f"{tgt}{h1}"]), _ret(a2), _one(a2["mae"])]
+                + ([f'{pct(a2["early"]["mean"], 1, True)}', f'{pct(a2["late"]["mean"], 1, True)}'] if w["early"] else []))
     return rows
 
 
-def stats_head(cfg: dict) -> list:
+def stats_head(cfg: dict, early: bool = True) -> list:
     h1, h2 = cfg["horizons"][0], cfg["horizons"][-1]
     y = str(cfg["oos_split"])[:4]
-    return ["条件", "天数", "段数", "每年\n段数", f"之后 {h1} 日\n平均 · 上涨概率", f"之后 {h2} 日\n平均 · 上涨概率", f"{h2} 日最大\n不利幅度",
-            f"{h2} 日 · {y} 年及以前\n段数 · 平均", f"{h2} 日 · {int(y) + 1} 年起\n段数 · 平均"]
+    return (["条件", "天数", "段数", "每年\n段数", f"之后 {h1} 日\n平均 · 上涨概率", f"之后 {h2} 日\n平均 · 上涨概率", f"{h2} 日最大\n不利幅度"]
+            + ([f"{h2} 日 · {y} 年及以前\n段数 · 平均", f"{h2} 日 · {int(y) + 1} 年起\n段数 · 平均"] if early else []))
 
 
-def _eps_table(o, k: int, tgt: str) -> str:
+def _stats_table(o, tgt: str, w: dict) -> str:
+    nc = tuple(range(1, 9 if w["early"] else 7))
+    return table(stats_head(o.cfg, w["early"]), stats_rows(o, tgt, w), cls="ovs-st", num_cols=nc, label="各级的历史表现")
+
+
+def _eps_table(o, k: int, tgt: str, w: dict) -> str:
     cfg = o.cfg
     h1, h2 = cfg["horizons"][0], cfg["horizons"][-1]
-    s = o.st[k]
+    s = w["st"][k]
     b1, b2 = s["by"][f"{tgt}{h1}"], s["by"][f"{tgt}{h2}"]
     rows = []
     for i in range(len(s["eps"]) - 1, -1, -1):
@@ -332,26 +408,28 @@ def _eps_table(o, k: int, tgt: str) -> str:
     return f'<div class="ovs-ep"><h4 class="ovs-h4">{E(name)}<span class="ovs-d">{len(s["eps"])} 段，新的在上</span></h4>{t}</div>'
 
 
-def _x_table(o) -> str:
-    """三级取不同 x 的历史表现（1% 分位，两个标的）。直接回答经理「x 取多少」。"""
+def _x_table(o, w: dict) -> str:
+    """三级取不同 x 在所选区间里的表现（1% 分位，两个标的）。直接回答经理「x 取多少」。docs/oversold.js 换区间时按同一写法重画。"""
     from ..lib.oversold import stats
     cfg = o.cfg
     h1, h2 = cfg["horizons"][0], cfg["horizons"][-1]
     n_ext = o.n_ext().to_numpy()
+    ea = w["early"]
     rows = []
     for x in cfg["calc"]["level3_min"]:
-        s = stats(n_ext >= x, o.paths, o.dates, cfg["episode_gap"], cfg["oos_split"])
+        s = stats(n_ext >= x, o.paths, o.dates, cfg["episode_gap"], cfg["oos_split"], w["i0"])
         b = s["by"]
         cur = "ovs-cur" if x == cfg["level3_min"] else ""
         rows.append([(f"≥ {x} 个", cur), str(s["days"]), str(s["episodes"]), num(s["per_year"], 1),
-                     _ret(b[f"WA{h1}"]), _ret(b[f"WA{h2}"]), _ret(b[f"EW{h2}"]), _split(b[f"WA{h2}"]["early"]), _split(b[f"WA{h2}"]["late"])])
-    base = o.st["base"]
-    rows.append([("平时", "base"), (str(len(o.dates)), "base"), ("—", "base"), ("—", "base"),
-                 _ret(base[f"WA{h1}"]), _ret(base[f"WA{h2}"]), _ret(base[f"EW{h2}"]), "", ""])
+                     _ret(b[f"WA{h1}"]), _ret(b[f"WA{h2}"]), _ret(b[f"EW{h2}"])]
+                    + ([_split(b[f"WA{h2}"]["early"]), _split(b[f"WA{h2}"]["late"])] if ea else []))
+    base = w["base"]
+    rows.append([("平时", "base"), (str(len(o.dates) - w["i0"]), "base"), ("—", "base"), ("—", "base"),
+                 _ret(base[f"WA{h1}"]), _ret(base[f"WA{h2}"]), _ret(base[f"EW{h2}"])] + (["", ""] if ea else []))
     y = str(cfg["oos_split"])[:4]
-    head = [f"进入 {_tp(cfg['extreme_tail'])}\n分位的指标", "天数", "段数", "每年\n段数", f"中证全指\n{h1} 日", f"中证全指\n{h2} 日", f"等权全A\n{h2} 日",
-            f"中证全指 {h2} 日\n{y} 年及以前", f"中证全指 {h2} 日\n{int(y) + 1} 年起"]
-    return table(head, rows, cls="ovs-xt", num_cols=(1, 2, 3, 4, 5, 6, 7, 8), label="三级取不同个数的历史表现")
+    head = ([f"进入 {_tp(cfg['extreme_tail'])}\n分位的指标", "天数", "段数", "每年\n段数", f"中证全指\n{h1} 日", f"中证全指\n{h2} 日", f"等权全A\n{h2} 日"]
+            + ([f"中证全指 {h2} 日\n{y} 年及以前", f"中证全指 {h2} 日\n{int(y) + 1} 年起"] if ea else []))
+    return table(head, rows, cls="ovs-xt", num_cols=tuple(range(1, 9 if ea else 7)), label="三级取不同个数的历史表现")
 
 
 def _controls(o) -> str:
@@ -374,12 +452,12 @@ def _controls(o) -> str:
             + "</div>")
 
 
-def summary_line(o) -> str:
+def summary_line(o, w: dict) -> str:
     cfg = o.cfg
-    s = o.st[3]
+    s = w["st"][3]
     lv = int(o.lv["level"].iloc[-1])
-    # 两行短事实（12-09 精简）；docs/oversold.js 改门槛后按同一写法重写
-    return (f'<span>按现行门槛（{E(cond_short(cfg, 3))} · 一级、二级看 {_tp(cfg["tail"])} 分位）</span><span>三级 {s["days"]} 天 · {s["episodes"]} 段 · '
+    # 两行短事实（12-09 精简）；docs/oversold.js 改门槛或区间后按同一写法重写。开头写区间（12-09 加区间选择）
+    return (f'<span>{E(range_name(w["r"]))} · 按现行门槛（{E(cond_short(cfg, 3))} · 一级、二级看 {_tp(cfg["tail"])} 分位）</span><span>三级 {s["days"]} 天 · {s["episodes"]} 段 · '
             f'每年约 {num(s["per_year"], 1)} 段 · 今天为{E(lv_name(cfg, lv) if lv else "未到一级")}</span>')
 
 
@@ -403,6 +481,10 @@ def _method(o) -> str:
         ["操作", "照框架原文显示，不给具体仓位", "用户 12-08 定"],
         ["历史统计", f"与上一个触发日相隔 ≤ {cfg['episode_gap']} 个交易日的并成一段，每段第一天次日收盘进场，看之后 {' / '.join(str(h) for h in cfg['horizons'])} 个交易日；"
                      f"统计按条件算，同一天满足二级和三级时两行都计入", "我定；进场与 08 页相同"],
+        ["区间", f"可选{'、'.join(t for _, t in RANGES)}，默认{range_name(RANGE0)}。近 N 年 = 截止日往前推 N 个日历年之后的交易日，今年以来 = 截止日所在年份的交易日。"
+                 "图、各级的表现、各段和 x 对照都只看区间内：天数只数区间内的交易日；段仍按全部历史并，只算区间内开始的段；「平时」也只取区间内的交易日；"
+                 f"区间在 {(pd.Timestamp(cfg['oos_split']) - pd.DateOffset(years=1)).date()} 或更早开始时才分前后两段列出",
+         "用户 12-09 要求可选近十年、五年、三年、一年、今年以来；默认近 5 年和其余做法我定"],
         ["起止", f"{o.dates[0].date()}（四类都有分位的第一天）至 {o.asof}；{len(o.mem)} 个指标全部有分位从 {full.date()} 起，之前的日子参与的指标少一些", "数据"],
     ]
     t = table(["项目", "做法", "出处"], [[E(a), E(b), E(c)] for a, b, c in rows], cls="ovs-mt", label="超跌分级的口径与出处")
@@ -419,7 +501,8 @@ def _ask(o) -> str:
     names = cfg["categories"]
     npx = sum(m["cat"] == "OS-01" for m in o.mem)
     items = [
-        f"<li><b>三级的 x</b>：现行取 {cfg['level3_min']}。x = 2 时之后 {cfg['horizons'][-1]} 日的平均涨跌不如平时，x 越大越准但段数越少，对照见上表；阈值是用同一段历史挑的。</li>",
+        f"<li><b>三级的 x</b>：现行取 {cfg['level3_min']}。全部历史上 x = 2 时之后 {cfg['horizons'][-1]} 日的平均涨跌不如平时，x 越大越准但段数越少，"
+        f"对照见上表（区间选「全部」）；阈值是用同一段历史挑的。</li>",
         "<li><b>不计入的指标</b>：" + "；".join(f"{E(s['code'])} {E(s['name'])}（{E(s['why'])}）" for s in o.skip) + "。</li>",
         "<li><b>右侧确认</b>：原文三级要求「并出现右侧确认」，现在暂缓。以后加回时，用框架「右侧确认」第 47–52 行的哪几条、怎么算「出现」。</li>",
         (f"<li><b>观察</b>：OS-03-04 个股分化度相对20日均值写的是「越低越超跌（分化度骤降）」，但在进入极端分位的指标最多的那天（{peak.date()}，{int(n_ext.max())} 个），"
@@ -446,7 +529,8 @@ def payload(o) -> dict:
         "k": k,
         "cfg": {"tail": cfg["tail"], "ext": cfg["extreme_tail"], "l1min": cfg["level1_min"], "l2cats": list(cfg["level2_cats"]), "x": cfg["level3_min"],
                 "gap": cfg["episode_gap"], "split": str(cfg["oos_split"]), "horizons": list(cfg["horizons"]), "targets": cfg["targets"],
-                "names": {str(n): lv_name(cfg, n) for n in (1, 2, 3)}, "presets": cfg["calc"]["presets"]},
+                "names": {str(n): lv_name(cfg, n) for n in (1, 2, 3)}, "presets": cfg["calc"]["presets"],
+                "xs": list(cfg["calc"]["level3_min"])},   # x 对照表的各行（换区间时脚本重算这张表）
     }
 
 
@@ -463,6 +547,7 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
             "口径按经理 12-08 通知；没有接入 01–06 的状态判断。")
     head = view_header(vid, n, title, desc, o.asof)
     tgt = "WA"
+    w = window(o, RANGE0)
     caveat = (f"门槛是用同一段历史挑的，段数也少（三级每年约一段），平均数容易被一两段左右；{str(cfg['oos_split'])[:4]} 年及以前的段数尤其少。"
               "只陈述历史上的读数，不构成投资建议。")
     return (f'<section id="{vid}" class="view" aria-labelledby="h-{vid}" data-title="{title}">' + head + f"""
@@ -474,20 +559,21 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
   <section class="sec" aria-labelledby="ovs-h-ck"><h3 id="ovs-h-ck" class="st">逐条条件</h3>
   {_check_table(o)}
   {_cards(o, lib_codes)}</section>
-  <section class="sec" aria-labelledby="ovs-h-hist"><h3 id="ovs-h-hist" class="st">放在历史上看<span class="ovs-n">{o.dates[0].date()} 起</span></h3>
+  <section class="sec" aria-labelledby="ovs-h-hist"><h3 id="ovs-h-hist" class="st">放在历史上看<span class="ovs-n" id="ovs-from">{E(range_label(o, w))}</span></h3>
+  {_range_bar(w)}
   {_legend(o)}
-  <div class="ovs-fig" id="ovs-fig" tabindex="0" role="group" aria-label="超跌级别走势" aria-describedby="ovs-read">{_chart(o)}</div>
+  <div class="ovs-fig" id="ovs-fig" tabindex="0" role="group" aria-label="超跌级别走势" aria-describedby="ovs-read">{_chart(o, w)}</div>
   <p class="ovs-read" id="ovs-read">{_readout(o, len(o.dates) - 1)}</p>
   <p class="sr" id="ovs-help">{E(OPS)}</p>
   <p class="note ovs-js ovs-ops">图怎么操作{tip(E(OPS), "超跌级别走势怎么操作")}</p></section>
   <section class="sec" aria-labelledby="ovs-h-st"><h3 id="ovs-h-st" class="st">历史上的表现<span class="ovs-n">每段第一天次日收盘进场 · 只算已满期的段</span></h3>
   {_controls(o)}
-  <p class="fig-sum md-ln" id="ovs-sum" aria-live="polite">{summary_line(o)}</p>
-  <div id="ovs-stats">{table(stats_head(cfg), stats_rows(o, tgt), cls="ovs-st", num_cols=(1, 2, 3, 4, 5, 6, 7, 8), label="各级的历史表现")}</div>
-  <div class="ovs-eps" id="ovs-eps">{_eps_table(o, 3, tgt)}{_eps_table(o, 2, tgt)}</div>
+  <p class="fig-sum md-ln" id="ovs-sum" aria-live="polite">{summary_line(o, w)}</p>
+  <div id="ovs-stats">{_stats_table(o, tgt, w)}</div>
+  <div class="ovs-eps" id="ovs-eps">{_eps_table(o, 3, tgt, w)}{_eps_table(o, 2, tgt, w)}</div>
   <p class="note ovs-caveat"><span class="tag-q">样本少</span><span class="tag-q">门槛按同段历史挑</span>{tip(E(caveat), "读这张表要注意")}</p>
-  <h4 class="ovs-h4">三级的 x 取多少<span class="ovs-d">进入 {_tp(cfg['extreme_tail'])} 分位的指标 ≥ x 个 · 平均 · 上涨概率 · 加粗的是现行</span></h4>
-  {_x_table(o)}</section>
+  <h4 class="ovs-h4">三级的 x 取多少<span class="ovs-d"><span class="ovs-rl">{E(range_name(w["r"]))}</span> · 进入 {_tp(cfg['extreme_tail'])} 分位的指标 ≥ x 个 · 平均 · 上涨概率 · 加粗的是现行</span></h4>
+  <div id="ovs-xtab">{_x_table(o, w)}</div></section>
   <section class="sec" aria-labelledby="ovs-h-me"><h3 id="ovs-h-me" class="st">口径与出处</h3>
   {_method(o)}</section>
   <section class="sec" aria-labelledby="ovs-h-ask"><h3 id="ovs-h-ask" class="st">请经理确认</h3>
