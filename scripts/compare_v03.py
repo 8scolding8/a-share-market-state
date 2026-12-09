@@ -21,6 +21,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+pd.set_option("compute.use_numexpr", False)   # 与 mstate/__init__.py 同：大表运算交给 numexpr 多线程时偶尔算错
+
 # （P0-1 编号, v0.3 列名, 差异说明）
 PAIRS = [
     ("MS-01-02", "wa_ma60_pos", "相同"),

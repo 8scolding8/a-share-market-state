@@ -1,6 +1,8 @@
 """hist/ 历史段的接缝（用户 12-09 要求补历史）：接缝以前用 hist/，接缝当天起用现有数据，一格不换；
 接缝以前的除权参考价用交易所前收盘。全部用构造数据，不依赖真实数据目录。"""
 import json
+import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -102,6 +104,35 @@ def test_stock_wide_fundamentals_bars_meta(root):
     assert list(b) == [3.0, 4.0, 5.0, 6.0, 7.0]                        # hist 只接到现有日线之前
     m = d.meta()
     assert GONE in m.index and m.loc["000001", "name"] == "x"          # 现有名单里已有的代码不被覆盖
+
+
+def test_bars_drops_copied_placeholder_row(tmp_path):
+    """中证指数公司下载在起始日 2015-01-01（元旦）多写一行，开高低收量额全抄自 2015-01-05：去掉。
+    相邻两天收盘相同但成交量不同的是真交易日，保留。"""
+    (tmp_path / "stocks").mkdir()
+    (tmp_path / "bars").mkdir()
+    dates = pd.DatetimeIndex(["2014-12-31", "2015-01-01", "2015-01-05", "2015-01-06", "2015-01-07"])
+    px = [1.0, 2.0, 2.0, 3.0, 3.0]
+    pd.DataFrame({"date": dates, "open": px, "high": px, "low": px, "close": px, "volume": [5.0, 6.0, 6.0, 7.0, 8.0],
+                  "amount": [5.0, 6.0, 6.0, 7.0, 8.0]}).to_parquet(tmp_path / "bars" / "000985.parquet", index=False)
+    b = Data(tmp_path).bars("000985")
+    assert [t.strftime("%m-%d") for t in b.index] == ["12-31", "01-05", "01-06", "01-07"]
+    assert b["close"].pct_change().loc["2015-01-05"] == 1.0     # 01-05 的涨幅不再落在元旦那天
+
+
+@pytest.mark.skipif(not (Path(os.environ.get("MSTATE_DATA", "~/data/a-share-market-state")).expanduser()
+                         / "derived" / "indicators.parquet").exists(), reason="本机没有 derived/indicators.parquet")
+def test_real_bars_have_no_rows_off_the_calendar():
+    """真实数据：每个指数日线在指标表日历范围内的日子都是指标表的交易日（指标表日历由个股面板定）。"""
+    root = Path(os.environ.get("MSTATE_DATA", "~/data/a-share-market-state")).expanduser()
+    cal = pd.read_parquet(root / "derived" / "indicators.parquet", columns=[]).index
+    d, bad = Data(root), {}
+    for p in sorted((root / "bars").glob("*.parquet")):
+        b = d.bars(p.stem)
+        x = b.index[(b.index >= cal.min()) & (b.index <= cal.max())].difference(cal)
+        if len(x):
+            bad[p.stem] = [t.date().isoformat() for t in x[:3]]
+    assert not bad, bad
 
 
 def test_preclose_handles_ex_dividend_before_seam(root):

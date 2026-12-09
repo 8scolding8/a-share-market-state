@@ -42,7 +42,8 @@ DATES = ["2018-10-19", "2024-02-05", "2025-04-07"]
 
 # ---------------------------------------------------------------------- 读数据（不经 mstate）
 def _bars(code: str) -> pd.DataFrame:
-    """指数日线：同一日期取最后一行；成交量为 0 的占位行不是交易日；截止 2026-12-01。
+    """指数日线：同一日期取最后一行；成交量为 0 的占位行不是交易日；与下一行开高低收量额全同的行
+    （中证指数公司下载在 2015-01-01 写的那行，抄自 2015-01-05）不是交易日；截止 2026-12-01。
     有 hist/bars/{code}.parquet（scripts/build_hist.py，tushare 补的更早历史）时，把它在现有日线第一天以前的行接到前面。"""
     d = pd.read_parquet(ROOT / "bars" / f"{code}.parquet")
     d = d.drop_duplicates("date", keep="last").set_index("date").sort_index()
@@ -53,6 +54,10 @@ def _bars(code: str) -> pd.DataFrame:
         d = pd.concat([h.astype({c: d[c].dtype for c in h.columns if d[c].dtype.kind == "f"}), d])
     if "volume" in d:
         d = d[~(d["volume"] == 0)]
+    six = ["open", "high", "low", "close", "volume", "amount"]
+    if set(six) <= set(d.columns):
+        nxt = d[six].shift(-1)
+        d = d[~(d[six] == nxt).all(axis=1)]
     return d[d.index <= END]
 
 

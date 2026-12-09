@@ -75,7 +75,7 @@ class Data:
                 df = pd.concat([h[h.index < df.index.min()].reindex(columns=df.columns), df])
         if "volume" in df:
             df = df[~(df["volume"] == 0)]  # 成交量为 0 的占位行不是交易日
-        return df
+        return drop_copied_rows(df)
 
     def series_raw(self, field: str) -> pd.DataFrame:
         df = pd.read_parquet(self.root / "series" / f"{field}.parquet")
@@ -175,6 +175,21 @@ class Data:
             return F
         before, hd = pd.Timestamp(self.hist["fund_before"]), self._hist_dates("fund_is_st")
         return {f: self._hist_join(w, f"fund_{f}", before, hd) for f, w in F.items()}
+
+
+BAR_FIELDS = ("open", "high", "low", "close", "volume", "amount")
+
+
+def drop_copied_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """去掉与下一行开高低收量额六项全同的行。中证指数公司那份下载在起始日 2015-01-01（元旦，不是交易日）
+    多写了一行，内容抄自 2015-01-05，18 个指数文件都有；真实的相邻两个交易日不会六项全同。
+    留着它，2015-01-05 的涨跌会落在元旦那天，按交易日历取数时 2015-01-05 变成 0，均线窗口也多算一天。"""
+    if len(df) < 2 or not all(c in df for c in BAR_FIELDS):
+        return df
+    v = df[list(BAR_FIELDS)].to_numpy(dtype="float64")
+    same = np.zeros(len(df), dtype=bool)
+    same[:-1] = (v[:-1] == v[1:]).all(axis=1)
+    return df[~same]
 
 
 def trading_calendar(panel_close: pd.DataFrame, min_names: int = 500) -> pd.DatetimeIndex:
