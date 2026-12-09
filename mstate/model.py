@@ -69,7 +69,7 @@ def trend_sub_names(p: dict) -> dict:
 
 
 def used_codes(p: dict, cols) -> set:
-    """08 页「v3.1 用到」：指标表里的 P0-1 列，去掉趋势分换口径后只留作对照的列（底部修复照原文用的除外）。"""
+    """三级指标页「v3.1 用到」：指标表里的 P0-1 列，去掉趋势分换口径后只留作对照的列（底部修复照原文用的除外）。"""
     def flat(tc):
         return {tc["wa_ma"], tc["ew_ma"], tc["breadth"], *tc["slope"], *tc["mom"]}
     orig = flat(trend_cols({**p, "trend": {**p["trend"], **ORIGINAL_TREND}}))

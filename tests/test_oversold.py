@@ -1,4 +1,4 @@
-"""超跌分级（07 页）：方向统一、各级条件、并段与统计、不带未来信息、页面，以及脚本与 Python 的计算一致。"""
+"""超跌分级页：方向统一、各级条件、并段与统计、不带未来信息、页面，以及脚本与 Python 的计算一致。"""
 from __future__ import annotations
 
 import json
@@ -127,8 +127,8 @@ def test_view_renders_and_links_only_known_cards():
     pc, close = _data()
     _hit(pc, pc.index[-1], low=["OS-01-05", "OS-01-06"])
     o = O.compute(pc, close, O.load_cfg(), _items())
-    h = OV.view_oversold(o, "07", view_header, {"OS-01-05"})
-    assert h.startswith('<section id="oversold" class="view"') and '<span class="vh-n">07</span>' in h
+    h = OV.view_oversold(o, "", view_header, {"OS-01-05"})
+    assert h.startswith('<section id="oversold" class="view"') and 'class="vh-n"' not in h   # 用户 12-09 分四块：超跌分级一块不编号
     assert 'href="#lib/OS-01-05"' in h and 'href="#lib/OS-01-06"' not in h
     assert "一级·预警" in h and "仅观察" in h and "加主仓" in h     # 框架原文
     assert 'id="ovs-ctl" hidden' in h                              # 试算器没有脚本时不出现
@@ -201,8 +201,10 @@ def test_real_site_order_and_numbers(tmp_path):
                json.loads((DER / "eval.json").read_text(encoding="utf-8")), json.loads((DER / "info.json").read_text(encoding="utf-8")),
                load_params(), lib=load_lib(DER, ind.columns), lowfreq=load_lowfreq(DER), oversold=o)
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
-    nav = re.findall(r'<span class="nv-n">(\d\d)</span>.*?<span class="nv-t">(.*?)</span>', html.split('<ol class="nav">')[1].split("</ol>")[0])
-    assert nav[6:] == [("07", "超跌分级"), ("08", "三级指标")] + ([("09", "低频信号")] if load_lowfreq(DER) else [])
+    nav = html.split('<ol class="nav">')[1].split("</nav>")[0]
+    views = re.findall(r'data-view="(\w+)"', nav)
+    assert views[6:] == ["oversold", "lib"] + (["lowfreq"] if load_lowfreq(DER) else [])   # 市场状态六页之后：超跌分级在三级指标前面（用户 12-08）
+    assert re.findall(r'<span class="nv-n">(\d\d)</span>', nav) == ["01", "02", "03"]   # 只编市场状态里的 01–03（用户 12-09）
     assert html.index('id="oversold"') < html.index('id="lib"')
     assert (tmp_path / "oversold-data.js").exists()
     assert len(o.mem) == 28 and {s["code"] for s in o.skip} == {"OS-02-04", "OS-04-01", "OS-04-05"}

@@ -1,4 +1,4 @@
-"""方案 v3.1 改用三级指标库里按 P0-1 算好的几列（用户 2026-12-09 要求：IV 接进温度分，06 页「已知缺口」里有数据的都补上）。
+"""方案 v3.1 改用三级指标库里按 P0-1 算好的几列（用户 2026-12-09 要求：IV 接进温度分，「方法与数据」页「已知缺口」里有数据的都补上）。
 
 指标库（python -m mstate lib → derived/lib_values.parquet）已经用补抓的数据按 P0-1 算了下面几列，v3.1 原来的口径是替代或缺项：
 
@@ -10,10 +10,11 @@
   OS-07-01 / OS-08-01 国家队 ETF 净申赎：tushare 10 只 ETF 的全部历史份额（含深交所 3 只）。
                       原来深交所 3 只只有 2 天份额，没有用。
 
-两边用同一份数值，01–06 页与 07、08 页的读数不再分叉。没有指标库结果时什么都不改，保持原来的口径。
+两边用同一份数值，市场状态各页与超跌分级、三级指标页的读数不再分叉。没有指标库结果时什么都不改，保持原来的口径。
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -22,10 +23,16 @@ LIB_COLS = ("MS-15-01", "MS-15-02", "MS-15-04", "MS-27-01", "OS-07-01", "OS-08-0
 IV_CODES = ("MS-15-01", "MS-15-02", "MS-15-04")   # 方案 3.1：IV 分位 = 三者可用项分位的等权平均
 
 SOURCES = {
-    "iv_source": "用户提供的 iFinD 期权合约级日频隐含波动率，按 P0-1 插值成 30 日平值（与 08 页三级指标库同一份）",
-    "pe_source": "tushare 个股总市值 + 归母净利润，按 P0-1 计算（含亏损公司，与 08 页三级指标库同一份）",
-    "etf_source": "tushare 场内 ETF 每日份额 × 收盘价（与 08 页三级指标库同一份）",
+    "iv_source": "用户提供的 iFinD 期权合约级日频隐含波动率，按 P0-1 插值成 30 日平值（与三级指标库同一份）",
+    "pe_source": "tushare 个股总市值 + 归母净利润，按 P0-1 计算（含亏损公司，与三级指标库同一份）",
+    "etf_source": "tushare 场内 ETF 每日份额 × 收盘价（与三级指标库同一份）",
 }
+
+
+def fix_old_sources(info: dict) -> dict:
+    """导航分四块（用户 12-09）以前写的 derived/info.json，来源说明是「与 08 页三级指标库同一份」：读的时候改成上面 SOURCES 的写法。
+    网站和评估报告都经过这里（`python -m mstate site` 不重跑计算，info.json 要到下次 `mstate run` 才换成新写法）。"""
+    return {k: re.sub(r"\s?08 页三级指标库", "三级指标库", v) if isinstance(v, str) else v for k, v in info.items()}
 
 
 def from_lib(ind: pd.DataFrame, der: str | Path, info: dict) -> pd.DataFrame:

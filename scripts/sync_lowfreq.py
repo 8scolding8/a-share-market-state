@@ -1,4 +1,4 @@
-"""把低频信号研究（事件库，第 1–4 步）的结果复制到 <data>/derived/lowfreq/，供 `python -m mstate site` 生成「08 低频信号」页，
+"""把低频信号研究（事件库，第 1–4 步）的结果复制到 <data>/derived/lowfreq/，供 `python -m mstate site` 生成「低频信号」页，
 并把其中可下载的文件放进 docs/lowfreq/。用户 12-08 要求把这项研究的结果和文件上线到网站。
 
     python scripts/sync_lowfreq.py --src <研究目录> --ev3 <第 3 步作业目录> --ev4 <第 4 步作业目录> --data <工作数据目录>

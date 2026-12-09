@@ -121,7 +121,24 @@ a, button, summary, [role="tab"], [role="radio"] { touch-action: manipulation; }
   transform: translateY(var(--nav-y, 0)); opacity: 0; pointer-events: none; z-index: var(--z-raise); }
 .nav.nav-bar::before { opacity: 1; }
 .nav.nav-anim::before { transition: transform var(--dur-3) var(--ease); }
-.nav li:nth-child(5), .nav li.nv-lib { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line); }  /* 01–04 研判，05–06 验证与方法，07 指标库 */
+/* 导航分四块（用户 12-09）：市场状态（块名 + 01、02、03 组）、超跌分级、三级指标、低频信号；块与块之间一条细线，块名一样粗 */
+.nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-0); }
+.nav > li + li { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line); }
+.nv-h { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-2); color: var(--ink); font-weight: 600; }
+.nv-h .ic { color: var(--main); }
+.nav > li > a .nv-t { font-weight: 600; color: var(--ink); }
+.nv-state > ol { padding-left: var(--sp-3); }   /* 01–03 缩进一级 */
+.nv-grp summary { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); min-height: 36px; border-radius: var(--r-sm); color: var(--ink-2); cursor: pointer; list-style: none;
+  transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+.nv-grp summary::-webkit-details-marker { display: none; }
+.nv-grp summary:hover { background: var(--hover); color: var(--ink); }
+.nv-grp summary:active { background: var(--active); }
+.nv-grp summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nv-c { margin-left: auto; width: 12px; height: 12px; color: var(--ink-3); transition: transform var(--dur-1) var(--ease); }
+.nv-grp details[open] > summary .nv-c { transform: rotate(90deg); }
+.nv-grp ol { padding: var(--sp-0) 0 0 var(--sp-5); }   /* 组里四页再缩进一级，不编号 */
+.nv-grp.has-cur summary { color: var(--ink); }   /* 当前页在组里（组收起时竖条也停在这一行） */
+.nv-grp.has-cur summary .nv-n, .nv-grp.has-cur summary .nv-i { color: var(--main); }
 .nav a { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2); border-radius: var(--r-sm); color: var(--ink-2); text-decoration: none; min-height: 36px;
   transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .nav a:hover { background: var(--hover); color: var(--ink); }
@@ -185,22 +202,25 @@ html:not(.js) .guide-x, html:not(.js) .g-ops, html:not(.js) .side-help kbd { dis
   .guide[open] { animation: g-in var(--dur-3) var(--ease); }
   @keyframes g-in { from { opacity: 0; transform: translateY(6px) scale(.99); } to { opacity: 1; transform: none; } }
 }
+/* 导览里的页列表与侧栏同样分四块：左栏市场状态（01、02、03 组），右栏其余三块从上往下排（多出的高度都给最后一行） */
+.g-pages { grid-template-rows: auto auto 1fr; }
+.g-sec { list-style: none; min-width: 0; }
+.g-state { grid-row: span 3; }
+.g-sec ul { list-style: none; margin: 0; padding: 0; }
+.g-h { margin: 0; padding: var(--sp-1); font-size: var(--fs-sm); color: var(--ink); font-weight: 600; }
+.g-gh { margin: 0; display: grid; grid-template-columns: 22px auto; align-items: baseline; gap: var(--sp-2); padding: var(--sp-1); font-size: var(--fs-sm); }   /* 与上面 01、02 同一套列 */
+.g-gh b { color: var(--ink-2); font-weight: 600; }
+.g-grp .g-n:empty + b { font-weight: 500; }   /* 组里四页：编号格留空，页名缩到「依据与验证」下面 */
+.g-pages a.g-one { grid-template-columns: auto minmax(0, 1fr); }
+.g-pages a.g-one b { color: var(--ink); font-weight: 600; }
 @media (max-width: 700px) {
   .guide { padding: var(--sp-4); }
   .g-steps, .g-pages { grid-template-columns: minmax(0, 1fr); }
+  .g-pages { grid-template-rows: none; }
+  .g-state { grid-row: auto; }
 }
-/* 手机「更多」：其余页面和「怎么看」，原生弹出层，贴在底部导航上方 */
-.more-menu { inset: auto max(var(--sp-2), env(safe-area-inset-right)) calc(68px + env(safe-area-inset-bottom)) auto; margin: 0; width: min(300px, calc(100vw - 16px)); padding: var(--sp-2);
-  border: 1px solid var(--main-line); border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: var(--glow-1), var(--shadow); }
-.more-menu ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-0); }
-.more-menu a { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--ink-2); text-decoration: none; font-size: var(--fs-sm); }
-.more-menu a:active { background: var(--active); }
-.more-menu a[aria-current="page"] { color: var(--main); background: var(--main-soft); font-weight: 600; }
-.more-menu .nv-n { color: var(--ink-3); }
-.more-menu .mm-help { margin-top: var(--sp-1); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-sm) var(--r-sm); }
-.mm-help .ic { color: var(--main); }
-/* 不支持弹出层的浏览器（如 iOS 16）：菜单会变成底栏里一块常驻的块、盖住每页末尾 → 藏起，「更多」改开导览（导览里有全部九页，12-09 复核 B） */
-@supports not selector(:popover-open) { .more-menu { display: none; } }
+/* 手机上市场状态各页顶上的子导航（侧栏收起时用；宽屏、不开脚本时不显示） */
+.subnav { display: none; }
 
 .main { padding: var(--sp-5) var(--sp-6) var(--sp-6); min-width: 0; width: 100%; max-width: 1360px; justify-self: center; }
 /* 矮屏（1280×800 这一档）：底部留白收到和顶部一样。滚动条占位的浏览器里版面只有 1265 宽，总览有一行会多折一行（+7px）；
@@ -223,6 +243,7 @@ html:not(.js) .guide-x, html:not(.js) .g-ops, html:not(.js) .side-help kbd { dis
 .vh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-5); align-items: end; margin-bottom: var(--sp-4); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--line); }
 .vh-t { display: flex; align-items: baseline; gap: var(--sp-2); }
 .vh-n { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 600; letter-spacing: .06em; }
+.vh-sl { margin-left: var(--sp-2); color: var(--line-2); }   /* 「03 依据与验证 / 状态矩阵」 */
 .vh h2 { font-size: var(--fs-xl); font-weight: 600; line-height: 1.3; }
 .vh h2:focus { outline: none; }
 .vh-d { grid-column: 1; color: var(--ink-2); font-size: var(--fs-prose); max-width: var(--measure); text-wrap: pretty; }
@@ -946,17 +967,25 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .main { padding: var(--sp-4) max(var(--sp-4), env(safe-area-inset-right)) var(--sp-6) max(var(--sp-4), env(safe-area-inset-left)); max-width: none; }
   .tabbar { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-bar); background: var(--sunken); border-top: 1px solid var(--side-line, var(--line-2));
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-  /* 4 页 + 「更多」（12-09）：列数跟着项数走，不再按有几页写死 */
+  /* 四块各一格（用户 12-09 分四块；原来 4 页 + 「更多」）：列数跟着项数走 */
   .tabs { list-style: none; margin: 0 auto; padding: var(--sp-1); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-0); max-width: 640px; }
-  .tabs a, .tb-mb { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); min-height: 52px; padding: var(--sp-1) var(--sp-0); border-radius: var(--r-md);
+  .tabs a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); min-height: 52px; padding: var(--sp-1) var(--sp-0); border-radius: var(--r-md);
     color: var(--ink-3); text-decoration: none; font-size: var(--fs-2xs); transition: background-color var(--dur-1) var(--ease); }
-  .tb-mb { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); width: 100%; min-height: 52px; padding: var(--sp-1) var(--sp-0);
-    border-radius: var(--r-md); color: var(--ink-3); font-size: var(--fs-2xs); cursor: pointer; transition: background-color var(--dur-1) var(--ease); }
-  .tb-mb:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .tabs a .ic, .tb-mb .ic { width: 18px; height: 18px; }
-  .tabs a:active, .tb-mb:active { background: var(--active); }
-  .tabs a[aria-current="page"], .tb-mb.is-cur { color: var(--main); font-weight: 600; background: var(--main-soft); box-shadow: inset 0 2px 0 var(--main); }
+  .tabs a .ic { width: 18px; height: 18px; }
+  .tabs a:active { background: var(--active); }
+  .tabs a[aria-current="page"] { color: var(--main); font-weight: 600; background: var(--main-soft); box-shadow: inset 0 2px 0 var(--main); }
   .tabs .nv-b { position: absolute; top: 4px; left: calc(50% + 6px); }
+  /* 子导航：01 总览 · 02 时间线 · 03 依据与验证；在 03 组的页上第二行列出组里四页。触控区 ≥ 40px（同页内的分段按钮） */
+  .js .subnav:not([hidden]) { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
+  .subnav > div { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+  .subnav > div[hidden] { display: none; }
+  .subnav .sn-2 { padding-left: var(--sp-2); border-left: 2px solid var(--main-line); }
+  .subnav a { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 40px; padding: 0 var(--sp-3); border: 1px solid var(--line-2); border-radius: var(--r-pill);
+    color: var(--ink-2); text-decoration: none; font-size: var(--fs-xs); white-space: nowrap; }
+  .subnav a:active { background: var(--active); }
+  .subnav a[aria-current="page"] { color: var(--main); border-color: var(--main-line); background: var(--main-soft); font-weight: 600; }
+  .subnav .nv-n { width: auto; }
+  .subnav a[aria-current="page"] .nv-n { color: var(--main); }
   .mtop-r { margin-right: auto; }
   .mtop-help { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: calc(var(--sp-1) * -1) calc(var(--sp-2) * -1) calc(var(--sp-1) * -1) 0; border-radius: var(--r-sm); color: var(--ink-2); }
   .mtop-help .ic { width: 20px; height: 20px; }
@@ -966,8 +995,8 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
 }
 /* 手机横屏等矮屏：标签栏图标和文字并排，触控区仍 ≥ 44px，把高度让给内容 */
 @media (max-width: 960px) and (max-height: 480px) {
-  .tabs a, .tb-mb { flex-direction: row; gap: var(--sp-1); min-height: 44px; font-size: var(--fs-xs); }
-  .tabs a .ic, .tb-mb .ic { width: 16px; height: 16px; }
+  .tabs a { flex-direction: row; gap: var(--sp-1); min-height: 44px; font-size: var(--fs-xs); }
+  .tabs a .ic { width: 16px; height: 16px; }
 }
 @media (max-width: 700px) {
   #tl-sum-x .w-all { display: none; } #tl-sum-x .w-1y { display: inline; }
@@ -1419,17 +1448,16 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
   .lb-l1h { border-bottom-color: CanvasText; }
   /* L4：选中态、当前态在强制颜色下原来只剩加粗；改用系统的高亮色（选中项反白），选中的卡片加 2px 高亮轮廓 */
   .seg button:is([aria-selected="true"], [aria-pressed="true"]), .lb-kb[aria-pressed="true"],
-  .nav a[aria-current], .tabbar a[aria-current], .seg-links a[aria-current], .lb-o a[aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .nav a[aria-current], .tabbar a[aria-current], .subnav a[aria-current], .seg-links a[aria-current], .lb-o a[aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .lc.is-sel { outline: 2px solid Highlight; outline-offset: 2px; }
-  /* 12-09 新增的导航角标、「怎么看」入口、手机「更多」：荧光黄底和内阴影在强制颜色下会被抹掉，改用系统色 */
-  .tb-mb.is-cur, .more-menu a[aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .subnav a, .nv-grp.has-cur summary { border: 1px solid CanvasText; }
+  /* 12-09 新增的导航角标、「怎么看」入口：荧光黄底和内阴影在强制颜色下会被抹掉，改用系统色 */
   .nv-b { border: 1px solid CanvasText; }
   .nv-b.is-hot { forced-color-adjust: none; background: CanvasText; color: Canvas; }
   .side-help, .guide { border: 1px solid CanvasText; }
 }
 
-/* 08 低频信号：低频信号研究（事件库，第 1–4 步）的结果页，用户 12-08 要求上线。只用已有令牌，lq- 前缀 */
-.nav li.nv-lq { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line); }   /* 研究结果，与 01–07 分开 */
+/* 低频信号：低频信号研究（事件库，第 1–4 步）的结果页，用户 12-08 要求上线。只用已有令牌，lq- 前缀 */
 .doc.lq { max-width: 1280px; }   /* 表格列多，放宽到 1280；说明文字仍按 --measure 控制行长 */
 .st .lq-n { font-weight: 400; color: var(--ink-3); font-size: var(--fs-xs); }
 .lq-t tbody th { min-width: 15em; max-width: 24em; white-space: normal; font-weight: 400; }
@@ -1461,8 +1489,6 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
    级别底色是 --warn 的三档浓度（一级最淡、三级最浓），换肤时跟着 --warn 走 */
 .doc.ovs { max-width: 1280px;
   --ov1: color-mix(in srgb, var(--warn) 16%, transparent); --ov2: color-mix(in srgb, var(--warn) 38%, transparent); --ov3: color-mix(in srgb, var(--warn) 72%, transparent); }
-.nav li.nv-ovs { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line); }   /* 07 超跌分级、08 三级指标是一组 */
-.nav li.nv-ovs + li.nv-lib { margin-top: 0; padding-top: 0; border-top: 0; }
 .st .ovs-n { font-weight: 400; color: var(--ink-3); font-size: var(--fs-xs); }
 .ovs-d { display: block; font-weight: 400; color: var(--ink-3); font-size: var(--fs-2xs); white-space: nowrap; }
 .ovs-now { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface); max-width: 760px; }

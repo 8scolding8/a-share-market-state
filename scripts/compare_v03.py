@@ -4,7 +4,7 @@
 2. 从原始个股文件按 P0-1 公式独立复算若干日期。这里不调用 mstate 的任何代码，逐只股票、逐日按定义算，
    用来核对宽表向量化实现。
 3. ST、破净率的来源对照：baostock 日度数据 vs 当前名称近似 / 乐咕乐股序列。
-4. 08 三级指标（derived/lib_values.parquet）与 v0.3 逐列对照：只配公式对得上的，配不上的单列并写明原因。
+4. 三级指标（derived/lib_values.parquet）与 v0.3 逐列对照：只配公式对得上的，配不上的单列并写明原因。
    没有 lib_values.parquet 时不出这一节。
 
 用法：
@@ -244,7 +244,7 @@ def source_checks(root: Path, ind: pd.DataFrame, pb_source: str) -> str:
     return "\n".join(L)
 
 
-# ---------------------------------------------------------------- 4. 08 三级指标与 v0.3
+# ---------------------------------------------------------------- 4. 三级指标与 v0.3
 _SAME = "相同"
 _EW = "EW 成分：P0-1 要求上市满 60 个交易日，v0.3 为 20 日"
 _MA = "窗口内有效价门槛：08 为 75%，v0.3 为 80%；股票池细节"
@@ -381,8 +381,8 @@ def lib_section(root: Path, old: pd.DataFrame, catalog: Path, day: str = "2026-1
     listed = paired | {c for _, c, _ in LIB_UNPAIRED}
     rest = [c for c in old.columns if c not in listed]
     return "\n".join([
-        "\n## 4. 08 三级指标与旧看板 v0.3 对照\n",
-        "08 页的三级指标（`derived/lib_values.parquet`）与 v0.3 的 `history.parquet` 逐列对照。只把公式对得上的配成一对；"
+        "\n## 4. 三级指标与旧看板 v0.3 对照\n",
+        "三级指标库（看板「三级指标」页，原来的 08 页，下文简称 08）（`derived/lib_values.parquet`）与 v0.3 的 `history.parquet` 逐列对照。只把公式对得上的配成一对；"
         f"名字或走势相近、但公式不同的单列在后面，不凑。{day} 是 v0.3 的最后一天。相关系数和“逐日相同”只算 2016 年起两边都有值的日子，"
         "“逐日相同”指两边之差不超过 1e−6（读数绝对值大于 1 时按相对差）。单位不同的，已把 08 的读数换算成 v0.3 的单位。\n",
         t1,

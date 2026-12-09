@@ -51,7 +51,7 @@ def test_no_results_no_page(tmp_path):
 def test_page_renders_from_results(tmp_path):
     _fixture(tmp_path)
     lf = LF.load_lowfreq(tmp_path)
-    html = LF.view_lowfreq(lf, "08", view_header)
+    html = LF.view_lowfreq(lf, "", view_header)
     assert html.startswith('<section id="lowfreq" class="view"')
     assert "B26" in html and "+5.1%" in html          # 排第一的底部信号和它的保守下界
     assert "−0.28" in html and "-0.28" not in html    # 条件里的负号用 U+2212

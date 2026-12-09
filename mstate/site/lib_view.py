@@ -1,4 +1,4 @@
-"""07 三级指标：卡片网格 + 右侧抽屉（dashboard-design 的 Control center 版式，用户 12-08 选定）。
+"""三级指标页：卡片网格 + 右侧抽屉（dashboard-design 的 Control center 版式，用户 12-08 选定）。
 
 版式偏离 DESIGN.md 的地方（按 dashboard-design 第 5 步写在这里）：
 - 这一页不受主区 1360px 上限约束，宽屏加列（dashboard-design：Width grows with the screen）。
@@ -9,7 +9,7 @@
 
 卡片由生成器写进 HTML，关掉脚本也能读；筛选、搜索、持有期和标的切换、抽屉由 docs/lib.js 负责。
 所有读数、分位、统计取 derived/lib_*；分类、名称、公式取 config/p01_catalog.json（P0-1 最终版），这里只负责呈现。
-本页的 class 一律以 lb- / lc- / pm- / ldr- / tier 开头，不和 01–06 的样式混用。
+本页的 class 一律以 lb- / lc- / pm- / ldr- / tier 开头，不和市场状态各页的样式混用。
 设计说明：review/2026-12-08-指标库合并/设计说明.md（不进仓库）。
 """
 from __future__ import annotations
@@ -75,7 +75,7 @@ def tags(card: dict, f: dict) -> str:
     if card.get("stale"):
         t.append(f'<span class="lb-t lb-tq">数据到 {E(card["stale"])}</span>')
     if card["v31"] and card.get("v31_diff"):
-        t.append('<span class="lb-t lb-tq" title="读数与 04 页（方案 v3.1）不同，原因见详情里的数据状态">v3.1 用到 · 读数不同</span>')
+        t.append('<span class="lb-t lb-tq" title="读数与「指标拆解」页（方案 v3.1）不同，原因见详情里的数据状态">v3.1 用到 · 读数不同</span>')
     elif card["v31"]:
         t.append('<span class="lb-t">v3.1 用到</span>')
     if f and f.get("dir_check") == "相反·存疑":
@@ -229,10 +229,10 @@ def grid_html(cards: list[dict], l2: list[dict]) -> str:
 def kpis_html(cards: list[dict]) -> str:
     k = counts(cards, _key())
     # 12-09 复核 A：「极端档」个数是本页要回答的数，原来四格一样重，视线先落在地图的黄块上 → 有极端档时数字加荧光黄字晕（同卡片读数），
-    # 标签旁加提示写明怎么算、与 07 页的范围差在哪（07 只数超跌确认四类）
+    # 标签旁加提示写明怎么算、与超跌分级页的范围差在哪（那一页只数超跌确认四类）
     hot_tip = tip(E(f"{k['n']} 个独立指标里，按上面选的持有期和标的：分位在最低一档（≤ {EV.EDGES[1] * 100:g}%，低端）"
                     f"或最高一档（≥ {EV.EDGES[-1] * 100:g}%，高端），且这一档历史事件 ≥ {EV.MIN_EP} 次；取值类指标出现规定的取值记「触发」。"
-                    "07 超跌分级只数超跌确认四类（OS-01～04）进入低分位的指标，门槛也按它自己的，所以个数不同。"), "极端档怎么算")
+                    "超跌分级页只数超跌确认四类（OS-01～04）进入低分位的指标，门槛也按它自己的，所以个数不同。"), "极端档怎么算")
     cell = lambda key, lab, val, sub, act: (  # noqa: E731
         f'<div class="lb-kc{" is-hot" if key == "hot" and val else ""}" data-k="{key}"><p class="lb-kl">{lab}{hot_tip if key == "hot" else ""}</p>'
         f'<p class="lb-kv"><b data-kv>{val}</b><span class="lb-ks" data-ks>{sub}</span></p>{act}</div>')
@@ -275,8 +275,8 @@ def tools_html(cards: list[dict], l2: list[dict]) -> str:
             + "</div>")
 
 
-def view_lib(lib, cards: list[dict], asof: str, header, n: str = "08") -> str:
-    """header：views.view_header（同一个页头组件）；n：页码，由 build_site 按位置给（有超跌分级页时为 08）。"""
+def view_lib(lib, cards: list[dict], asof: str, header, n: str = "") -> str:
+    """header：views.view_header（同一个页头组件）；n：页码，空串时页头不写编号（用户 12-09 分四块后，三级指标一块不编号）。"""
     k = counts(cards, _key())
     desc = (f'P0-1 最终版的 {k["n"]} 个独立指标（共 {k["rows"]} 行，含复用），分类和顺序照表。卡片写读数、分位和这一档之后'
             f'{EV.TARGETS[DEFAULT[0]]}的走势；点开看历史证据和公式。')

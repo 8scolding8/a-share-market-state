@@ -138,7 +138,7 @@ def test_vendored_font_is_the_reviewed_file():
 
 def test_style_colours_are_tokens():
     """颜色只在 :root 的令牌里写一次（用户 12-08 换肤：全站换色只改令牌）。组件规则里不出现裸色值；
-    唯一的例外是 09 页图片外框的白底：图本身是白底的 matplotlib 输出。"""
+    唯一的例外是低频信号页图片外框的白底：图本身是白底的 matplotlib 输出。"""
     css = (Path(__file__).resolve().parents[1] / "docs" / "style.css").read_text(encoding="utf-8")
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
     root = re.search(r":root\s*\{([^{}]*)\}", css).group(1)

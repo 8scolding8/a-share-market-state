@@ -1,8 +1,8 @@
-"""「低频信号」页（有超跌分级页时编号 09）：低频信号研究（事件库，第 1–4 步）的结果与文件下载。
+"""「低频信号」页（导航第四块，用户 12-09 分四块后不编号）：低频信号研究（事件库，第 1–4 步）的结果与文件下载。
 
 - 用户 12-08 要求把这项研究的结果和文件上线到网站。研究本身是经理 12-04 通知的任务：反推约两三年触发一次的低频、高质量信号。
 - 数据来自 <data>/derived/lowfreq/（scripts/sync_lowfreq.py 从研究目录和作业目录复制，带 manifest.json）。没有这个目录时网站与以前相同。
-- 本页只展示研究结果：没有接入 01–06 的状态判断，也不改方案 v3.1 的任何口径。数字一律取自结果文件，不写死。
+- 本页只展示研究结果：没有接入市场状态的判断，也不改方案 v3.1 的任何口径。数字一律取自结果文件，不写死。
 - 文字（12-09 精简，用户要求删掉不必要的描述）：要点改成几行短事实（数字和措辞取自原文），要点、做法、局限的原文一字不改收进折叠；
   各段的说明句进提示（fmt.tip），页面上留防误读的短标签。研究结论和数字不变。
 """
@@ -157,7 +157,7 @@ def _yes(x) -> bool:
 
 
 def _q(t) -> str:
-    """防误读的短标签（同 01–08 页的 .tag-q）。"""
+    """防误读的短标签（同其余各页的 .tag-q）。"""
     return f'<span class="tag-q">{E(t)}</span>'
 
 
@@ -172,7 +172,7 @@ def _wins(n, w) -> str:
 
 
 def _href(lf: LowFreq, n: str) -> str:
-    if n.endswith(".md"):   # Markdown 链到仓库页面，按排版显示（同 06 的评估报告）
+    if n.endswith(".md"):   # Markdown 链到仓库页面，按排版显示（同「方法与数据」页的评估报告）
         return f"{REPO_URL}/blob/main/docs/lowfreq/{quote(n)}"
     h = lf.manifest["文件"].get(n, {}).get("sha256", "")[:8] if n != "manifest.json" else ""
     return f"lowfreq/{quote(n)}" + (f"?v={h}" if h else "")
@@ -395,7 +395,7 @@ def view_lowfreq(lf: LowFreq, n: str, view_header) -> str:
     mon = {r["编号"]: r for r in lf.monitor}
     bot = [s for s in sigs if s["方向"] == "底"]
     top = [s for s in sigs if s["方向"] == "顶"]
-    desc = "反推约两三年触发一次的极端行情信号：事件库 → 候选信号 → 按保守期望检验 → 冻结与监控。研究结果，没有接入 01–06 的状态判断。"
+    desc = "反推约两三年触发一次的极端行情信号：事件库 → 候选信号 → 按保守期望检验 → 冻结与监控。研究结果，没有接入市场状态的判断。"
     head = view_header(vid, n, title, desc, lf.asof)
     kp_facts, kp_list = _key_points(lf, sigs, mon)
     # 12-09 精简：各段的说明句原文一字不改进提示；页面上留短事实和防误读的短标签。页头描述换成了本页的问句，原描述并进「这一页的性质」提示
@@ -436,7 +436,7 @@ def view_lowfreq(lf: LowFreq, n: str, view_header) -> str:
   <details class="disc" id="lq-limd"><summary>{icon("chevron")}局限原文<span class="st-s">5 条</span></summary>
   <ul class="rules">
     <li>阈值是用同一批事件反推的，期望偏乐观；整体校正后都不显著。</li>
-    <li>择时系统面板指旧看板 v0.3 的 history.parquet（2015-01 到 2026-11-23），只有 2015 年以后的触发，没经历过 2008 年；本看板 08 页 12-09 补的 2002 年以来历史没有用到。2005 年到 2014-04 的个股数据来自 tushare 全市场日线（12-08 补齐后重跑了第 2–4 步并重新冻结，第一版存档不用），这一段没有逐日 ST 标记。</li>
+    <li>择时系统面板指旧看板 v0.3 的 history.parquet（2015-01 到 2026-11-23），只有 2015 年以后的触发，没经历过 2008 年；本看板三级指标页 12-09 补的 2002 年以来历史没有用到。2005 年到 2014-04 的个股数据来自 tushare 全市场日线（12-08 补齐后重跑了第 2–4 步并重新冻结，第一版存档不用），这一段没有逐日 ST 标记。</li>
     <li>保守下界在 0 附近的信号，分在哪一档会随抽样的随机数变动，不要看得太重。</li>
     <li>「同类环境」基准用全样本算，只作对照。</li>
     <li>很多触发落在同一段行情里，独立样本比表面上的次数少。</li>

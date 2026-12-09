@@ -1,6 +1,7 @@
-"""生成 GitHub Pages 站点（docs/）：一个静态 HTML，六个视图（01 市场总览 … 06 方法与数据）。
+"""生成 GitHub Pages 站点（docs/）：一个静态 HTML。导航分四块（用户 12-09）：
+市场状态（01 市场总览、02 历史时间线、03 依据与验证：状态矩阵、指标拆解、模型验证、方法与数据）、超跌分级、三级指标、低频信号。
 
-- 开脚本时按 URL hash 只显示一个视图（app.js），浏览器前进后退可用；不开脚本时六个视图依次全部显示，内容完整可读。
+- 开脚本时按 URL hash 只显示一个视图（app.js），浏览器前进后退可用；不开脚本时各视图按导航顺序依次全部显示，内容完整可读。
 - 深色终端风格；颜色只表达数据含义，令牌与规则见仓库根目录 DESIGN.md 与 docs/style.css。
 - 所有数字取自模型输出、指标、评估结果和方案参数，不写死；语义名与确认与否一律取模型输出。
 """
@@ -14,8 +15,8 @@ from pathlib import Path
 from ..model import CIRCLED, cell_levels, neutral_name
 from .fmt import E, reset_tips
 from .icons import icon, sprite, temp_mark, trend_mark
-from .views import (LIB_VIEW, REPO_URL, VIEWS, guide_html, make_ctx, semantic_status, set_lib_links, small_groups, today_group_prefix, view_breakdown,
-                    view_eval, view_header, view_matrix, view_method, view_overview, view_timeline)
+from .views import (BASIS, LIB_VIEW, REPO_URL, STATE, VIEWS, guide_html, make_ctx, sections, semantic_status, set_lib_links, small_groups,
+                    today_group_prefix, view_breakdown, view_eval, view_header, view_matrix, view_method, view_overview, view_timeline)
 
 from .lib_payload import LIB_ASSETS, card_models, write_lib_assets
 from .lib_view import _key as lib_key, counts as lib_counts, view_lib
@@ -66,30 +67,65 @@ def _badge(b) -> str:
             f'<span class="sr">，{E(say)}</span></span>')
 
 
-def _li(v, short=False, badges=None) -> str:
+def _a(v, badges=None, num=True) -> str:
     vid, n, t, s, ic = v
-    cls = " class=nv-lib" if vid == LIB_VIEW[0] else " class=nv-lq" if vid == LOWFREQ_VIEW[0] else " class=nv-ovs" if vid == OVS_VIEW[0] else ""
-    return (f'<li{cls}><a href="#{vid}" data-view="{vid}">'
-            + (f'<span class="nv-n">{n}</span>' if not short else "")
-            + f'{icon(ic, "ic nv-i")}<span class="nv-t">{E(s if short else t)}</span>{_badge((badges or {}).get(vid))}</a></li>')
+    return (f'<a href="#{vid}" data-view="{vid}">' + (f'<span class="nv-n">{n}</span>' if num and n else "")
+            + f'{icon(ic, "ic nv-i")}<span class="nv-t">{E(t)}</span>{_badge((badges or {}).get(vid))}</a>')
 
 
-def _nav(cls: str, views, short=False, badges=None) -> str:
-    return f'<ol class="{cls}">{"".join(_li(v, short, badges) for v in views)}</ol>'
+def _nav(views, badges=None) -> str:
+    """侧栏导航分四块（用户 12-09：「目录太乱」）。市场状态是块标题，下面 01 总览、02 时间线、03 依据与验证；
+    03 是原生折叠（<details>）：当前页在组里时 app.js 打开它，平时收起；不开脚本时也能点开。其余三块每块一页，块名就是链接。"""
+    out = []
+    for pid, name, ic, items in sections(views):
+        if pid != STATE[0]:
+            out.append(f'<li class="nv-sec nv-{pid}">{_a(items[0], badges)}</li>')
+            continue
+        rows = []
+        for it in items:
+            if it[0] == "group":
+                g = it[1]
+                rows.append(f'<li class="nv-grp"><details data-group="{g[0]}"><summary><span class="nv-n">{g[1]}</span>{icon(g[3], "ic nv-i")}'
+                            f'<span class="nv-t">{E(g[2])}</span>{icon("chevron", "ic nv-c")}</summary>'
+                            f'<ol>{"".join(f"<li>{_a(v, badges)}</li>" for v in it[2])}</ol></details></li>')
+            else:
+                rows.append(f"<li>{_a(it, badges)}</li>")
+        out.append(f'<li class="nv-sec nv-{pid}"><p class="nv-h" id="nv-h-{pid}">{icon(ic, "ic nv-i")}<span>{E(name)}</span></p>'
+                   f'<ol aria-labelledby="nv-h-{pid}">{"".join(rows)}</ol></li>')
+    return f'<ol class="nav">{"".join(out)}</ol>'
 
 
-TAB_MAIN = ("today", "oversold", "lib", "timeline")   # 手机底部导航只放 4 页 + 「更多」（12-09：9 格每格只有 40px 宽，低于 44px 的触控下限）
+def _state_ids(views) -> list:
+    return [v[0] for v in views if v[0] in {k[0] for k in VIEWS}]
 
 
 def _tabs(views, badges) -> str:
-    main = [v for k in TAB_MAIN for v in views if v[0] == k]
-    rest = [v for v in views if v[0] not in TAB_MAIN]
-    more = "".join(_li(v, False, badges) for v in rest)
-    return (f'<ol class="tabs">{"".join(_li(v, True, badges) for v in main)}'
-            f'<li class="tb-more"><button type="button" class="tb-mb" popovertarget="more-menu">'   # 不标 aria-haspopup：这是一组链接，不是带方向键的菜单；popovertarget 自带 aria-expanded（12-09 复核 B）
-            f'{icon("more", "ic nv-i")}<span class="nv-t">更多</span></button></li></ol>'
-            f'<div class="more-menu" id="more-menu" popover role="group" aria-label="其余页面"><ol>{more}</ol>'
-            f'<a class="mm-help" href="#help" data-guide>{icon("help", "ic nv-i")}<span>怎么看</span></a></div>')
+    """手机底栏：四块各一格（用户 12-09 分四块；原来 4 页 + 「更多」）。「市场状态」带上这一块的页（data-ids），
+    app.js 让它在这些页上亮起、并指向上次看的那一页；不开脚本时指向 01 总览。"""
+    out = []
+    for pid, name, ic, items in sections(views):
+        if pid == STATE[0]:
+            out.append(f'<li><a href="#today" data-part="{pid}" data-ids="{" ".join(_state_ids(views))}">{icon(ic, "ic nv-i")}'
+                       f'<span class="nv-t">{E(name)}</span></a></li>')
+        else:
+            vid, _, t, _, vic = items[0]
+            out.append(f'<li><a href="#{vid}" data-view="{vid}">{icon(vic, "ic nv-i")}<span class="nv-t">{E(t)}</span>{_badge(badges.get(vid))}</a></li>')
+    return f'<ol class="tabs">{"".join(out)}</ol>'
+
+
+def _subnav(views) -> str:
+    """窄屏（侧栏收起时）市场状态各页顶上的一行：01 总览 · 02 时间线 · 03 依据与验证；在 03 组的页上再多一行，列出组里四页。
+    宽屏有侧栏，不显示；不开脚本时不显示（各页依次排开，底栏和导览能到每一页）。app.js 管显隐和当前项。"""
+    row1, row2 = [], []
+    for it in sections(views)[0][3]:
+        if it[0] == "group":
+            g, vs = it[1], it[2]
+            row1.append(f'<a href="#{vs[0][0]}" data-part="{g[0]}" data-ids="{" ".join(v[0] for v in vs)}"><span class="nv-n">{g[1]}</span>{E(g[2])}</a>')
+            row2 = [f'<a href="#{v[0]}" data-view="{v[0]}">{E(v[2])}</a>' for v in vs]
+        else:
+            row1.append(f'<a href="#{it[0]}" data-view="{it[0]}"><span class="nv-n">{it[1]}</span>{E(it[3])}</a>')
+    return (f'<nav class="subnav" id="subnav" aria-label="{E(STATE[1])}" data-ids="{" ".join(_state_ids(views))}" hidden>'
+            f'<div class="sn-1">{"".join(row1)}</div><div class="sn-2" data-ids="{" ".join(BASIS[4])}" hidden>{"".join(row2)}</div></nav>')
 
 
 def _badges(oversold, cards) -> dict:
@@ -106,7 +142,8 @@ def _badges(oversold, cards) -> dict:
 
 
 def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None, oversold=None):
-    """页序：01–06 方案 v3.1，之后按有无数据依次加「超跌分级」「三级指标」「低频信号」，编号按位置给（用户 12-08 定超跌分级排在三级指标前面）。
+    """页序：市场状态（方案 v3.1 的六页），之后按有无数据依次加「超跌分级」「三级指标」「低频信号」（用户 12-08 定超跌分级排在三级指标前面）。
+    这三块不编号（用户 12-09 分四块时选：只编市场状态里的 01–03）。
     oversold：mstate.lib.oversold.load 的结果（读三级指标库的分位）；没有时不加这一页。
     lib：mstate.site.lib_payload.load_lib 的结果；没有时网站与以前相同。
     lowfreq：mstate.site.lowfreq_view.load_lowfreq 的结果；有它时在最后加「低频信号」页（用户 12-08 要求上线），没有时不加。"""
@@ -117,25 +154,22 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     cards = card_models(lib) if lib is not None else []
     ovs_html = ""
     if oversold is not None:
-        n = f"{len(views) + 1:02d}"
-        views.append((OVS_VIEW[0], n) + tuple(OVS_VIEW[1:]))
+        views.append((OVS_VIEW[0], "") + tuple(OVS_VIEW[1:]))
         write_oversold_assets(docs, oversold)
-        ovs_html = view_oversold(oversold, n, view_header, {c["code"] for c in cards})
+        ovs_html = view_oversold(oversold, "", view_header, {c["code"] for c in cards})
     lib_html = ""
     if lib is not None:
         set_lib_links({c["code"] for c in cards})
-        n = f"{len(views) + 1:02d}"
-        views.append((LIB_VIEW[0], n) + tuple(LIB_VIEW[1:]))
+        views.append((LIB_VIEW[0], "") + tuple(LIB_VIEW[1:]))
         write_lib_assets(docs, lib, cards)
-        lib_html = view_lib(lib, cards, lib.asof, view_header, n)
+        lib_html = view_lib(lib, cards, lib.asof, view_header, "")
     else:
         set_lib_links(())   # docs/lib.js 是手写的源文件，不删；生成的 lib-index.js 和 docs/lib/ 留着也不会被引用
     lf_html = ""
     if lowfreq is not None:
-        n = f"{len(views) + 1:02d}"
-        views.append((LOWFREQ_VIEW[0], n) + tuple(LOWFREQ_VIEW[1:]))
+        views.append((LOWFREQ_VIEW[0], "") + tuple(LOWFREQ_VIEW[1:]))
         write_lowfreq_assets(docs, lowfreq)
-        lf_html = view_lowfreq(lowfreq, n, view_header)
+        lf_html = view_lowfreq(lowfreq, "", view_header)
     o = ctx.o
     asof = str(o.index[-1].date())
     # 时间线悬停用的数据（全部历史）
@@ -151,8 +185,10 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
         "dir": o["direction"].fillna("").tolist(),
     }
     hover = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
-    body = _typeset(view_overview(ctx, asof) + view_matrix(ctx, asof) + view_timeline(ctx, asof)
-                    + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof) + ovs_html + lib_html + lf_html)
+    # 正文按导航顺序排（不开脚本时依次显示）：01 总览、02 时间线、03 组四页，再是其余三块。
+    # 生成仍按原来的先后（提示的编号 tip-N 按生成顺序给），只是拼接时把时间线排到矩阵前面
+    v_ov, v_mx, v_tl = view_overview(ctx, asof), view_matrix(ctx, asof), view_timeline(ctx, asof)
+    body = _typeset(v_ov + v_tl + v_mx + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof) + ovs_html + lib_html + lf_html)
     # 交互图另外要用的数据单独成文件，进到有交互图的视图时才随图表库一起加载（首屏不带它）
     extra = {"small": sorted(small_groups(ev["semantic"])), "today_group": today_group_prefix(ctx), "today": ctx.c}   # 与表格同一套「样本少」「截止日属此组」标记
     # newline="\n"：在 Windows 上生成也写 LF，两侧生成的文件逐字节相同（版本戳按文件字节算）
@@ -161,7 +197,7 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     badges = _badges(oversold, cards)
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())
             .replace("{{NOW}}", _now_chip(ctx)).replace("{{NOW_M}}", _now_chip(ctx, compact=True))
-            .replace("{{NAV}}", _nav("nav", views, badges=badges)).replace("{{TABS}}", _tabs(views, badges))
+            .replace("{{NAV}}", _nav(views, badges)).replace("{{TABS}}", _tabs(views, badges)).replace("{{SUBNAV}}", _subnav(views))
             .replace("{{GUIDE}}", guide_html(views)).replace("{{HELP}}", icon("help"))
             .replace("{{LIBJS}}", (f'<script src="lib.js?v={ver["lib.js"]}" data-idx="lib-index.js?v={ver["lib-index.js"]}" '
                                    f'data-dir="lib/" defer onerror="document.documentElement.classList.add(\'lib-off\')"></script>')
@@ -212,6 +248,7 @@ TEMPLATE = """<!doctype html>
   </header>
   <main id="main" class="main" tabindex="-1">
 {{GUIDE}}
+{{SUBNAV}}
 {{BODY}}
   </main>
   <script>(function(){var d=document.documentElement;try{var t=document.getElementById(decodeURIComponent(location.hash.slice(1))),v=t&&t.closest(".view"),a=document.querySelector(".view.is-active");if(v&&a&&v!==a){a.classList.remove("is-active");v.classList.add("is-active")}}catch(e){}d.classList.remove("deep")})()</script>

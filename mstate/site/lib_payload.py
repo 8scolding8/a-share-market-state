@@ -1,4 +1,4 @@
-"""07 三级指标页用的数据：读 derived/lib_*（`python -m mstate lib` 的结果），整理成卡片模型，写出按需加载的数据文件。
+"""三级指标页用的数据：读 derived/lib_*（`python -m mstate lib` 的结果），整理成卡片模型，写出按需加载的数据文件。
 
 - 分类、名称、公式、方向一律取 config/p01_catalog.json（由 P0-1 最终版生成）；单位、数据状态、来源取 config/p01_status.yaml。
 - 读数、分位、各档统计一律取 derived/lib_values.parquet、lib_pct.parquet、lib_eval.json，这里只做格式化和挑选，不另算口径。
@@ -53,7 +53,7 @@ class Lib:
 
 
 def load_lib(der: Path, v31_cols=()) -> Lib | None:
-    """derived/ 里没有指标库结果就返回 None（网站照旧只有 01–06）。"""
+    """derived/ 里没有指标库结果就返回 None（网站不加三级指标页）。"""
     der = Path(der)
     need = [der / n for n in ("lib_values.parquet", "lib_pct.parquet", "lib_eval.json", "lib_meta.json")]
     if not all(p.exists() for p in need):
@@ -184,7 +184,7 @@ def card_models(lib: Lib) -> list[dict]:
         m = {"code": code, "src": src, "reuse": bool(it.get("reuse_of")), "l2_code": it["l2_code"], "dim": it["dim"], "l1": it["l1"],
              "l2": it["l2"], "name": it["name"], "status": it["status"], "status_cn": C.STATUS_CN[it["status"]], "unit": it.get("unit", ""),
              "dir": short_dir(it.get("direction", "")), "dir_sign": it.get("dir_sign"), "v31": src in lib.v31 or code in lib.v31,
-             "v31_diff": bool(it.get("v31_differs")),   # 指标库按 P0-1 用了更全的数据，读数与 04 页（方案 v3.1）不同
+             "v31_diff": bool(it.get("v31_differs")),   # 指标库按 P0-1 用了更全的数据，读数与「指标拆解」页（方案 v3.1）不同
 
              "formula": it.get("formula", ""), "formula_text": it.get("formula_text", ""), "note": it.get("note", ""),
              "source": it.get("source", "")}

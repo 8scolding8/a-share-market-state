@@ -1,7 +1,7 @@
 """三级指标数据状态表：生成 docs/三级指标数据状态.md。
 
 P0-1 最终版的 138 个独立指标逐条列出编号、名称、数据状态、来源、有值区间和说明。
-分类、名称取 config/p01_catalog.json，状态、来源、说明取 config/p01_status.yaml（与 08 页同一份），
+分类、名称取 config/p01_catalog.json，状态、来源、说明取 config/p01_status.yaml（与三级指标页同一份），
 有值区间取 derived/lib_meta.json 的 cover。给了 --extra 时，另附 ETF 份额核对（etf-ts/check.json）。
 
 用法：
@@ -75,7 +75,7 @@ def main(argv=None):
     L = ["# 三级指标数据状态\n",
          f"P0-1 最终版的 {len(rows)} 个独立指标（另有 {n_reuse} 个复用行，读数同被复用的指标，不重复列）。数据截至 {meta.get('asof', '—')}。"
          "本文件由 `scripts/status_table.py` 从 `config/p01_catalog.json`、`config/p01_status.yaml` 和 `derived/lib_meta.json` 生成，"
-         "状态、来源和说明与 08 页卡片上的相同。\n",
+         "状态、来源和说明与三级指标页卡片上的相同。\n",
          "| 状态 | 个数 | 含义 |", "| --- | ---: | --- |"]
     for k in ("computed", "substitute", "partial", "pending", "fetching"):
         if counts.get(k):

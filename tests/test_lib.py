@@ -1,4 +1,4 @@
-"""三级指标库：P0-1 目录、读数格式、卡片模型、07 页 HTML 和按需加载的数据文件。
+"""三级指标库：P0-1 目录、读数格式、卡片模型、三级指标页 HTML 和按需加载的数据文件。
 
 固定测试数据（设计说明 F1–F9，预期答案先写好再做页面，dashboard-design 第 1 步）：
   F1 MS-03-01  分位 3.1%、这一档 6 次、涨 71% / 平时 53%、2 星        → 极端档（需要注意）
@@ -344,14 +344,14 @@ def test_real_lib_cards_and_page():
             assert c["last"] is not None, f'{c["code"]} 没有任何读数'
     for p in [c for c in cards if c["pending"]]:
         assert p["value"] == "—" and p["code"] not in lib.vals
-    # 与 04 页读数不同的卡片标「读数不同」，其余 v3.1 用到的照旧（12-09 起 v3.1 改用指标库的 IV、PE、ETF，已没有这类卡片）
+    # 与「指标拆解」页读数不同的卡片标「读数不同」，其余 v3.1 用到的照旧（12-09 起 v3.1 改用指标库的 IV、PE、ETF，已没有这类卡片）
     assert h.count("v3.1 用到 · 读数不同") == sum(1 for c in cards if c["v31"] and c["v31_diff"])
-    # 温度分用到的三个 IV 品种在 08 页标「v3.1 用到」（用户 12-09 要求接入）
+    # 温度分用到的三个 IV 品种在三级指标页标「v3.1 用到」（用户 12-09 要求接入）
     assert all(c["v31"] for c in cards if c["code"] in ("MS-15-01", "MS-15-02", "MS-15-04"))
 
 
 # 指标库按 P0-1 用了比方案 v3.1 更全的数据、读数有意不同的编号。12-08 有 MS-27-01、OS-07-01、OS-08-01 三个；
-# 12-09 用户要求补上 06 页的缺口后，v3.1 改用指标库的这几列（mstate/bridge.py），所以现在没有，全部重合编号逐位相同。
+# 12-09 用户要求补上「方法与数据」页的缺口后，v3.1 改用指标库的这几列（mstate/bridge.py），所以现在没有，全部重合编号逐位相同。
 V31_DIFFERS: set[str] = set()
 
 

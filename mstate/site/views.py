@@ -1,4 +1,5 @@
-"""六个视图：01 市场总览、02 状态矩阵、03 历史时间线、04 指标拆解、05 模型验证、06 方法与数据。
+"""「市场状态」一块的六个视图：01 市场总览、02 历史时间线、03 依据与验证（状态矩阵、指标拆解、模型验证、方法与数据）。
+导航分四块（用户 12-09）：市场状态、超跌分级、三级指标、低频信号；结构见 sections()。
 
 所有数字都取自模型输出（out）、指标（ind）、分位（pct）、评估（ev）、数据说明（info）和方案参数（p），不写死。
 语义名、确认与否一律取模型输出；本文件只负责呈现。
@@ -23,15 +24,19 @@ from .payload import group_values, override_transitions
 
 REPO_URL = "https://github.com/8scolding8/a-share-market-state"
 
-VIEWS = [  # (id, 编号, 标题, 短名, 图标)
+# 导航分四块（用户 12-09：「目录太乱」）：市场状态（01 市场总览、02 历史时间线、03 依据与验证）、超跌分级、三级指标、低频信号。
+# 只有市场状态里的 01–03 编号；03 组里的四页和其余三块只写名字（用户 12-09 选）。页面地址（#today、#grid …）不变，旧链接照样能用
+VIEWS = [  # (id, 编号, 标题, 短名, 图标)，按导航顺序
     ("today", "01", "市场总览", "总览", "overview"),
-    ("grid", "02", "状态矩阵", "矩阵", "matrix"),
-    ("timeline", "03", "历史时间线", "时间线", "timeline"),
-    ("subitems", "04", "指标拆解", "拆解", "breakdown"),
-    ("eval", "05", "模型验证", "验证", "validate"),
-    ("method", "06", "方法与数据", "方法", "method"),
+    ("timeline", "02", "历史时间线", "时间线", "timeline"),
+    ("grid", "", "状态矩阵", "矩阵", "matrix"),
+    ("subitems", "", "指标拆解", "拆解", "breakdown"),
+    ("eval", "", "模型验证", "验证", "validate"),
+    ("method", "", "方法与数据", "方法", "method"),
 ]
-LIB_VIEW = ("lib", "三级指标", "指标", "library")   # 有指标库结果（derived/lib_*）时才加这一页（12-08 经理要求并入旧看板的指标页）；编号由 build_site 按位置给
+STATE = ("state", "市场状态", "matrix")   # 第一块：id、名字、图标
+BASIS = ("basis", "03", "依据与验证", "folder", ("grid", "subitems", "eval", "method"))   # 03 组：id、编号、名字（用户 12-09 选）、图标、组里的页
+LIB_VIEW = ("lib", "三级指标", "指标", "library")   # 有指标库结果（derived/lib_*）时才加这一页（12-08 经理要求并入旧看板的指标页）
 
 # 每页只回答一个问题（用户 12-09：看板给谁看、怎么看要明确）。页头和「怎么看」导览共用这一份，只在这里改
 VIEW_Q = {
@@ -49,19 +54,48 @@ VIEW_Q = {
 GOAL = "一分钟内说出：今天全市场在 3×3 的哪一格、确认没有；截止日到了超跌分级的几级；哪些指标到了历史极端。"
 
 
+def sections(views) -> list:
+    """导航的四块（用户 12-09）：[(块 id, 块名, 图标, [项])]。项是视图 (id, 编号, 标题, 短名, 图标)，或 03 组 ("group", BASIS, [视图])。
+    市场状态放 01 总览、02 时间线、03 依据与验证；超跌分级、三级指标、低频信号每块一页，有数据才出现。views：build_site 排好的页。"""
+    by = {v[0]: v for v in views}
+    out = [(STATE[0], STATE[1], STATE[2], [by["today"], by["timeline"], ("group", BASIS, [by[k] for k in BASIS[4]])])]
+    out += [(by[k][0], by[k][2], by[k][4], [by[k]]) for k in ("oversold", "lib", "lowfreq") if k in by]
+    return out
+
+
 def guide_html(views) -> str:
     """「怎么看」导览（用户 12-09 选：侧栏按钮打开一屏导览，平时不占地方）。views：build_site 排好的页序 (id, 编号, 标题, 短名, 图标)。
-    不开脚本时作为正文最前面的一段显示（style.css）。内容只有定位、三步看法、每页的问题和颜色的意思，不含任何数字。"""
-    n = {v[0]: v[1] for v in views}
+    不开脚本时作为正文最前面的一段显示（style.css）。内容只有定位、三步看法、每页的问题和颜色的意思，不含任何数字。
+    页的列表与侧栏同样分四块（用户 12-09）。"""
+    n = {v[0]: v[2] for v in views}
     look = "、".join(n[k] for k in ("oversold", "lib") if k in n)
-    rest = "、".join(f"{v[1]}" for v in views if v[0] not in ("today", "oversold", "lib"))
     steps = [("先看 01 总览", "今天在哪一格，确认了没有。")]
     if look:
         # 12-09 复核 A：侧栏角标「1」「28」没有单位 → 导览里写明它们是什么
-        steps.append((f"再看 {look}", "超跌到了几级、几个指标到了极端：侧栏这两页旁边的数字就是，荧光黄 = 需要注意。"))
-    steps.append(("要追根据", f"进 {rest}；点 ⓘ 看口径，点卡片看详情。"))
-    pages = "".join(f'<li><a href="#{vid}"><span class="g-n">{num}</span><b>{E(title)}</b><span class="g-q">{E(VIEW_Q.get(vid, ""))}</span></a></li>'
-                    for vid, num, title, *_ in views)
+        steps.append((f"再看 {look}", "超跌到了几级、几个指标到了极端：侧栏这两项旁边的数字就是，荧光黄 = 需要注意。"))
+    steps.append(("要追根据", f"进 02 历史时间线和 03 {BASIS[2]}；点 ⓘ 看口径，点卡片看详情。"))
+
+    def link(v, one=False):
+        # 组里四页不编号，留空的编号格让页名和「依据与验证」对齐；独占一块的页（超跌分级等）页名就是块名，与「市场状态」对齐
+        vid, num, title = v[:3]
+        n, cls = ("", ' class="g-one"') if one else (f'<span class="g-n">{num}</span>', "")
+        return (f'<li><a href="#{vid}"{cls}>{n}<b>{E(title)}</b>'
+                f'<span class="g-q">{E(VIEW_Q.get(vid, ""))}</span></a></li>')
+    secs = []
+    for pid, name, _, items in sections(views):
+        if pid == STATE[0]:
+            rows = []
+            for it in items:
+                if it[0] == "group":
+                    g = it[1]
+                    rows.append(f'<li class="g-grp"><p class="g-gh"><span class="g-n">{g[1]}</span><b>{E(g[2])}</b></p>'
+                                f'<ul>{"".join(link(v) for v in it[2])}</ul></li>')
+                else:
+                    rows.append(link(it))
+            secs.append(f'<li class="g-sec g-state"><p class="g-h">{E(name)}</p><ul>{"".join(rows)}</ul></li>')
+        else:
+            secs.append(f'<li class="g-sec"><ul>{link(items[0], one=True)}</ul></li>')
+    pages = "".join(secs)
     keys = (('<i class="g-sw g-main"></i>冰蓝', "位置、选中、可点"), ('<i class="g-sw g-hot"></i>荧光黄', "需要注意"),
             ('<i class="g-sw g-dash"></i>虚线 · 斜纹', "未确认、样本少或缺数据"), ('<b class="up">红</b> / <b class="dn">绿</b>', "涨 / 跌"))
     # id 用 help：地址 #help 直达（发给经理的链接可以带上）；不开脚本时 #help 跳到正文最前面这一段
@@ -69,14 +103,14 @@ def guide_html(views) -> str:
             f'<form method="dialog" class="guide-x"><button type="submit" class="ib" aria-label="关闭（Esc）">{icon("close")}</button></form>'
             '<h2 id="guide-t">怎么看这个看板</h2>'
             f'<p class="g-goal">{E(GOAL)}</p>'
-            '<p class="g-who"><b>经理</b>看结论，一分钟；<b>研究员</b>点开提示、折叠和 06 页核对口径。只陈述状态和证据，不给买卖建议。</p>'
+            '<p class="g-who"><b>经理</b>看结论，一分钟；<b>研究员</b>点开提示、折叠和「方法与数据」页核对口径。只陈述状态和证据，不给买卖建议。</p>'
             '<ol class="g-steps">' + "".join(f"<li><b>{E(a)}</b>{E(b)}</li>" for a, b in steps) + "</ol>"
             f'<ul class="g-pages">{pages}</ul>'
             '<ul class="g-keys">' + "".join(f"<li><span>{a}</span>{E(b)}</li>" for a, b in keys) + "</ul>"
             '<p class="g-ops"><kbd>?</kbd> 再打开本页 · <kbd>Esc</kbd> 关闭</p>'
             "</dialog>")
 
-# 04 指标拆解里「来源指标」写到的编号，有指标库时链到 07 对应的卡片（用户 12-08 定：04 保持表格，每行加跳转）
+# 「指标拆解」里「来源指标」写到的编号，有指标库时链到三级指标页对应的卡片（用户 12-08 定：指标拆解保持表格，每行加跳转）
 _LIB_CODES: set = set()
 _CODE_LINK = re.compile(r"\b((?:MS|OS)-\d{2}-\d{2})\b")
 
@@ -124,15 +158,23 @@ class Ctx:
 
 
 def make_ctx(out, ind, pct_df, ev, info, p) -> Ctx:
+    # 12-09 分四块以前生成的 derived/info.json，来源说明写的是「与 08 页三级指标库同一份」：显示时改成库名
+    # （直接调 build_site 的测试也走这里；python -m mstate site 在读 info.json 时已改过一遍，再改不变）
+    from ..bridge import fix_old_sources
+    info = fix_old_sources(info)
     return Ctx(out, out.dropna(subset=["cell"]), ind, pct_df, ev, info, p)
 
 
 # ---------------------------------------------------------------------- 小组件
 def view_header(vid, n, title, desc, asof) -> str:
     """页头：编号、标题、本页回答的问题（VIEW_Q）、截至日期。desc 只在 VIEW_Q 没有这一页时才用。
-    原来每页一段功能描述和「一次性快照，不自动更新」：描述换成一句问题，「快照」只在侧栏留一处（用户 12-09：删掉不必要的描述）。"""
+    原来每页一段功能描述和「一次性快照，不自动更新」：描述换成一句问题，「快照」只在侧栏留一处（用户 12-09：删掉不必要的描述）。
+    编号（用户 12-09 分四块后）：01、02 照写；03 组里的页写「03 依据与验证 /」；n 为空（超跌分级、三级指标、低频信号）时不写。"""
     q = E(VIEW_Q[vid]) if vid in VIEW_Q else desc
-    return (f'<header class="vh"><div class="vh-t"><span class="vh-n">{n}</span><h2 id="h-{vid}" tabindex="-1">{title}</h2></div>'
+    if vid in BASIS[4]:
+        n = f'{BASIS[1]} {BASIS[2]}<span class="vh-sl" aria-hidden="true">/</span>'
+    num = f'<span class="vh-n">{n}</span>' if n else ""
+    return (f'<header class="vh"><div class="vh-t">{num}<h2 id="h-{vid}" tabindex="-1">{title}</h2></div>'
             f'<p class="vh-d">{q}</p>'
             f'<p class="vh-m">{icon("calendar")}截至 <b>{asof}</b></p></header>')
 
@@ -198,7 +240,7 @@ def missing_inputs(ctx: Ctx) -> list[str]:
 
 MA_WHY = ("经理 12-09 通知：方案原文的 60 日线滞后太多，趋势分改用 20 日线。用户 12-09 定：五项全部用 20 日，"
           "斜率取 20 日线的 5 日变化率，动量取 20 日涨跌幅；先看效果再决定改不改 P0-1。"
-          "底部修复的斜率条件和 05 页「单用 60 日线」基准照原文不变。")
+          "底部修复的斜率条件和「模型验证」页「单用 60 日线」基准照原文不变。")
 
 
 def _ma_changed(p: dict) -> bool:
@@ -218,7 +260,7 @@ def ma_why(p: dict) -> str:
 
 
 def trend_rule(p: dict) -> str:
-    """06 页规则里的趋势分口径（均线长度、斜率、动量），与方案原文不同时写明出处。"""
+    """「方法与数据」页规则里的趋势分口径（均线长度、斜率、动量），与方案原文不同时写明出处。"""
     n, k, mom = trend_spec(p)
     o = ORIGINAL_TREND
     now = f"均线 {n} 日，斜率取 {n} 日线的 {k} 日变化率，动量取 {'、'.join(map(str, mom))} 日涨跌幅分位"
@@ -230,7 +272,7 @@ def trend_rule(p: dict) -> str:
 
 
 def trend_cmp_html(ctx: Ctx) -> str:
-    """05 页：趋势分改 20 日线前后对照（经理 12-09 通知；常数寻优是修改建议，待经理确认）。评估里没有对照时不出。"""
+    """「模型验证」页：趋势分改 20 日线前后对照（经理 12-09 通知；常数寻优是修改建议，待经理确认）。评估里没有对照时不出。"""
     t = ctx.ev.get("trend")
     if not t or not t.get("variants"):
         return ""
@@ -756,7 +798,7 @@ def view_overview(ctx: Ctx, asof) -> str:
             + state + kpis + lower + "</section>")
 
 
-# ---------------------------------------------------------------------- 02 状态矩阵
+# ---------------------------------------------------------------------- 状态矩阵（03 依据与验证）
 def today_status(ctx: Ctx) -> str:
     """截止日格的确认状态短语：未确认 / 已确认 / 恐慌 override；非 ③ ⑨ 返回空串。取模型输出。"""
     kind, ptxt, _ = semantic_status(ctx)
@@ -924,7 +966,7 @@ def view_matrix(ctx: Ctx, asof) -> str:
             f'{tip(E(f"前段（{tr[0][:7]} ~ {tr[1][:7]}）同一数值的方向相反（两段都超过 ±{pct(REV_EPS, 2)}）。"), "前后段反向是什么")}</dd></div>'
             '<div><dt><span class="mc-bar" aria-hidden="true"><i></i></span>细条</dt><dd>历史占比（相对占比最大的格）</dd></div></dl>')
     return (f'<section id="grid" class="view" aria-labelledby="h-grid" data-title="状态矩阵">'
-            + view_header("grid", "02", "状态矩阵", "行是趋势档，列是温度档；格名中性化，③ ⑨ 的语义名须经方案 3.3 二次确认或 override 才生效。<span class='nw'>选一格看详情。</span>", asof)
+            + view_header("grid", "", "状态矩阵", "行是趋势档，列是温度档；格名中性化，③ ⑨ 的语义名须经方案 3.3 二次确认或 override 才生效。<span class='nw'>选一格看详情。</span>", asof)
             + '<div class="toolbar mx-tools" hidden><div class="seg mx-metric" role="group" aria-label="格内着色的指标">'
               '<button type="button" data-metric="share" aria-pressed="true">历史占比</button>'
               '<button type="button" data-metric="m20" aria-pressed="false">20 日后均值</button>'
@@ -937,7 +979,7 @@ def view_matrix(ctx: Ctx, asof) -> str:
             + "</section>")
 
 
-# ---------------------------------------------------------------------- 03 历史时间线
+# ---------------------------------------------------------------------- 02 历史时间线
 def timeline_summary_1y(ctx: Ctx) -> str:
     """近 250 个交易日那张图的文字摘要：区间、以窗口起点 = 100 的指数终值、事件天数、各档天数。只陈述数据。"""
     o, ind = ctx.o.tail(250), ctx.ind
@@ -1035,7 +1077,7 @@ def view_timeline(ctx: Ctx, asof) -> str:
                 '<span class="lg"><i class="sk-d p"></i>恐慌合成较高</span></span>'
               + '<span class="lg-g"><span class="lg-k">指数</span><span class="lg" data-series="加权全A"><i class="ln wa"></i>加权全A</span><span class="lg" data-series="等权全A"><i class="ln ew"></i>等权全A</span></span>')
     return (f'<section id="timeline" class="view" aria-labelledby="h-timeline" data-title="历史时间线">'
-            + view_header("timeline", "03", "历史时间线", "每日所在档位、事件与两维得分，与加权 / 等权全A 对齐在同一时间轴上。", asof)
+            + view_header("timeline", "02", "历史时间线", "每日所在档位、事件与两维得分，与加权 / 等权全A 对齐在同一时间轴上。", asof)
             + f"""
   <div class="toolbar">
     <div class="seg" role="tablist" aria-label="时间范围" hidden>
@@ -1087,7 +1129,7 @@ def view_timeline(ctx: Ctx, asof) -> str:
 </section>""")
 
 
-# ---------------------------------------------------------------------- 04 指标拆解
+# ---------------------------------------------------------------------- 指标拆解（03 依据与验证）
 def _trail(ctx: Ctx, col: str, lo: float, hi: float, lines, fmtv, n: int = 60, n_big: int = 250) -> tuple[str, tuple[str, str]]:
     """子项的走势：行内放近 n 日的小线，展开后放近 n_big 日的大一号的线。纵轴固定为该项的取值范围，各行可以直接比。
     只画模型输出里这一列的历史，不另算任何东西。"""
@@ -1210,7 +1252,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
     jump = ('<nav class="seg seg-links" aria-label="本页分区">'
             '<a href="#subitems-trend"><b>A</b>趋势分</a><a href="#subitems-temp"><b>B</b>温度分</a><a href="#subitems-confirm"><b>C</b>二次确认与特殊状态</a></nav>')
     return (f'<section id="subitems" class="view" aria-labelledby="h-subitems" data-title="指标拆解">'
-            + view_header("subitems", "04", "指标拆解", f"截止日 {asof} 的趋势分、温度分怎么来的，以及方案 3.3 二次确认与特殊状态逐条判定。点一行看指标编号、公式和来源。", asof)
+            + view_header("subitems", "", "指标拆解", f"截止日 {asof} 的趋势分、温度分怎么来的，以及方案 3.3 二次确认与特殊状态逐条判定。点一行看指标编号、公式和来源。", asof)
             + jump
             + f"""
   <section id="subitems-trend" class="blk" aria-labelledby="h-bt">
@@ -1242,7 +1284,7 @@ def view_breakdown(ctx: Ctx, asof) -> str:
 </section>""")
 
 
-# ---------------------------------------------------------------------- 05 模型验证
+# ---------------------------------------------------------------------- 模型验证（03 依据与验证）
 def view_eval(ctx: Ctx, asof) -> str:
     ev = ctx.ev
     tr, te = ev["train"], ev["test"]
@@ -1399,7 +1441,7 @@ def view_eval(ctx: Ctx, asof) -> str:
     lgw_long = "③ ⑨ 两行的样本里含经确认的日子；确认与否分开看，见下方「③ / ⑨ 确认与否」"
     st_long = "表头的前 / 后 / 全指前段、后段、全段。持续天数的单位是交易日；「5日切回」是切出去 5 个交易日内又切回原格的次数（区间累计）。"
     return (f'<section id="eval" class="view" aria-labelledby="h-eval" data-title="模型验证">'
-            + view_header("eval", "05", "模型验证", "九格有没有增量信息、稳不稳（方案第八章）。先看关键读数和解读须知，证据在下方。", asof)
+            + view_header("eval", "", "模型验证", "九格有没有增量信息、稳不稳（方案第八章）。先看关键读数和解读须知，证据在下方。", asof)
             + tiles_html
             + f"""
   <details class="disc" id="eval-read"><summary>{icon("chevron")}解读须知<span class="st-s">有效区间 {E(ev['first'])} ~ {E(ev['last'])} · p 值偏乐观</span></summary>
@@ -1475,7 +1517,7 @@ def _matrix(m, title, ov=None):
             f'<thead><tr><td></td>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
-# ---------------------------------------------------------------------- 06 方法与数据
+# ---------------------------------------------------------------------- 方法与数据（03 依据与验证）
 def view_method(ctx: Ctx, asof) -> str:
     info, ev, p = ctx.info, ctx.ev, ctx.p
     tb, mb = p["trend"]["bands"], p["temperature"]["bands"]
@@ -1535,7 +1577,7 @@ def view_method(ctx: Ctx, asof) -> str:
             src_rows.append(["期权 IV（MS-15-01/02/04）", E(info.get("iv_source", "")),
                              f'<span class="nw">{min(s.index[0] for s in iv_v).date()} ~ {max(s.index[-1] for s in iv_v).date()}</span>'])
     return (f'<section id="method" class="view" aria-labelledby="h-method" data-title="方法与数据">'
-            + view_header("method", "06", "方法与数据", "规则、口径、数据来源与已知缺口。", asof)
+            + view_header("method", "", "方法与数据", "规则、口径、数据来源与已知缺口。", asof)
             + f"""
   <div class="doc">
   <section class="sec" aria-labelledby="me-rules"><h3 id="me-rules" class="st">规则</h3>

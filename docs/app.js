@@ -1,5 +1,5 @@
 /* 研究工作台的交互：视图路由、时间线读数与键盘、区间页签、矩阵选格。
-   没有这段脚本时页面照样完整可读（六个视图依次显示，两张时间线、九个格子的详情都显示）。ES2017，无依赖。 */
+   没有这段脚本时页面照样完整可读（各视图按导航顺序依次显示，两张时间线、九个格子的详情都显示）。ES2017，无依赖。 */
 (function () {
   "use strict";
   var doc = document.documentElement;
@@ -79,9 +79,16 @@
   // 侧栏当前页的冰蓝竖条：.nav 上只有一根，写 --nav-y / --nav-h 让它用 transform 滑到当前项。
   // 第一次只定位不滑（下一帧才开过渡），侧栏不显示（窄屏）时不写
   var sideNav = document.querySelector(".side .nav");
+  // 导航分四块（用户 12-09）：「03 依据与验证」是原生折叠；底栏「市场状态」和子导航「03」各管一组页（data-ids），在组里的页上亮起并指向上次看的那一页
+  var groups = Array.prototype.slice.call(document.querySelectorAll(".nav details[data-group]"));
+  var parts = Array.prototype.slice.call(document.querySelectorAll("a[data-part]"));
+  var subnav = document.getElementById("subnav"), subRow2 = subnav && subnav.querySelector(".sn-2");
+  function inIds(el, id) { return (" " + el.getAttribute("data-ids") + " ").indexOf(" " + id + " ") >= 0; }
   function navBar() {
     if (!sideNav) return;
     var cur = sideNav.querySelector('a[aria-current="page"]');
+    var grp = cur && cur.closest("details");
+    if (grp && !grp.open) cur = grp.querySelector("summary");   // 当前页在收起的组里：竖条停在组名上（收起后里面的项仍报原来的尺寸，不能用 offsetHeight 判断）
     if (!cur || !cur.offsetHeight) return;
     sideNav.style.setProperty("--nav-y", cur.offsetTop + "px");
     sideNav.style.setProperty("--nav-h", cur.offsetHeight + "px");
@@ -91,6 +98,7 @@
     }
   }
   window.addEventListener("resize", navBar);   // 窄屏切回宽屏时侧栏重新出现，竖条跟着重新定位
+  groups.forEach(function (d) { d.addEventListener("toggle", navBar); });   // 开合组：下面各项上下移，竖条跟着走
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(navBar);   // 字体到了行高可能变，再定一次
   function route(fromUser) {
     var id = "";
@@ -129,7 +137,20 @@
       if (a.getAttribute("data-view") === view.id) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
-    if (moreBtn) moreBtn.classList.toggle("is-cur", !!(moreMenu && moreMenu.querySelector('a[aria-current="page"]')));   // 当前页收在「更多」里时，「更多」亮
+    parts.forEach(function (a) {
+      var on = inIds(a, view.id);
+      if (on) { a.setAttribute("href", "#" + view.id); a.setAttribute("aria-current", "page"); }   // 记住这一组里上次看的页，再点回到这里
+      else a.removeAttribute("aria-current");
+    });
+    groups.forEach(function (d) {
+      var on = !!d.querySelector('a[data-view="' + view.id + '"]');
+      d.parentNode.classList.toggle("has-cur", on);
+      if (on && changed) d.open = true;   // 进到组里的页（点击、地址直达、前进后退）时展开；离开时保持原样
+    });
+    if (subnav) {
+      subnav.hidden = !inIds(subnav, view.id);
+      if (subRow2) subRow2.hidden = !inIds(subRow2, view.id);
+    }
     navBar();
     document.title = (view.getAttribute("data-title") || "") + " · " + baseTitle;
     if (changed && view.id === "timeline") Array.prototype.forEach.call(view.querySelectorAll(".fig:not(.js-hide)"), toEnd);
@@ -595,14 +616,10 @@
   // ---------------------------------------------------------------- 「怎么看」导览（12-09）：侧栏按钮、手机顶栏「?」、键盘 ?、地址 #help 都能打开；
   // 原生 <dialog> 圈住焦点、Esc 关；关掉后焦点回到打开它的地方，地址里的 #help 换回当前页（不多留一条历史）
   var guideEl = document.getElementById("help"), guideFrom = null, guideNav = false;
-  var moreMenu = document.getElementById("more-menu"), moreBtn = document.querySelector(".tb-mb");
-  function closeMore() { if (moreMenu && canPop) { try { if (moreMenu.matches(":popover-open")) moreMenu.hidePopover(); } catch (e) { /* 旧浏览器 */ } } }
-  if (moreBtn && !canPop) moreBtn.addEventListener("click", function () { openGuide(); });   // 不支持弹出层：「更多」改开导览（菜单由 CSS 藏起，12-09 复核 B）
   function openGuide() {
     if (!guideEl || guideEl.open) return;
     guideFrom = document.activeElement;
-    if (guideFrom && moreMenu && moreMenu.contains(guideFrom)) guideFrom = moreBtn;   // 从「更多」菜单里打开：菜单会收起，关导览后回到「更多」按钮
-    closeTips(); closeMore();
+    closeTips();
     if (guideEl.showModal) guideEl.showModal(); else guideEl.setAttribute("open", "");
   }
   if (guideEl) {
@@ -638,7 +655,6 @@
     e.preventDefault();
     openGuide();
   });
-  window.addEventListener("hashchange", closeMore);
 
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   // 浏览器会在加载完后按 #id 自己滚一次；直达视图或矩阵格时回到顶部，直达分区（如 #subitems-confirm）时保留

@@ -1,4 +1,4 @@
-"""「07 超跌分级」页：《框架》判定标准第 10–13 行的超跌分级，按经理 12-08 通知的口径计算（mstate/lib/oversold.py）。
+"""「超跌分级」页（导航第二块，用户 12-09 分四块）：《框架》判定标准第 10–13 行的超跌分级，按经理 12-08 通知的口径计算（mstate/lib/oversold.py）。
 
 - 用户 12-08 要求做进看板，排在三级指标前面；「操作」照框架原文显示，右侧确认暂缓。
 - 首屏的级别、逐条条件、历史位置图、统计表都由这里写进 HTML，关掉脚本也完整可读。
@@ -228,7 +228,7 @@ def _cards(o, lib_codes) -> str:
         top, rest = mem[:5], mem[5:]
         more = (f'<details class="ovs-more"><summary>其余 {len(rest)} 个</summary><ul>{"".join(li(m) for m in rest)}</ul></details>' if rest else "")
         out.append(f'<div class="ovs-cat">{head}<ul>{"".join(li(m) for m in top)}</ul>{more}</div>')
-    long = f"每类按今天统一方向后的分位从小到大排（越小越超跌），{_tp(ext)} 以内加粗描边，{_tp(tail)} 以内加底色；点名字看 08 页的卡片。"
+    long = f"每类按今天统一方向后的分位从小到大排（越小越超跌），{_tp(ext)} 以内加粗描边，{_tp(tail)} 以内加底色；点名字看三级指标页的卡片。"
     return (f'<p class="fig-sum">分位从小到大 · {_tp(ext)} 以内加粗描边 · {_tp(tail)} 以内加底色{tip(E(long), "这几列怎么读")}</p>'
             f'<div class="ovs-cats">{"".join(out)}</div>')
 
@@ -471,7 +471,7 @@ def _method(o) -> str:
     rows = [
         ["参与的指标", f"超跌确认四类 {len(o.mem)} 个（{per}）；复用行取被复用指标的分位", "框架「观察框架」第 39–42 行、P0-1；四类都参与：用户 12-08 定"],
         ["不计入", sk, "我定，待经理确认"],
-        ["分位", "直接用 08 页三级指标的分位：近 1260 个交易日、只用当日以前、有效数不足 40% 不出值", "P0-1"],
+        ["分位", "直接用三级指标页的分位：近 1260 个交易日、只用当日以前、有效数不足 40% 不出值", "P0-1"],
         ["方向统一", f"「越低越超跌」取分位 p，「越高越超跌」取 1 − p，统一成越小越超跌。按方向文字的开头判断（越低：{low}；其余为越高）", "用户 12-08 要求"],
         ["一级", applied(cfg)[1], "框架原文"],
         ["二级", applied(cfg)[2] + "。原文另有「且综合分位 < 10%」", "经理 12-08 通知"],
@@ -480,7 +480,7 @@ def _method(o) -> str:
         ["级别", "当天满足的最高一级；三级不要求先满足二级", "照原文：各级各写各的条件"],
         ["操作", "照框架原文显示，不给具体仓位", "用户 12-08 定"],
         ["历史统计", f"与上一个触发日相隔 ≤ {cfg['episode_gap']} 个交易日的并成一段，每段第一天次日收盘进场，看之后 {' / '.join(str(h) for h in cfg['horizons'])} 个交易日；"
-                     f"统计按条件算，同一天满足二级和三级时两行都计入", "我定；进场与 08 页相同"],
+                     f"统计按条件算，同一天满足二级和三级时两行都计入", "我定；进场与三级指标页相同"],
         ["区间", f"可选{'、'.join(t for _, t in RANGES)}，默认{range_name(RANGE0)}。近 N 年 = 截止日往前推 N 个日历年之后的交易日，今年以来 = 截止日所在年份的交易日。"
                  "图、各级的表现、各段和 x 对照都只看区间内：天数只数区间内的交易日；段仍按全部历史并，只算区间内开始的段；「平时」也只取区间内的交易日；"
                  f"区间在 {(pd.Timestamp(cfg['oos_split']) - pd.DateOffset(years=1)).date()} 或更早开始时才分前后两段列出",
@@ -544,7 +544,7 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
     cfg = o.cfg
     lib_codes = set(lib_codes)
     desc = (f"框架「判定标准」里的超跌分级：价格、广度、波动、情绪/结构四类共 {len(o.mem)} 个指标，看有几个进入历史最超跌的 {_tp(cfg['tail'])} 和 {_tp(cfg['extreme_tail'])}。"
-            "口径按经理 12-08 通知；没有接入 01–06 的状态判断。")
+            "口径按经理 12-08 通知；没有接入市场状态的判断。")
     head = view_header(vid, n, title, desc, o.asof)
     tgt = "WA"
     w = window(o, RANGE0)
@@ -552,7 +552,7 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
               "只陈述历史上的读数，不构成投资建议。")
     return (f'<section id="{vid}" class="view" aria-labelledby="h-{vid}" data-title="{title}">' + head + f"""
   <div class="doc ovs">
-  <section class="sec" aria-labelledby="ovs-h-now"><h3 id="ovs-h-now" class="st">今天<span class="ovs-n">口径按经理 12-08 通知 · 没有接入 01–06 的状态判断</span></h3>
+  <section class="sec" aria-labelledby="ovs-h-now"><h3 id="ovs-h-now" class="st">今天<span class="ovs-n">口径按经理 12-08 通知 · 没有接入市场状态的判断</span></h3>
   {_now(o)}
   {_frame_table(o)}
   <p class="note">框架原文 = 《框架(1).xlsx》判定标准第 10–13 行{tip(E("「框架原文」两列照《框架(1).xlsx》判定标准第 10–13 行抄录，不改字；「看板现在的算法」是实际计算用的口径，出处见页末。"), "两列的出处")}</p></section>

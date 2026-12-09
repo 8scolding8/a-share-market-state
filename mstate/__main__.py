@@ -82,7 +82,8 @@ def cmd_site(a):
     pct = pd.read_parquet(der / "percentiles.parquet")
     out = pd.read_parquet(der / "daily.parquet")
     ev = json.loads((der / "eval.json").read_text(encoding="utf-8"))
-    info = json.loads((der / "info.json").read_text(encoding="utf-8"))
+    from .bridge import fix_old_sources
+    info = fix_old_sources(json.loads((der / "info.json").read_text(encoding="utf-8")))   # 旧 info.json 的来源说明还写「08 页」（导航分四块以前）
     p = load_params()
     docs = Path(a.docs).expanduser() if getattr(a, "docs", None) else ROOT / "docs"
     from .site.lib_payload import load_lib
