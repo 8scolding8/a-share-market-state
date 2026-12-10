@@ -593,7 +593,29 @@ N_WIN = len(range(60, 751, 30))   # P0-1：24 个窗口，60、90 … 750 个交
 
 
 @needs_lib
+def test_user_file_values(vals):
+    """12-10 起 MS-30-01、OS-06-01 取用户提供的文件（scripts/import_user_xlsx.py 写到 <extra>/user-xlsx/）：
+    文件里有的日子逐值相同；文件第一天以前、最后一天以后都是空值，不向后填。"""
+    from mstate.lib import user_files as U
+    got = {"MS-30-01": U.xz_erp3(EXTRA), "OS-06-01": U.lppls_neg(EXTRA)}
+    if any(s is None for s in got.values()):
+        pytest.skip("本机没有 user-xlsx/ 里的用户文件")
+    meta = json.loads((DER / "lib_meta.json").read_text("utf-8"))
+    assert set(meta["info"]["user_files"]) == {"xz_erp3", "lppls"}
+    for code, s in got.items():
+        v = vals[code]
+        s = s[s.index <= v.index[-1]]
+        assert s.index.isin(v.index).all(), code
+        assert np.array_equal(v.loc[s.index].to_numpy(), s.to_numpy()), code
+        assert v.loc[(v.index > s.index[-1]) | (v.index < s.index[0])].isna().all(), code
+
+
+@needs_lib
 def test_lppl_cache_matches_values_and_counts(vals, wa_bars):
+    """没有用户文件时 OS-06-01 自己拟合（退路）：缓存与数值表一致。"""
+    from mstate.lib import user_files as U
+    if U.lppls_neg(EXTRA) is not None:
+        pytest.skip("12-10 起 OS-06-01 用用户文件（test_user_file_values），不用自己拟合的缓存")
     p = DER / "lib_lppl.parquet"
     if not p.exists():
         pytest.skip("没有负向泡沫缓存")

@@ -104,7 +104,9 @@ def test_spec_kinds():
     sp = EV.spec_for("MS-02-01", lab, None)
     assert sp["kind"] == "label" and sp["b"].iloc[:3].tolist() == [0, 1, 2] and sp["labels"] == ["空头排列", "其他", "多头排列"]
     z = pd.Series(np.tile([-2.0, -1.0, 0.0, 1.0, 2.0], 60), index=idx)
-    assert EV.spec_for("MS-30-01", z, None)["b"].iloc[:5].tolist() == [0, 1, 3, 5, 6]
+    q = pd.Series(np.tile([0.01, 0.1, 0.5, 0.9, 0.99], 60), index=idx)
+    sq = EV.spec_for("MS-30-01", q, None)                          # 12-10 起是兴证 3.0 分位数：按取值落在 7 档
+    assert sq["kind"] == "value" and sq["b"].iloc[:5].tolist() == [0, 1, 3, 5, 6] and sq["labels"] == EV.VALUE_CN
     assert EV.spec_for("MS-08-01", z, None) is None                # 累计线不做统计
     assert EV.spec_for("MS-01-01", z.iloc[:200], z.iloc[:200]) is None   # 不足 250 天
     etf = pd.Series(np.tile([-3e8, 0.0, 5e8], 100), index=idx)

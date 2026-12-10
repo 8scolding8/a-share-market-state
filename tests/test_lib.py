@@ -9,8 +9,8 @@
   F6 MS-20-01  替代口径、分位 45%                                    → 安静，标「替代口径」
   F7 MS-21-03  部分覆盖、数据到 2024-08-16                           → 标「数据到 2024-08-16」，没有当前档
   F8 OS-01-17  复用 MS-03-01                                        → 跟着 F1 需要注意，但页头只按独立指标计数
-  F9 MS-30-01  标准分 −1.90、3 次                                    → 极端档（需要注意）
-预期：页头「极端档」3（低端 2 · 高端 0 · 触发 1）；替代 · 部分覆盖 2；待接入 1；独立指标 8、共 9 行；
+  F9 MS-30-01  兴证股债性价比 3.0 分位数 0.03（替代口径，12-10 起用户文件）、3 次 → 极端档（需要注意）
+预期：页头「极端档」3（低端 2 · 高端 0 · 触发 1）；替代 · 部分覆盖 3；待接入 1；独立指标 8、共 9 行；
      分位地图实心 4 格（含复用行）、虚线 1 格、斜纹 1 格。
 """
 import hashlib
@@ -148,8 +148,8 @@ def lib():
     vals["OS-11-01"] = (t % 97 == 0).astype(float)
     vals["MS-20-01"] = 2.0 + 0.3 * wave
     vals["MS-21-03"] = np.where(cal <= pd.Timestamp("2024-08-16"), 0.06 + 0.01 * wave, np.nan)
-    vals["MS-30-01"] = 1.2 * wave
-    vals.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-02-01", "OS-11-01", "MS-20-01", "MS-30-01"]] = [-0.18, 0.12, 1.0, 1.0, 1.85, -1.90]
+    vals["MS-30-01"] = 0.5 + 0.45 * wave
+    vals.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-02-01", "OS-11-01", "MS-20-01", "MS-30-01"]] = [-0.18, 0.12, 1.0, 1.0, 1.85, 0.03]
     pc = pd.DataFrame(index=cal)
     for c in ("MS-03-01", "MS-01-03", "MS-20-01", "MS-21-03"):
         pc[c] = vals[c].rank(pct=True)
@@ -162,7 +162,7 @@ def lib():
         "OS-11-01": _ind("label", ["未确认", "确认"], _now(1, 4, 0.75, 0.53, 1, "确认")),
         "MS-20-01": _ind("pct", B, _now(3, 12, 0.52, 0.53, 0, B[3])),
         "MS-21-03": _ind("pct", B, {"bucket": None}),                 # 最后一档早于截止日 120 天以上：没有当前档
-        "MS-30-01": _ind("z", EV.Z_CN, _now(0, 3, 0.80, 0.53, 2, EV.Z_CN[0])),
+        "MS-30-01": _ind("value", EV.VALUE_CN, _now(0, 3, 0.80, 0.53, 2, EV.VALUE_CN[0])),
     }, "clusters": {"MS-03-01": [["MS-01-03", 0.81]]},
         "dir_check": {"MS-01-03": {"WA_20": "相反·存疑"}, "OS-01-17": {"WA_20": "一致"}}}
     meta = {"asof": ASOF, "cover": {"MS-21-03": {"first": "2015-01-05", "last": "2024-08-16", "n": 2000}}}
@@ -196,13 +196,13 @@ def test_attention_rules(cards):
     assert f7["stale"] == "2024-08-16" and f7["facts"]["WA_20"]["k"] is None and f7["hot"] == ""   # R3
     p = by["MS-20-02"]
     assert p["pending"] and p["value"] == "—" and p["facts"] == {} and p["spark"] == []            # R5：待接入不出读数
-    assert abs(by["MS-30-01"]["pos"] - 0.0287) < 1e-3
+    assert abs(by["MS-30-01"]["pos"] - 0.03) < 1e-9 and by["MS-30-01"]["status"] == "substitute"   # 0–1 取值直接定位
     assert by["MS-01-03"]["facts"]["WA_20"]["dir_check"] == "相反·存疑"
 
 
 def test_header_counts(cards):
     k = LP.counts(cards)
-    assert k == {"hot": 3, "hot_lo": 2, "hot_hi": 0, "strong": 2, "sub": 2, "pending": 1, "fetching": 0, "n": 8, "rows": 9}
+    assert k == {"hot": 3, "hot_lo": 2, "hot_hi": 0, "strong": 2, "sub": 3, "pending": 1, "fetching": 0, "n": 8, "rows": 9}
 
 
 def _view(lib, cards):
@@ -227,7 +227,7 @@ def test_view_has_every_code_once_and_quiet_pending(lib, cards):
 def test_view_header_cells_and_map(lib, cards):
     h = _view(lib, cards)
     kv = dict(re.findall(r'data-k="(\w+)".*?<b data-kv>(\d+)</b>', h))
-    assert kv == {"hot": "3", "strong": "2", "sub": "2", "pending": "1"}
+    assert kv == {"hot": "3", "strong": "2", "sub": "3", "pending": "1"}
     assert "低端 2 · 高端 0 · 触发 1" in h
     sq = re.findall(r'<a class="pm-s([^"]*)"', h)
     assert len(sq) == 9

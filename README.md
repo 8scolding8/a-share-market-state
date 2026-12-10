@@ -88,6 +88,7 @@
 2. 个股 ST、市净率：`scripts/update_fundamentals.py --data <数据目录> --end <截止日>`（baostock，进程别多于 2 个，见下）。
 3. tushare：`scripts/fetch_tushare.py --token-file <token 文件> --qe <qe 目录> --end <截止日> --years <年>-<年> --stage fund_basic update daily_basic build`。`update` 按交易日补 ETF 份额、ETF 日线和中金所期指，`daily_basic` 补个股每日指标，`build` 重建 `etf-ts/`。财报（`fin`）和季度 GDP 只在有新报告期时才需要重抓。
 4. 补充数据：`scripts/fetch_lib.py --data <数据目录> --out <qe 目录>/data/lib-extra --end <截止日> --stage opt_sse opt_szse csi_style sw_style sw_l1 sw_clf`。沪深300 成分（`hs300`，每月初快照）只在跨月时才需要重抓。
+   - 用户提供的文件（用户 2026-12-10 要求这两个指标改用它们）：`scripts/import_user_xlsx.py --out <qe 目录>/data/user-xlsx --erp <兴证金工改进股债性价比3.0 xlsx> --lppls <本周泡沫品种_LPPLS明细 xlsx>`，规整成 parquet。MS-30-01 取「改进股债性价比3.0分位数」，OS-06-01 取 LPPLS 明细「万得全A」页的 neg_conf；文件只到提供那天，之后的日子没有值（不向后填），三级指标页超过 10 个交易日会标「数据到 …」。新的一期来了只要重跑这一步（换了哪份传哪份）和下面的 `mstate lib`、`mstate site`。没有这两份文件时，OS-06-01 退回自己拟合（`mstate/lib/lppl.py`），MS-30-01 不出值。
 5. 重算：`mstate lib --end <截止日>`，再 `mstate run --end <截止日>`，然后重新生成 `docs/三级指标数据状态.md` 和 `docs/口径核对.md`。
 
 12-07 这次更新的两处情况：

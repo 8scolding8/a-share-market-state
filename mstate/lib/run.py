@@ -11,6 +11,7 @@ from ..data import Data
 from ..pct import rolling_pct
 from . import catalog as C
 from . import evidence as E
+from . import user_files as U
 from .compute import END, compute_lib
 from .lppl import os_06_01
 
@@ -35,10 +36,14 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
     last = v["WA"].last_valid_index()
     v = v.loc[: min(last, END)]
     cal = v.index
-    if not skip_lppl:
+    lp = U.lppls_neg(extra)
+    if lp is not None:      # 12-10 起：用户提供的 LPPLS 明细「万得全A」页 neg_conf（用户要求），不再自己拟合
+        v["OS-06-01"] = lp.reindex(cal)
+    elif not skip_lppl:     # 没有用户文件时退回自己拟合（加权全A，24 个窗口，缓存 derived/lib_lppl.parquet）
         wa = data.bars("000985")["close"].astype("float64")
         wa = wa[wa.index <= cal[-1]]
         v["OS-06-01"] = os_06_01(wa, der / "lib_lppl.parquet", workers, log).reindex(cal)
+    info["user_files"] = U.sources(extra)
 
     items = C.independent()
     pending = {it["code"] for it in items if it["status"] in C.NO_VALUE}

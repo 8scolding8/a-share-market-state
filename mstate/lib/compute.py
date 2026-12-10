@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import math
 import warnings
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from ..data import Data, coverage_start, trading_calendar
 from ..inputs import _avg_corr, _delisting_mask, _listed_days, index_block, limit_pct, round_cents
 from ..pct import rolling_pct
 from . import extra as X
+from . import user_files as U
 from . import valuation as V
 from .iv import iv30, load_risk, load_user, load_user_contracts
 
@@ -508,8 +508,12 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
     v["PE_CSI"] = pe_csi                    # 中证指数公司公布的中证全指滚动市盈率（MS-29-01 用它，P0-1 原文如此）
     erp = 100 / pe_csi - y10
     v["MS-29-01"] = erp
-    mn = math.ceil(0.4 * 2520)
-    v["MS-30-01"] = (erp - erp.rolling(2520, min_periods=mn).mean()) / erp.rolling(2520, min_periods=mn).std(ddof=1)
+    # MS-30-01 兴业股债性价比：12-10 起用用户提供的兴证金工「改进股债性价比3.0分位数」（用户要求，0–1）。
+    # 原先按 P0-1 公式算的中证全指ERP 2520 日标准分不再使用；没有用户文件时这一项不出值（单位不同，不拿标准分顶替）。
+    xz = U.xz_erp3(extra)
+    v["MS-30-01"] = xz.reindex(cal) if xz is not None else pd.Series(np.nan, index=cal)
+    if xz is None:
+        log("没有 user-xlsx/xz_erp3.parquet（scripts/import_user_xlsx.py），MS-30-01 不出值")
 
     # ---- 风格与相对强弱（指数）
     idx_close = {k: _bar_close(data, b) for k, b in

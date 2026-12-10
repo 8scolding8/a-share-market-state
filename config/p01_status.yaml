@@ -131,7 +131,11 @@ items:
     source: tushare 个股每日总市值；国家统计局季度名义 GDP（tushare）
     note: 分母为已公布的最近四个季度 GDP 之和；公布日保守取季度结束后次月最后一天；GDP 用现在的数（含后来的修订）
   MS-29-01: {unit: pctnum, source: 中证指数公司 中证全指滚动市盈率；东方财富 10 年期国债收益率}
-  MS-30-01: {unit: z, source: 同 MS-29-01, note: 2520 日窗口内有效值满 40%（1008 天）后才出值}
+  MS-30-01:
+    unit: share
+    status: substitute
+    source: 兴证金工《改进股债性价比3.0指标数据更新》的「改进股债性价比3.0分位数」（用户提供）
+    note: 用户 12-10 要求改用这份文件。读数是兴证金工算好的分位数（0–1，越高越偏多），不按 P0-1 的公式计算；文件只到提供那天，之后没有值
   MS-31-01: {unit: pctnum, status: pending, note: 缺个股一致预期净利润的历史数据，留到 P1 接入}
   MS-32-01:
     unit: pctnum
@@ -202,7 +206,11 @@ items:
   OS-04-04: {unit: share, source: 个股日线（最高价、收盘价）}
   OS-04-05: {unit: mult, source: 个股日线（成交额）}
   OS-04-06: {unit: mult, source: 中证全指日线；个股成交额}
-  OS-06-01: {unit: share, source: 中证全指日线, note: 拟合算法 P0-1 没写，由我定（见口径说明）；24 个窗口都要有数据，约 2018 年起有值}
+  OS-06-01:
+    unit: share
+    status: substitute
+    source: 用户提供的《本周泡沫品种_LPPLS明细》「万得全A」页负向泡沫置信度
+    note: 用户 12-10 要求改用这份文件。拟合由提供方完成，窗口设置与 P0-1 的公式不一定相同；看板原先对加权全A 自己拟合的版本不再使用；文件只到提供那天，之后没有值
   OS-07-01: {unit: yuan, source: tushare 场内基金份额（逐日）和 ETF 日线（10 只）, note: 份额次日公布，计入下一个交易日；深交所 3 只也计入。方案 v3.1（市场状态各页）自 2026-12-09 起用同一份数值}
   OS-08-01: {unit: yuan, source: 同 OS-07-01, note: 同 OS-07-01}
   OS-09-01: {unit: label, source: 中证全指日线}
