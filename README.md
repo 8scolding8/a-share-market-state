@@ -66,6 +66,7 @@
 - 《框架(1).xlsx》判定标准第 10–13 行的超跌分级（用户 2026-12-08 要求做进看板）。口径按经理 12-08 通知：一级 = 任一类 ≥ 2 个指标进入 5% 分位；二级 = 价格、广度、波动三类各 ≥ 1 个进入 5%；三级 = ≥ x 个指标进入 1% 分位，x 现取 5（试算后选，待经理确认）。不用综合分位，右侧确认暂缓。
 - 指标是超跌确认四类（OS-01～04）里有分位的 28 个，分位直接用三级指标库的 `derived/lib_pct.parquet`；「越高越超跌」的取 1 − 分位。门槛、不计入的指标和每项出处都在 `config/oversold.yaml`。
 - 不单独计算：`mstate site` 每次生成网站时读指标库的结果现算（`mstate/lib/oversold.py`）；没有指标库结果时不加这一页，加 `--no-oversold` 也可以不加。
+- 主图上叠加股债性价比（12-10 会议要求）：取指标库读数里 `config/oversold.yaml` 的 `overlay.code`（MS-30-01）那一列，只画，不参与分级；没有这列时不画。
 - 页面代码在 `mstate/site/oversold_view.py`；试算器在 `docs/oversold.js`，进到本页时才加载生成的 `docs/oversold-data.js`。`tests/test_oversold.py` 用 node 核对脚本和 Python 的计算一致。
 
 ## 三级指标库

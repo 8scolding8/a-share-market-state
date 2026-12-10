@@ -766,7 +766,8 @@
     if ($("ldr-s2")) $("ldr-s2").textContent = kNow == null ? "" : "区间内读数在这一档的有 " + same + " 天（点），线为" + IDX.targets[S.t] + "收盘。";
     // 图表库第一次加载期间又换了指标：旧指标的回调不再画（12-09 复核 B：原来会画进新指标的图框、和新图的配置合在一起）
     var tk = drawer.tok, cur = function () { return tk === drawer.tok && drawer.code === code; };
-    withEc(function (E) { if (cur()) ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r); }, function () { if (cur()) svgCharts(dates, v, p, b, close, kNow, unit, labels); });
+    withEc(function (E) { if (cur()) ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r); },
+      function () { if (cur()) svgCharts(dates, v, p, b, close, kNow, r.kind === "value" && unit === "share"); });
   }
   function baseOpt() {
     var c = colors();
@@ -789,6 +790,8 @@
     ["ldr-c1", "ldr-c2", "ldr-c3"].forEach(function (id) { var x = $(id), o = x && E.getInstanceByDom(x); if (o) o.dispose(); });   // 同一个图框上不留旧实例
 
     var hasP = r.kind === "pct" && p.length;
+    // 读数本身就是 0–1 的指标（直接按读数分档的那几个，如股债性价比）：纵轴固定 0–100%，不让图表库自动放到 120%（12-10 会议：「实际上这个上限是百分百的」）
+    var cap01 = r.kind === "value" && unit === "share";
     // 图 1：读数（上）与分位（下），十字线联动；分位档用淡灰分层
     var box1 = $("ldr-c1");
     if (box1) {
@@ -799,7 +802,9 @@
       var vf = function (x) { return fmtV(unit, x, labels); };
       o.grid = hasP ? [{ left: 64, right: 16, top: 12, height: 150 }, { left: 64, right: 16, top: 192, height: 80 }] : [{ left: 64, right: 16, top: 12, bottom: 28 }];
       o.xAxis = hasP ? [axisX(dates, 0, false), axisX(dates, 1, true)] : [axisX(dates, 0, true)];
-      o.yAxis = hasP ? [axisY(0, vf), axisY(1, function (x) { return Math.round(x * 100) + "%"; }, { min: 0, max: 1, scale: false, interval: 0.2 })] : [axisY(0, vf)];
+      var pctAx = function (x) { return Math.round(x * 100) + "%"; };
+      o.yAxis = hasP ? [axisY(0, vf), axisY(1, pctAx, { min: 0, max: 1, scale: false, interval: 0.2 })] :
+        [cap01 ? axisY(0, pctAx, { min: 0, max: 1, scale: false, interval: 0.2 }) : axisY(0, vf)];
       o.tooltip.formatter = function (ps) {
         var i = ps[0].dataIndex, s = dates[i] + "<br>读数 " + vf(v[i]);
         if (hasP) s += "<br>分位 " + fpct(p[i], 1);
@@ -887,9 +892,9 @@
     if (opt.dots) opt.dots.forEach(function (on, i) { if (on && vals[i] != null) s += '<circle class="sp-d" cx="' + X(i).toFixed(1) + '" cy="' + Y(vals[i]).toFixed(1) + '" r="1.6"/>'; });
     box.innerHTML = '<svg class="spark ldr-svg" viewBox="0 0 ' + w + " " + h + '" width="100%" height="' + h + '" aria-hidden="true" focusable="false">' + s + "</svg>";
   }
-  function svgCharts(dates, v, p, b, close, kNow) {
+  function svgCharts(dates, v, p, b, close, kNow, cap01) {   // cap01：读数本身是 0–1 的，纵轴固定 0–100%（同 ecCharts）
     var b1 = $("ldr-c1"), b2 = $("ldr-c2"), b3 = $("ldr-c3");
-    if (b1) { b1.style.height = "auto"; svgLine(b1, v, { h: 140 }); if (p.length) { var pd = el("div"); b1.appendChild(pd); svgLine(pd, p, { h: 60, lo: 0, hi: 1, lines: [0.05, 0.95] }); } }
+    if (b1) { b1.style.height = "auto"; svgLine(b1, v, cap01 ? { h: 140, lo: 0, hi: 1 } : { h: 140 }); if (p.length) { var pd = el("div"); b1.appendChild(pd); svgLine(pd, p, { h: 60, lo: 0, hi: 1, lines: [0.05, 0.95] }); } }
     if (b2) { b2.style.height = "auto"; svgLine(b2, close, { h: 120, dots: b.map(function (x) { return x === kNow; }) }); }
     if (b3) b3.remove();   // 各档统计看表格
   }

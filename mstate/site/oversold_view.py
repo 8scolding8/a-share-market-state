@@ -9,6 +9,8 @@
   说明原文一字不改收进提示（fmt.tip）或折叠，口径表和「请经理确认」收进折叠。读数行和摘要改成两行短事实，docs/oversold.js 同步。
 - 区间（用户 12-09 要求：可选近十年、五年、三年、一年、今年以来，不要把全部历史都放上去）：图、统计表、各段和 x 对照都只看所选区间。
   静态内容按默认区间（近 5 年，我定）写好；开脚本后在「放在历史上看」上方换区间，docs/oversold.js 用同一套算法重画、重算。
+- 叠加曲线（12-10 会议要求「在图上叠加，不要在下面叠加」）：价格图上叠加股债性价比（config/oversold.yaml 的 overlay），右侧 0–100% 刻度，
+  图例和读数行都写名字和数值；只画，不参与分级。没有这列数据时不画。
 """
 from __future__ import annotations
 
@@ -31,12 +33,13 @@ OPS = "鼠标移到图上看某一天；键盘聚焦图后用 ← → 逐日、S
 
 # 图的几何（viewBox 单位）；docs/oversold.js 从 SVG 的 data-* 读同一组数
 W, H = 960, 300
-L, R = 56, 948
+L, R = 56, 918     # 右边留出叠加曲线的刻度（12-10 起；原来 R = 948）
 BT = 10            # 级别底色的上沿（也是价格图的上沿）
 PB = 186           # 价格图的下沿
 NT, NB = 202, 266  # 下图：进入极端分位的指标个数
 SEP = (PB + NT) // 2   # 上下两图之间的分隔线
 AX = 284           # 横轴刻度标签（年份或月份）的基线
+OV_TICKS = (0.0, 0.5, 1.0)   # 叠加曲线的右侧刻度（0–100%，在价格图的上下沿之间）
 
 # 区间：(键, 按钮上的字)。用户 12-09 要求可选近十年、五年、三年、一年、今年以来；「全部」保留；默认近 5 年（我定：图上每天约一个单位宽，三级仍有几段可看）
 RANGES = (("all", "全部"), ("10y", "近 10 年"), ("5y", "近 5 年"), ("3y", "近 3 年"), ("1y", "近 1 年"), ("ytd", "今年以来"))
@@ -265,6 +268,33 @@ def bars(cnt, n: int, nmax: int) -> str:
     return "".join(f"M{_x(i, n):.1f} {NB}V{NB - min(int(v), nmax) / nmax * (NB - NT):.1f}" for i, v in enumerate(cnt) if int(v) > 0)
 
 
+def ov_y(v: float) -> float:
+    """叠加曲线的纵坐标：0–100% 对应价格图的下沿到上沿。docs/oversold.js 的 ovY() 相同。"""
+    return BT + (1 - min(max(float(v), 0.0), 1.0)) * (PB - BT)
+
+
+def overlay(v, n: int) -> str:
+    """叠加曲线（path 的 d）：没有值的日子断开，不连线。docs/oversold.js 的 overlay() 与此相同。"""
+    out, prev = [], False
+    for i, x in enumerate(v):
+        if isnan(x):
+            prev = False
+            continue
+        out.append(f"{'L' if prev else 'M'}{_x(i, n):.1f} {ov_y(x):.1f}")
+        prev = True
+    return "".join(out)
+
+
+def ov_info(o) -> dict | None:
+    """叠加曲线的名字、编号、说明和有值的起止；没有数据时返回 None。"""
+    if getattr(o, "ov", None) is None:
+        return None
+    c = o.cfg.get("overlay") or {}
+    ok = o.ov.dropna()
+    return {"code": c.get("code", ""), "name": c.get("name", c.get("code", "")), "note": c.get("note", ""),
+            "first": str(ok.index[0].date()), "last": str(ok.index[-1].date())}
+
+
 def x_ticks(d: pd.DatetimeIndex, i0: int) -> list[tuple[int, str]]:
     """横轴刻度 (下标, 标签)：区间超过 730 天按年（标年份），否则按月（1 月标年份，其余标「M月」）。
     只在换年（月）的那天标；区间第一天只有前一个交易日在上一年（月）时才标，全部历史的第一天只有在 1 月时标年份。docs/oversold.js 的 xTicks() 相同。"""
@@ -286,7 +316,9 @@ def x_ticks(d: pd.DatetimeIndex, i0: int) -> list[tuple[int, str]]:
 def chart_aria(o, i0: int, lvl, cnt_days: dict, ext: float) -> str:
     """图的文字说明（读屏）；docs/oversold.js 换区间或门槛后按同一写法重写。"""
     cfg = o.cfg
+    ov = ov_info(o)
     return (f"{o.dates[i0].date()} 至 {o.asof} 的中证全指（对数刻度）与超跌级别底色，下方是每天进入 {_tp(ext)} 分位的指标个数。"
+            + (f"价格图上叠加{ov['name']}（右侧刻度 0–100%）。" if ov else "") +
             f"满足一级 {cnt_days[1]} 天、二级 {cnt_days[2]} 天、三级 {cnt_days[3]} 天；今天{lv_name(cfg, int(lvl[-1])) if lvl[-1] else '未到一级'}。")
 
 
@@ -315,6 +347,14 @@ def _chart(o, w: dict) -> str:
     cnt = o.n_ext().to_numpy()[i0:]
     days = {k: int(o.lv[f"l{k}"].to_numpy()[i0:].sum()) for k in (1, 2, 3)}
     aria = chart_aria(o, i0, lvl, days, cfg["extreme_tail"])
+    # 叠加曲线（12-10 会议）：右侧 0–100% 刻度只在价格图里；画在价格线下面，价格线仍是主线
+    ov = ov_info(o)
+    ovl = ""
+    if ov:
+        ticks = "".join(f'<line class="ovs-axr" x1="{R}" x2="{R + 4}" y1="{ov_y(t):.1f}" y2="{ov_y(t):.1f}"/>'
+                        f'<text class="ovs-yr" x="{R + 6}" y="{ov_y(t) + 4:.1f}">{round(t * 100)}%</text>' for t in OV_TICKS)
+        ovl = (f'<g class="ovs-ty2"><line class="ovs-axr" x1="{R}" x2="{R}" y1="{BT}" y2="{PB}"/>{ticks}</g>'
+               f'<path class="ovs-ov" d="{overlay(o.ov.to_numpy(float)[i0:], n)}"/>')
     # data-n 是全部历史的天数（脚本据此确认数据和页面是同一次生成的），data-i0 是静态内容所画区间的第一天
     attrs = (f'data-l="{L}" data-r="{R}" data-bt="{BT}" data-pb="{PB}" data-nt="{NT}" data-nb="{NB}" data-ax="{AX}" '
              f'data-nmax="{nmax}" data-n="{len(d)}" data-i0="{i0}"')
@@ -322,6 +362,7 @@ def _chart(o, w: dict) -> str:
             f'<g class="ovs-bands">{bands(lvl, n)}</g><g class="ovs-ty">{yt}</g>'
             f'<line class="ovs-sep" x1="{L}" x2="{R}" y1="{SEP}" y2="{SEP}"/>'
             f'<line class="ovs-axis" x1="{L}" x2="{R}" y1="{NB}" y2="{NB}"/>'
+            + ovl +
             f'<polyline class="ovs-px" points="{pts}"/>'
             f'<path class="ovs-n1" d="{bars(cnt, n, nmax)}"/>'
             f'<line class="ovs-thr" x1="{L}" x2="{R}" y1="{ty:.1f}" y2="{ty:.1f}"/>'
@@ -329,6 +370,7 @@ def _chart(o, w: dict) -> str:
             f'<text class="ovs-yl" x="{L - 6}" y="{NB + 4}">0</text><text class="ovs-yl" x="{L - 6}" y="{NT + 4}">{nmax}</text>'
             f'<g class="ovs-tx">{xt}</g>'
             f'<text class="ovs-pn" x="{L + 6}" y="{BT + 14}">中证全指（对数刻度）</text>'
+            + (f'<text class="ovs-pn ovs-pn-r" x="{R - 6}" y="{BT + 14}">{E(ov["name"])}（右侧刻度）</text>' if ov else "") +
             f'<text class="ovs-pn" id="ovs-pn2" x="{L + 6}" y="{NT + 12}">进入 {_tp(cfg["extreme_tail"])} 分位的指标个数</text>'
             f'<line class="ovs-today" x1="{_x(n - 1, n):.1f}" x2="{_x(n - 1, n):.1f}" y1="{BT}" y2="{NB}"/>'
             f'<line class="ovs-cur" x1="0" x2="0" y1="{BT}" y2="{NB}" visibility="hidden"/>'
@@ -345,8 +387,27 @@ def _range_bar(w: dict) -> str:
 def _legend(o) -> str:
     cfg = o.cfg
     sw = "".join(f'<span class="ovs-lg"><i class="ovs-sw ovs-sw{k}"></i>{E(lv_name(cfg, k))}</span>' for k in (1, 2, 3))
-    return (f'<p class="ovs-legend">{sw}<span class="ovs-lg"><i class="ovs-sw ovs-swl"></i>中证全指（对数刻度）</span>'
+    ov = ov_info(o)
+    ovl = ""
+    if ov:
+        long = (f"{ov['note']}（{ov['code']}）。画在价格图上，右侧刻度 0–100%；数据从 {ov['first']} 到 {ov['last']}，之后没有值。"
+                "只画在图上，不参与超跌分级。12-10 会议要求叠加。")
+        ovl = f'<span class="ovs-lg"><i class="ovs-sw ovs-swo"></i>{E(ov["name"])}（右侧刻度 0–100%）{tip(E(long), ov["name"] + "这条线")}</span>'
+    return (f'<p class="ovs-legend">{sw}<span class="ovs-lg"><i class="ovs-sw ovs-swl"></i>中证全指（对数刻度）</span>{ovl}'
             f'<span class="ovs-lg"><i class="ovs-sw ovs-swn"></i>进入 <span id="ovs-lg-ext">{_tp(cfg["extreme_tail"])}</span> 分位的指标个数（下图，满格 {len(o.mem)} 个）</span></p>')
+
+
+def _ov_read(o, i: int) -> str:
+    """读数行里的叠加曲线：当天的值；当天没有值时取之前最近一天的值并注明日期；之前都没有值时不写。docs/oversold.js 的 ovRead() 相同。"""
+    ov = ov_info(o)
+    if not ov:
+        return ""
+    v = o.ov.to_numpy(float)[: i + 1]
+    ok = np.flatnonzero(~np.isnan(v))
+    if not len(ok):
+        return ""
+    j = int(ok[-1])
+    return f" · {E(ov['name'])} {pct(float(v[j]), 1)}" + ("" if j == i else f"（截至 {o.dates[j].date()}）")
 
 
 def _readout(o, i: int) -> str:
@@ -355,7 +416,7 @@ def _readout(o, i: int) -> str:
     k5 = o.k[cfg["tail"]].iloc[i]
     parts = "、".join(f'{cfg["categories"][c]} {int(k5[c])}' for c in o.cats)
     # 两行短事实（12-09 精简）；docs/oversold.js 的 readout() 同一写法
-    return (f'<span><b>{o.dates[i].date()}</b> · 中证全指 {num(float(o.close["WA"].iloc[i]), 0)} · {E(lv_name(cfg, lv) if lv else "未到一级")}</span>'
+    return (f'<span><b>{o.dates[i].date()}</b> · 中证全指 {num(float(o.close["WA"].iloc[i]), 0)}{_ov_read(o, i)} · {E(lv_name(cfg, lv) if lv else "未到一级")}</span>'
             f'<span><span class="sr">，</span>进入 {_tp(cfg["tail"])}：{parts} · 进入 {_tp(cfg["extreme_tail"])}：{int(o.n_ext().iloc[i])} 个</span>')
 
 
@@ -487,6 +548,10 @@ def _method(o) -> str:
          "用户 12-09 要求可选近十年、五年、三年、一年、今年以来；默认近 5 年和其余做法我定"],
         ["起止", f"{o.dates[0].date()}（四类都有分位的第一天）至 {o.asof}；{len(o.mem)} 个指标全部有分位从 {full.date()} 起，之前的日子参与的指标少一些", "数据"],
     ]
+    ov = ov_info(o)
+    if ov:
+        rows.append(["叠加曲线", f"价格图上叠加{ov['name']}（{ov['code']}，{ov['note']}），右侧刻度 0–100%；{ov['first']} 至 {ov['last']} 有值，之后没有值，"
+                                 "读数行写之前最近一天的值和日期。只画在图上，不参与分级", "12-10 会议要求（「在图上叠加，不要在下面叠加」）"])
     t = table(["项目", "做法", "出处"], [[E(a), E(b), E(c)] for a, b, c in rows], cls="ovs-mt", label="超跌分级的口径与出处")
     # 口径表原样收进折叠（12-09 精简）；标题行写项目数
     return (f'<details class="disc" id="ovs-med"><summary>{icon("chevron")}{len(rows)} 项做法<span class="st-s">每项写明出处</span></summary>'
@@ -531,6 +596,9 @@ def payload(o) -> dict:
                 "gap": cfg["episode_gap"], "split": str(cfg["oos_split"]), "horizons": list(cfg["horizons"]), "targets": cfg["targets"],
                 "names": {str(n): lv_name(cfg, n) for n in (1, 2, 3)}, "presets": cfg["calc"]["presets"],
                 "xs": list(cfg["calc"]["level3_min"])},   # x 对照表的各行（换区间时脚本重算这张表）
+        # 叠加曲线（12-10 会议）：读数取到 0.001，没有值的日子为 null；没有这列数据时为 null，脚本不画
+        "ov": ({"name": ov_info(o)["name"], "v": [None if math.isnan(v) else round(float(v), 4) for v in o.ov.to_numpy(float)]}
+               if ov_info(o) else None),
     }
 
 

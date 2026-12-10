@@ -142,6 +142,7 @@ class Oversold:
     close: pd.DataFrame  # 标的收盘价（WA、EW）
     paths: dict          # (标的, 持有期) → DataFrame[fwd, mae]
     st: dict             # 级别 → 历史统计；"base" → 平时
+    ov: pd.Series | None = None   # 主图叠加的曲线（cfg.overlay，12-10 会议要求叠加股债性价比）：对齐到 dates，不向后填；只画，不参与分级
 
     @property
     def dates(self) -> pd.DatetimeIndex:
@@ -159,8 +160,9 @@ class Oversold:
         return self.k[tail if tail is not None else self.cfg["extreme_tail"]].sum(axis=1)
 
 
-def compute(pc: pd.DataFrame, close: pd.DataFrame, cfg: dict | None = None, items=None) -> Oversold:
-    """pc：三级指标库的分位（lib_pct）；close：至少含 cfg.targets 的收盘价（lib_values 的 WA、EW）。
+def compute(pc: pd.DataFrame, close: pd.DataFrame, cfg: dict | None = None, items=None, ov: pd.Series | None = None) -> Oversold:
+    """pc：三级指标库的分位（lib_pct）；close：至少含 cfg.targets 的收盘价（lib_values 的 WA、EW）；
+    ov：主图叠加的曲线（lib_values 里 cfg.overlay.code 那一列），没有时不画。
     从四类都至少有一个指标出分位的那天开始算，到分位表最后一天。"""
     cfg = load_cfg() if cfg is None else cfg
     mem, skip = members(cfg, pc.columns, items)
@@ -175,15 +177,23 @@ def compute(pc: pd.DataFrame, close: pd.DataFrame, cfg: dict | None = None, item
     gap, split = cfg["episode_gap"], cfg["oos_split"]
     st = {n: stats(lv[f"l{n}"].to_numpy(), paths, U.index, gap, split) for n in (1, 2, 3)}
     st["base"] = baseline(paths, U.index, split)
-    return Oversold(cfg, mem, skip, U, k, lv, cl.reindex(U.index), paths, st)
+    ovs = None
+    if ov is not None and ov.notna().any():
+        ovs = ov.reindex(U.index).astype(float)   # 只对齐，不向后填：文件到哪天线就画到哪天
+        ovs = ovs if ovs.notna().any() else None
+    return Oversold(cfg, mem, skip, U, k, lv, cl.reindex(U.index), paths, st, ovs)
 
 
 def load(der) -> Oversold | None:
     """读 derived/lib_pct.parquet 和 lib_values.parquet（python -m mstate lib 的结果）；没有时返回 None。"""
+    import pyarrow.parquet as pq
     der = Path(der)
     if not (der / "lib_pct.parquet").is_file() or not (der / "lib_values.parquet").is_file():
         return None
     cfg = load_cfg()
     pc = pd.read_parquet(der / "lib_pct.parquet")
-    vals = pd.read_parquet(der / "lib_values.parquet", columns=list(cfg["targets"]))
-    return compute(pc, vals, cfg)
+    code = (cfg.get("overlay") or {}).get("code")
+    have = set(pq.read_schema(der / "lib_values.parquet").names)
+    cols = list(cfg["targets"]) + ([code] if code in have else [])
+    vals = pd.read_parquet(der / "lib_values.parquet", columns=cols)
+    return compute(pc, vals, cfg, ov=vals[code] if code in vals.columns else None)

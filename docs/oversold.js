@@ -174,8 +174,19 @@
     }
     return out;
   }
+  // 叠加曲线（同 oversold_view.ov_y / overlay；12-10 会议要求叠加股债性价比）：0–100% 对应价格图的下沿到上沿，没有值的日子断开
+  function ovY(g, v) { return g.bt + (1 - Math.min(Math.max(v, 0), 1)) * (g.pb - g.bt); }
+  function overlay(g, v) {
+    var d = "", prev = false;
+    for (var i = g.i0; i < g.i0 + g.w; i++) {
+      if (v[i] == null) { prev = false; continue; }
+      d += (prev ? "L" : "M") + f1(X(g, i)) + " " + f1(ovY(g, v[i]));
+      prev = true;
+    }
+    return d;
+  }
   var M = { decode: decode, paths: paths, levels: levels, episodes: episodes, stats: stats, baseline: baseline, allPaths: allPaths,
-    winStart: winStart, hasEarly: hasEarly, bands: bands, bars: bars, price: price, xTicks: xTicks };
+    winStart: winStart, hasEarly: hasEarly, bands: bands, bars: bars, price: price, xTicks: xTicks, overlay: overlay };
   if (typeof module === "object" && module.exports) { module.exports = M; return; }
 
   // ---------------------------------------------------------------- 页面
@@ -245,6 +256,8 @@
     svg.querySelector(".ovs-px").setAttribute("points", p.pts);
     svg.querySelector(".ovs-ty").innerHTML = p.yt;
     svg.querySelector(".ovs-tx").innerHTML = xTicks(G, D.dates);
+    var ov = svg.querySelector(".ovs-ov");
+    if (ov && D.ov) ov.setAttribute("d", overlay(G, D.ov.v));
     var y = Y1(G, R.x).toFixed(1), t = svg.querySelector(".ovs-thr"), tt = svg.querySelector(".ovs-thr-t");
     t.setAttribute("y1", y); t.setAttribute("y2", y);
     tt.setAttribute("y", (Y1(G, R.x) - 4).toFixed(1)); tt.textContent = "x = " + R.x;
@@ -256,13 +269,23 @@
     var n = [0, 0, 0, 0], lv = cur.lv[G.N - 1];
     for (var i = G.i0; i < G.N; i++) { n[1] += cur.l1[i]; n[2] += cur.l2[i]; n[3] += cur.l3[i]; }
     svg.setAttribute("aria-label", D.dates[G.i0] + " 至 " + D.dates[G.N - 1] + " 的中证全指（对数刻度）与超跌级别底色，下方是每天进入 " + tp(R.ext) +
-      " 分位的指标个数。满足一级 " + n[1] + " 天、二级 " + n[2] + " 天、三级 " + n[3] + " 天；今天" + (lv ? nm(lv) : "未到一级") + "。");
+      " 分位的指标个数。" + (D.ov ? "价格图上叠加" + D.ov.name + "（右侧刻度 0–100%）。" : "") +
+      "满足一级 " + n[1] + " 天、二级 " + n[2] + " 天、三级 " + n[3] + " 天；今天" + (lv ? nm(lv) : "未到一级") + "。");
+  }
+  // 读数行里的叠加曲线（同 oversold_view._ov_read）：当天没有值时取之前最近一天的值并注明日期；OVJ[i] = 第 i 天及以前最近一个有值的下标
+  var OVJ = null;
+  function ovRead(i) {
+    if (!D.ov) return "";
+    if (!OVJ) { OVJ = []; var j = -1; for (var k = 0; k < D.ov.v.length; k++) { if (D.ov.v[k] != null) j = k; OVJ.push(j); } }
+    var j2 = OVJ[i];
+    if (j2 == null || j2 < 0) return "";
+    return " · " + esc(D.ov.name) + " " + pct(D.ov.v[j2], 1) + (j2 === i ? "" : "（截至 " + D.dates[j2] + "）");
   }
   function readout(i) {
     var lv = cur.lv[i], kt = K[R.tail];
     var parts = D.cats.map(function (c, j) { return D.catName[c] + " " + kt[j][i]; }).join("、");
     // 两行短事实（12-09 精简，与 oversold_view._readout 同一写法）；读屏念时两行之间有一个逗号停顿
-    return "<span><b>" + D.dates[i] + "</b> · 中证全指 " + num(D.close.WA[i], 0) + " · " + esc(lv ? nm(lv) : "未到一级") +
+    return "<span><b>" + D.dates[i] + "</b> · 中证全指 " + num(D.close.WA[i], 0) + ovRead(i) + " · " + esc(lv ? nm(lv) : "未到一级") +
       '</span><span><span class="sr">，</span>进入 ' + tp(R.tail) + "：" + parts + " · 进入 " + tp(R.ext) + "：" + cur.ne[i] + " 个</span>";
   }
   // 读数：图下的那行字和读屏念的滑块值（aria-valuetext）取同一份；i < 0 时收起竖线，读数停在最后一天。滑块的值从区间第一天算起

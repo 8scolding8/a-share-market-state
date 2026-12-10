@@ -138,6 +138,35 @@ def test_view_renders_and_links_only_known_cards():
     p = OV.payload(o)
     assert len(p["dates"]) == len(o.dates) and all(len(s) == len(o.dates) for t in p["k"].values() for s in t)
     assert p["cfg"]["xs"] == O.load_cfg()["calc"]["level3_min"]
+    assert o.ov is None and p["ov"] is None and "ovs-ov" not in h and "右侧刻度" not in h   # 没有叠加曲线的数据：不画
+
+
+def test_overlay_on_the_price_chart():
+    """叠加曲线（12-10 会议要求叠加股债性价比）：只对齐、不向后填；没有值的日子断开；0–100% 对应价格图的下沿到上沿；
+    读数行写当天的值，当天没有值时写之前最近一天的值并注明日期，之前都没有值时不写。"""
+    pc, close = _data()
+    d = pc.index
+    ov = pd.Series(np.linspace(0.1, 0.9, 200), index=d[100:300])
+    ov.iloc[50:60] = np.nan
+    o = O.compute(pc, close, O.load_cfg(), _items(), ov=ov)
+    assert o.ov.index.equals(o.dates) and int(o.ov.notna().sum()) == 190 and o.ov.loc[: d[99]].isna().all() and o.ov.loc[d[300]:].isna().all()
+    assert O.compute(pc, close, O.load_cfg(), _items(), ov=ov * np.nan).ov is None
+    assert OV.overlay([np.nan, 0.0, 1.0, np.nan, 0.5, 1.4], 6) == (
+        f"M{OV._x(1, 6):.1f} {OV.PB:.1f}L{OV._x(2, 6):.1f} {OV.BT:.1f}M{OV._x(4, 6):.1f} {(OV.BT + OV.PB) / 2:.1f}L{OV._x(5, 6):.1f} {OV.BT:.1f}")
+    svg = OV._chart(o, OV.window(o, "all"))
+    assert re.search(r'class="ovs-ov" d="([^"]*)"', svg).group(1).count("M") == 2   # 中间 10 天没有值：断成两段
+    assert svg.index('class="ovs-ov"') < svg.index('class="ovs-px"')                  # 画在价格线下面
+    assert [t for t in re.findall(r'class="ovs-yr"[^>]*>([^<]*)<', svg)] == ["0%", "50%", "100%"]
+    h = OV.view_oversold(o, "", view_header)
+    assert "股债性价比（右侧刻度 0–100%）" in h and "股债性价比（右侧刻度）" in h and "12-10 会议要求" in h
+    i_last, i_on, i_before = len(o.dates) - 1, int(o.dates.get_loc(d[200])), int(o.dates.get_loc(d[50]))
+    assert f"股债性价比 {OV.pct(0.9, 1)}（截至 {d[299].date()}）" in OV._readout(o, i_last)
+    assert f"股债性价比 {OV.pct(float(ov[d[200]]), 1)} · " in OV._readout(o, i_on)
+    gap = int(o.dates.get_loc(d[155]))                                               # 缺口里的一天：写缺口前最后一天
+    assert f"（截至 {d[149].date()}）" in OV._readout(o, gap)
+    assert "股债性价比" not in OV._readout(o, i_before)
+    p = OV.payload(o)
+    assert p["ov"]["name"] == "股债性价比" and len(p["ov"]["v"]) == len(o.dates) and sum(v is not None for v in p["ov"]["v"]) == 190
 
 
 def test_win_start_rules():
@@ -265,17 +294,20 @@ def test_script_chart_matches_python(tmp_path):
     js = (f"const M=require({json.dumps(str(ROOT / 'docs' / 'oversold.js'))});const D=require({json.dumps(str(data))});const G={json.dumps(g)};"
           "const K=M.decode(D),c=M.levels(D,K,{tail:String(D.cfg.tail),ext:String(D.cfg.ext),x:D.cfg.x});const out={};"
           f"for(const r of {json.dumps(keys)}){{const i0=M.winStart(D,r),g=Object.assign({{}},G,{{i0,w:D.dates.length-i0}}),p=M.price(g,D.close.WA);"
-          "out[r]={i0,early:M.hasEarly(D,D.dates[i0]),bands:M.bands(g,c.lv),bars:M.bars(g,c.ne),pts:p.pts,yt:p.yt,xt:M.xTicks(g,D.dates)};}"
+          "out[r]={i0,early:M.hasEarly(D,D.dates[i0]),bands:M.bands(g,c.lv),bars:M.bars(g,c.ne),pts:p.pts,yt:p.yt,xt:M.xTicks(g,D.dates),"
+          "ov:D.ov?M.overlay(g,D.ov.v):''};}"
           "process.stdout.write(JSON.stringify(out));")
     res = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    assert (o.ov is not None) == (o.cfg.get("overlay") is not None)   # 真数据里有股债性价比：叠加曲线要画出来
     for r in keys:
         w = OV.window(o, r)
         svg = OV._chart(o, w)
         got = res[r]
         assert (got["i0"], got["early"]) == (w["i0"], w["early"]), r
+        m = re.search(r'class="ovs-ov" d="([^"]*)"', svg)
         want = {"bands": re.search(r'<g class="ovs-bands">(.*?)</g>', svg).group(1), "yt": re.search(r'<g class="ovs-ty">(.*?)</g>', svg).group(1),
                 "xt": re.search(r'<g class="ovs-tx">(.*?)</g>', svg).group(1), "pts": re.search(r'class="ovs-px" points="([^"]*)"', svg).group(1),
-                "bars": re.search(r'class="ovs-n1" d="([^"]*)"', svg).group(1)}
+                "bars": re.search(r'class="ovs-n1" d="([^"]*)"', svg).group(1), "ov": m.group(1) if m else ""}
         for k, v in want.items():
             a, b = _nums(got[k]), _nums(v)
             assert len(a) == len(b) and np.allclose(a, b, rtol=0, atol=0.1 + 1e-9), (r, k, len(a), len(b))

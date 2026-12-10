@@ -1551,6 +1551,12 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ovs-pn { fill: var(--ink-2); font-size: var(--fs-2xs); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 .ovs-today { stroke: var(--ink-2); stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .ovs-cur { stroke: var(--ink); vector-effect: non-scaling-stroke; pointer-events: none; }
+/* 叠加曲线（12-10 会议要求把股债性价比叠加到这张图上）：冰蓝细线，和级别底色的黄分开；画在价格线下面。右侧 0–100% 刻度只在价格图里，面板名写在右上角 */
+.ovs-swo { height: 2px; background: var(--main); }
+.ovs-ov { fill: none; stroke: var(--main); stroke-width: 1.2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ovs-axr { stroke: var(--line-2); vector-effect: non-scaling-stroke; }
+.ovs-yr { fill: var(--ink-3); font-size: var(--fs-2xs); text-anchor: start; }
+.ovs-pn-r { text-anchor: end; }
 .ovs-read { margin-top: var(--sp-2); min-height: 3.2em; font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; text-wrap: pretty; }
 .ovs-read b { color: var(--ink); }
 .ovs-read > span { display: block; }   /* 读数两行：日期 · 点位 · 级别；各类个数（12-09 精简） */
@@ -1587,4 +1593,5 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
   .ovs-cat li.ovs-t5, .ovs-cat li.ovs-t1 { outline: 1px solid CanvasText; }
   .ovs-now:is(.ovs-l1, .ovs-l2, .ovs-l3) .ovs-badge { box-shadow: none; outline: 2px solid CanvasText; }
   .ovs-ft tbody tr:has(th.ovs-cur) { box-shadow: none; outline-color: CanvasText; }
+  .ovs-ov { stroke-dasharray: 6 3; }   /* 系统配色下两条线同色：叠加曲线改虚线 */
 }
