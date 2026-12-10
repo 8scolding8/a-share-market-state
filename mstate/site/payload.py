@@ -133,7 +133,9 @@ def main_cols(ctx, oversold=None) -> dict:
     ne = oversold.n_ext().reindex(idx)
     out = {"ovs": {"lv": "".join("-" if v != v else str(int(v)) for v in lv.to_numpy(float)),
                    "ne": "".join("-" if v != v else np.base_repr(int(v), 36).lower() for v in ne.to_numpy(float)),
-                   "nmax": len(oversold.mem), "x": cfg["level3_min"], "ext": cfg["extreme_tail"]}}
+                   "nmax": len(oversold.mem), "x": cfg["level3_min"], "ext": cfg["extreme_tail"],
+                   # 级别名（图例用，同超跌分级页 oversold_view.lv_name：框架原文的名字）
+                   "names": {str(x["level"]): x["name"] for x in (cfg.get("frame") or {}).get("levels", [])}}}
     if getattr(oversold, "ov", None) is not None:
         out["erp"] = _col(oversold.ov.reindex(idx), 4)
         out["erpName"] = (cfg.get("overlay") or {}).get("name", "股债性价比")

@@ -26,34 +26,33 @@ ITEMS = (
     ("erp", "股债性价比", True, True, "mc-sw-r"),
     ("cell", "③ / ⑨", False, True, "mc-sw-c"),
 )
-# 叠加时各项画在哪里（勾选框旁 ⓘ 的说明；bg 是这一页用背景色的档位）
-WHERE_O = {"ew": "按区间起点与中证全指对齐的虚线", "temp": "走势图下沿的细色带", "evt": "触发那天标在指数线上：▼ 恐慌（线下）、▲ 过热（线上），连续几天只标第一天",
-           "erp": "冰蓝细线，按右轴 0–100% 读"}
+# 叠加时各项画在哪里（勾选框旁 ⓘ 的说明）。用户 12-10：叠加的都画进走势图里，不在下面另放色带——
+# 趋势档、超跌分级是走势图的背景色（两个都勾时超跌分级盖在上面），温度档给指数线上色（再加一层背景就分不清了）
+WHERE_O = {"ew": "按区间起点与中证全指对齐的虚线", "trend": "走势图的背景色（上行 / 走平 / 下行）",
+           "temp": "指数线按温度档上色（低温 / 常温 / 高温）", "ovs": "走势图的背景色（一级 / 二级 / 三级，同超跌分级页；和趋势档都勾时盖在上面）",
+           "evt": "触发那天标在指数线上：▲ 恐慌在线下、尖朝上，▼ 过热在线上、尖朝下，连续几天只标第一天", "erp": "冰蓝细线，按右轴 0–100% 读"}
 WHERE_S = {"trend": "趋势分（−1 ~ +1）", "temp": "温度分（0 ~ 1）", "evt": "情绪与事件两行（含底部修复）", "cell": "在 ③ / ⑨ 的日子（实块 = 经确认）与所选格",
            "ovs": "每天进入极端分位的指标个数，底色是级别", "erp": "股债性价比（0–100%）"}
 
 
-def where_o(key: str, bg: str) -> str:
-    if key in ("trend", "ovs"):
-        return "整块背景色" if key == bg else "走势图下沿的细色带"
-    return WHERE_O[key]
-
-
-def controls(pid: str, keys, on: dict, bg: str = "trend", label: str = "走势图上显示哪些指标") -> str:
-    """勾选框（开脚本、图表库加载成功后才出现）。keys：这一页有哪几项；on[key] = (叠加, 副图) 默认是否勾上；bg：这一页用背景色的档位。
-    每项一组（role=group，组名是指标名），两个真正的复选框「叠加」「副图」；data-k / data-m 给脚本读。"""
+def controls(pid: str, keys, on: dict, bg: str = "", label: str = "走势图上显示哪些指标") -> str:
+    """勾选框（开脚本、图表库加载成功后才出现）。keys：这一页有哪几项；on[key] = (叠加, 副图) 默认是否勾上（bg 已不用，留着参数兼容）。
+    每项一组（role=group，组名是指标名），两个真正的复选框「叠加」「副图」；data-k / data-m 给脚本读。
+    下面跟一行图例（{pid} 换成 -lg），由脚本按勾选列出：勾了哪些就列哪些（用户 12-10 要求）。"""
     out = []
     for k, name, can_o, can_s, sw in ITEMS:
         if k not in keys:
             continue
         o, s = on.get(k, (False, False))
-        how = "；".join(x for x in ((f"叠加：{where_o(k, bg)}" if can_o else ""), (f"副图：{WHERE_S[k]}" if can_s else "")) if x)
+        how = "；".join(x for x in ((f"叠加：{WHERE_O[k]}" if can_o else ""), (f"副图：{WHERE_S[k]}" if can_s else "")) if x)
         box = lambda m, txt, chk: (f'<label class="mc-c"><input type="checkbox" data-k="{k}" data-m="{m}"{" checked" if chk else ""}>'  # noqa: E731
                                    f'<span>{txt}</span></label>')
         out.append(f'<div class="mc-it" role="group" aria-labelledby="{pid}-{k}"><span class="mc-n" id="{pid}-{k}"><i class="mc-sw {sw}" aria-hidden="true"></i>{E(name)}</span>'
                    + (box("o", "叠加", o) if can_o else "") + (box("s", "副图", s) if can_s else "")
                    + tip(E(how + "。"), f"{name}怎么画") + "</div>")
-    return (f'<fieldset class="mc-ly ec-only" id="{pid}"><legend class="sr">{E(label)}</legend>{"".join(out)}</fieldset>')
+    lg = pid[:-3] + "-lg" if pid.endswith("-ly") else pid + "-lg"
+    return (f'<fieldset class="mc-ly ec-only" id="{pid}"><legend class="sr">{E(label)}</legend>{"".join(out)}</fieldset>'
+            f'<p class="legend mch-lg ec-only" id="{lg}"></p>')
 
 
 def runs(v) -> list[tuple[int, int, int]]:
@@ -105,8 +104,9 @@ def static_svg(ctx, n: int = 750) -> str:
     yt = "".join(f'<line class="mcs-g" x1="{L}" x2="{R}" y1="{y(t):.1f}" y2="{y(t):.1f}"/><text class="mcs-yl" x="{L - 6}" y="{y(t) + 4:.1f}">{t}</text>'
                  for t in _ticks(lo, hi))
     trig = trigger_days(o["override"].to_numpy(object))
-    tri = "".join(f'<path class="mcs-ev" d="M{x(i) - 5:.1f} {y(wa[i]) + 6:.1f}h10l-5 8z"/>' for i in trig["恐慌"] if wa[i] == wa[i]) + \
-        "".join(f'<path class="mcs-ev" d="M{x(i) - 5:.1f} {y(wa[i]) - 6:.1f}h10l-5 -8z"/>' for i in trig["过热"] if wa[i] == wa[i])
+    # 触发点（用户 12-10）：恐慌 ▲ 在线下、尖朝上指着低点；过热 ▼ 在线上、尖朝下指着高点；放大并用各自的颜色（--ev-pan / --ev-hot）
+    tri = "".join(f'<path class="mcs-pan" d="M{x(i) - 6:.1f} {y(wa[i]) + 17:.1f}h12l-6 -11z"/>' for i in trig["恐慌"] if wa[i] == wa[i]) + \
+        "".join(f'<path class="mcs-hot" d="M{x(i) - 6:.1f} {y(wa[i]) - 17:.1f}h12l-6 11z"/>' for i in trig["过热"] if wa[i] == wa[i])
     yrs = o.index.year.to_numpy()
     xt = "".join(f'<line class="mcs-g" x1="{x(i):.1f}" x2="{x(i):.1f}" y1="{B}" y2="{B + 5}"/><text class="mcs-xl" x="{x(i):.1f}" y="{B + 18}">{yrs[i]}</text>'
                  for i in range(1, m) if yrs[i] != yrs[i - 1])
@@ -120,10 +120,11 @@ def static_svg(ctx, n: int = 750) -> str:
 
 
 def static_legend() -> str:
-    sw = "".join(f'<span class="lg"><i class="sw mcs-sw{k}"></i>{TREND_NAME[k]}</span>' for k in (2, 1, 0))
-    return (f'<p class="legend mc-sl"><span class="lg-g"><span class="lg-k">底色 · 趋势档</span>{sw}</span>'
-            '<span class="lg-g"><span class="lg-k">触发</span><span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-pan" d="M1 2h8l-4 7z"/></svg>恐慌 override</span>'
-            '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-hot" d="M1 8h8l-4-7z"/></svg>过热 override</span></span></p>')
+    sw = "".join(f'<span class="lg"><i class="sw mch-bt{k}"></i>{TREND_NAME[k]}</span>' for k in (2, 1, 0))
+    return (f'<p class="legend mc-sl"><span class="lg-g"><span class="lg-k">背景 · 趋势档</span>{sw}</span>'
+            '<span class="lg-g"><span class="lg-k">触发点（连续几天只标第一天）</span><span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-pan" d="M1 8h8l-4-7z"/></svg>恐慌 override（线下）</span>'
+            '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-hot" d="M1 2h8l-4 7z"/></svg>过热 override（线上）</span></span>'
+            '<span class="lg-g"><span class="lg-k">走势图</span><span class="lg"><i class="ln"></i>中证全指（对数刻度）</span></span></p>')
 
 
 def frame(pid: str, keys, on: dict, bg: str, ranges: str, read: str, static: str = "", help_text: str = "") -> str:

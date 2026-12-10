@@ -20,7 +20,7 @@
     bg: tk("--bg"), main: tk("--main"),
     surface: tk("--surface"), sunken: tk("--sunken"), raised: tk("--raised"), band: tk("--band"),
     t: [tk("--t0"), tk("--t1"), tk("--t2")], m: [tk("--m0"), tk("--m1"), tk("--m2")],
-    up: tk("--up"), dn: tk("--dn"), warn: tk("--warn")
+    up: tk("--up"), dn: tk("--dn"), warn: tk("--warn"), pan: tk("--ev-pan"), hot: tk("--ev-hot")
   };
   var FONT = tk("--font");
   var reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -50,7 +50,8 @@
   // 中证全指是底图；各维指标可勾选「叠加」（画在走势图上）和「副图」（走势图下面单独一格），两个都能勾。
   // 勾选框由生成器写进页面（mstate/site/mainchart.py）：页面上有哪几项、默认勾了哪些，这里照着画。
   // 叠加：背景色给一个档位（市场状态各页 = 趋势档，超跌分级页 = 超跌分级），其余档位是走势图下沿的细色带；
-  //       恐慌 / 过热是触发那天（连续几天只标第一天）标在指数线上的三角（▼ 恐慌在线下、▲ 过热在线上）；股债性价比按右轴 0–100%；等权全A 按区间起点对齐。
+  //       恐慌 / 过热是触发那天（连续几天只标第一天）标在指数线上的三角（▲ 恐慌在线下、▼ 过热在线上，各有颜色；用户 12-10 定）；股债性价比按右轴 0–100%；等权全A 按区间起点对齐。
+  //       （12-10 第二版：趋势档、超跌分级叠加时都是走势图的背景色，温度档给指数线上色；不再在走势图下面另放色带。勾了哪些，图上方的图例就列哪些）
   // 副图：趋势分、温度分、情绪与事件、③ / ⑨（02）、超跌分级（进入极端分位的指标个数，底色是级别）、股债性价比。
   // 档位底色、色带、行和竖条画在图表画布下面的一层自己的画布上：按连续区段画矩形，比逐日画几千个小方块快一个量级。
   var SUBS = ["trend", "temp", "evt", "cell", "ovs", "erp"];   // 副图从上到下的顺序
@@ -88,6 +89,8 @@
     return [];
   }
   function LOG(v) { return v == null || !(v > 0) ? null : Math.log(v); }
+  // 走势图背景色的透明度：趋势档（下行 / 走平 / 上行），超跌分级（0 级不画 / 一级 / 二级 / 三级，同超跌分级页的 --ov1..3）。图例的小样按同样的浓度画（style.css 的 .mch-bt*）
+  var TB = [0.2, 0.08, 0.2], OB = [0, 0.16, 0.38, 0.72];
   var MCS = [];   // 已建的主图（窗口尺寸变化时重排）
 
   function mainChart(cfg) {
@@ -100,7 +103,7 @@
 
     var chart = mk(box), read = cfg.read, sum = cfg.sum, cellNote = cfg.cellNote, bar = cfg.bar;
     var win = [0, N - 1], pin = -1, hover = -1, cur = N - 1, hl = 0, layerHp = false, boxMode = false, G = null, zt = 0;
-    var bg = cfg.bg || "trend", om = cfg.ovs || { nmax: 1, x: 0, ext: "" };
+    var om = cfg.ovs || { nmax: 1, x: 0, ext: "" };
     var WAL = S.wa.map(LOG);
     var trig = { pan: starts(S.ov, 1), hot: starts(S.ov, 2), rep: starts(S.rp, 1) };
     var tk1 = cfg.ranges || ["all", "10y", "5y", "3y", "1y", "ytd"];   // 时间段按钮（用户 12-10：今年以来、近 1 / 3 / 5 / 10 年，另可自定义起止）
@@ -142,14 +145,12 @@
       evs.sort(function (a, b) { return a - b; });
     })();
 
-    // ---- 版面：走势图（主图）在上；叠加的档位色带贴在它下沿；勾了副图的项依次往下排；最下面是区间滑块
-    function strips() { return ["temp", "trend", "ovs"].filter(function (k) { return sel[k].o && k !== bg; }); }
+    // ---- 版面：走势图（主图）在上；勾了副图的项依次往下排；最下面是区间滑块。
+    // 叠加的都画在走势图里（用户 12-10：不要在下面另放色带）：趋势档、超跌分级是背景色，温度档给指数线上色
     function geom() {
       var nw = narrow(), L = nw ? 46 : 58, R = nw ? 40 : 76;
       var y = 26, h0 = nw ? 190 : 260, P = [{ k: "main", top: y, h: h0 }], SP = [];
       y += h0;
-      var st = strips();
-      if (st.length) { y += 6; st.forEach(function (k) { SP.push({ k: k, top: y, h: 8 }); y += 13; }); }   // 每条 8px、间隔 5px：左边 11px 的名字不互相压住
       SUBS.forEach(function (k) {
         if (!sel[k].s) return;
         var rows = k === "evt" ? ["情绪", "事件"] : k === "cell" ? [nw ? "③ / ⑨" : "在 ③ / ⑨"].concat(hl ? ["所选格"] : []) : null;
@@ -188,23 +189,11 @@
       var full = function (h) { return function () { return h; }; }, zero = function () { return 0; };
       var lvKey = function (i) { return S.lv[i] ? S.lv[i] : null; };
       var ovCol = function (a) { return function (k) { return alpha(C.warn, a[k]); }; };
-      var label = function (t, y) {   // 色带、行的名字写在左边刻度区
-        g.fillStyle = C.ink3; g.font = "11px " + FONT; g.textAlign = "right"; g.textBaseline = "middle";
-        g.fillText(t, G.L - 6, y); g.textAlign = "left";
-      };
       var m = G.P[0];
-      // 走势图的背景色（这一页的背景档位勾了「叠加」时）
-      if (sel[bg].o) {
-        if (bg === "trend") runs(function (i) { return S.tl[i]; }, m.top, m.h, function (k) { return alpha(C.t[k], k === 1 ? 0.07 : 0.17); }, full(m.h), zero);
-        else runs(lvKey, m.top, m.h, ovCol([0, 0.16, 0.38, 0.72]), full(m.h), zero);
-      }
-      // 走势图下沿的细色带
-      G.SP.forEach(function (sp) {
-        if (sp.k === "temp") runs(function (i) { return S.ml[i]; }, sp.top, sp.h, function (k) { return C.m[k]; }, full(sp.h), zero);
-        else if (sp.k === "trend") runs(function (i) { return S.tl[i]; }, sp.top, sp.h, function (k) { return C.t[k]; }, full(sp.h), zero);
-        else runs(lvKey, sp.top, sp.h, ovCol([0, 0.45, 0.72, 1]), full(sp.h), zero);
-        label(G.nw ? { temp: "温度", trend: "趋势", ovs: "超跌" }[sp.k] : { temp: "温度档", trend: "趋势档", ovs: "超跌" }[sp.k], sp.top + sp.h / 2 + 0.5);
-      });
+      // 走势图的背景色（用户 12-10：趋势档、超跌分级叠加时都直接画进走势图的背景，同超跌分级页）。
+      // 趋势档：上行、下行 20%，走平 8% 的档位色；超跌分级：琥珀 16% / 38% / 72%（同超跌分级页）。两个都勾时超跌分级盖在趋势档上面
+      if (sel.trend.o) runs(function (i) { return S.tl[i]; }, m.top, m.h, function (k) { return alpha(C.t[k], TB[k]); }, full(m.h), zero);
+      if (sel.ovs.o) runs(lvKey, m.top, m.h, ovCol(OB), full(m.h), zero);
       // 副图里画在这一层的：情绪行、③ / ⑨ 行、超跌分级的级别底色和竖条
       G.P.forEach(function (p) {
         if (p.k === "evt") {
@@ -230,7 +219,7 @@
             else if (!S.ov[e]) g.fillText(cst, W - G.R + 3, my + 16.5);
           }
         } else if (p.k === "ovs") {
-          runs(lvKey, p.top, p.h, ovCol([0, 0.16, 0.38, 0.72]), full(p.h), zero);
+          runs(lvKey, p.top, p.h, ovCol(OB), full(p.h), zero);
           var bwd = Math.max(bw * 0.7, 1 / dpr), nm = Math.max(om.nmax, 1);
           g.fillStyle = C.ink2;
           for (var i = s; i <= e; i++) {
@@ -369,24 +358,42 @@
         axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, customValues: pa.ticks, formatter: function (v) { return fmt(Math.exp(v), 0); } } });
       yAxes.push({ id: "y1", type: "value", gridIndex: 0, position: "right", min: 0, max: 1, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
         axisLabel: { show: sel.erp.o, color: C.ink3, fontSize: 11, fontFamily: FONT, customValues: [0, 0.5, 1], formatter: pc } });
-      titles.push(title(cfg.title0 || "中证全指", G.nw ? "" : "对数刻度" + (sel.erp.o ? " · 右轴 " + (cfg.erpName || "股债性价比") : ""), P[0].top));
+      titles.push(title(cfg.title0 || "中证全指", G.nw ? "" : "对数刻度" + (sel.temp.o ? " · 线色 = 温度档" : "") + (sel.erp.o ? " · 右轴 " + (cfg.erpName || "股债性价比") : ""), P[0].top));
       var wa = line("wa", cfg.waName || "中证全指", 0, 0, WAL, waLine(s, e));
       wa.areaStyle = waArea(s, e);
+      // 温度档叠加：指数线按当天的温度档上色（低温 / 常温 / 高温，温度档的三个色）。画法：白线收起，按温度档切成三条线，
+      // 每段多带下一天的点，三条线首尾相接看起来是一条；没有温度档的日子（超跌分级页 2007 年以前）仍是白线。图表库的 common 包没有分段上色的 visualMap
+      var tempLines = [];
+      if (sel.temp.o) {
+        var noT = WAL.map(function (v, i) { return S.ml[i] == null || (i && S.ml[i - 1] == null) ? v : null; });
+        wa.data = S.ml.some(function (x) { return x == null; }) ? noT : WAL.map(function () { return null; });
+        [0, 1, 2].forEach(function (k) {
+          var d = WAL.map(function (v, i) { return S.ml[i] === k || (i && S.ml[i - 1] === k) ? v : null; });
+          var t = line("wt" + k, "温度档 · " + ["低温", "常温", "高温"][k], 0, 0, d, { color: C.m[k], width: 1.6 });
+          delete t.sampling;
+          t.z = 3;
+          tempLines.push(t);
+        });
+      }
       wa.markLine = { silent: true, symbol: "none", animation: false, label: { show: false }, data: gridLines(pa).concat(splitLine()) };
       wa.z = 3;
       series.push(wa);
+      tempLines.forEach(function (t) { series.push(t); });
       if (sel.ew.o) {
         var ew = line("ew", "等权全A", 0, 0, ewData(s), { color: C.ink2, width: 1.2, type: [5, 3] });
         // 两条线的名字写在右端（窄屏放不下，线型看图例）
         [wa, ew].forEach(function (x) { x.endLabel = { show: !G.nw, formatter: "{a}", color: x.lineStyle.color, fontSize: 11, fontFamily: FONT, distance: 6 }; x.labelLayout = { moveOverlap: "shiftY" }; });
         series.push(ew);
       }
+      // 指数线按温度档上色时，白线的数据大多是空的，线尾名字会落到别处：不写（看图例）
+      if (sel.temp.o) wa.endLabel = { show: false };
       if (sel.erp.o) series.push(line("erp", cfg.erpName || "股债性价比", 0, 1, S.erp, { color: C.main, width: 1.2 }));
       if (sel.evt.o) {
-        // 触发点标在指数线上：▼ 恐慌在线下、▲ 过热在线上（形状同事件行）
-        var tri = function (id, idx, down) {
-          return { id: id, type: "scatter", xAxisIndex: 0, yAxisIndex: 0, silent: true, animation: false, symbol: "triangle", symbolRotate: down ? 180 : 0, symbolSize: 10,
-            symbolOffset: [0, down ? 11 : -11], itemStyle: { color: C.ink, borderColor: C.surface, borderWidth: 1 }, z: 5,
+        // 触发点标在指数线上（用户 12-10）：恐慌 ▲ 在线下、尖朝上指着低点（荧光黄 --ev-pan），过热 ▼ 在线上、尖朝下指着高点（红 --ev-hot）；
+        // 放大到 14px、描一圈台面色，压在背景色和线上也看得清。形状同事件行和图例
+        var tri = function (id, idx, pan) {
+          return { id: id, type: "scatter", xAxisIndex: 0, yAxisIndex: 0, silent: true, animation: false, symbol: "triangle", symbolRotate: pan ? 0 : 180, symbolSize: 14,
+            symbolOffset: [0, pan ? 13 : -13], itemStyle: { color: pan ? C.pan : C.hot, borderColor: C.bg, borderWidth: 1.5 }, z: 6,
             data: idx.filter(function (i) { return WAL[i] != null; }).map(function (i) { return [i, WAL[i]]; }) };
         };
         series.push(tri("tp", trig.pan, true), tri("th", trig.hot, false));
@@ -424,10 +431,10 @@
           yAxes.push(yc(gi, p.rows));
           titles.push(title("恐慌 / 过热与底部修复", G.nw ? "" : "连续几天只标第一天", p.top));
           series.push(
-            { id: "ep", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolRotate: 180, symbolSize: 9,
-              itemStyle: { color: C.ink }, z: 3, data: pick(trig.pan, 1) },
-            { id: "eh", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolSize: 9,
-              itemStyle: { color: C.ink }, z: 3, data: pick(trig.hot, 1) },
+            { id: "ep", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolSize: 11,
+              itemStyle: { color: C.pan, borderColor: C.bg, borderWidth: 1 }, z: 3, data: pick(trig.pan, 1) },
+            { id: "eh", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolRotate: 180, symbolSize: 11,
+              itemStyle: { color: C.hot, borderColor: C.bg, borderWidth: 1 }, z: 3, data: pick(trig.hot, 1) },
             { id: "er", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "emptyCircle", symbolSize: 7,
               itemStyle: { color: C.ink, borderWidth: 1.5 }, z: 3, data: pick(trig.rep, 1) });
         } else if (p.k === "cell") {
@@ -468,11 +475,49 @@
       return o;
     }
 
+    // ---- 图例（用户 12-10：勾了哪些就列哪些，每种颜色、线型、符号都写明是什么）。走势图上的在前，副图的按从上到下的顺序在后；
+    // 小样的颜色、浓度与图上相同（style.css 的 .mch-* 与上面的 TB / OB 对应）
+    function legend() {
+      if (!cfg.lg) return;
+      var tp = M.p.trend.enter, mp = M.p.temp.enter, wn = cfg.waName || "中证全指", en = cfg.erpName || "股债性价比";
+      var lvn = cfg.ovsNames || { 1: "一级", 2: "二级", 3: "三级" };
+      var ln = function (c) { return '<i class="ln ' + (c || "") + '"></i>'; };
+      var sw = function (c) { return '<i class="sw ' + c + '"></i>'; };
+      var tri = function (pan) { return '<svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="' + (pan ? "ev-pan" : "ev-hot") + '" d="' + (pan ? "M1 8h8l-4-7z" : "M1 2h8l-4 7z") + '"/></svg>'; };   // ▲ 恐慌、▼ 过热
+      var rep = '<svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><circle class="ev-rep" cx="5" cy="5" r="3"/></svg>';
+      var g = [];   // [组名, [[小样, 文字], …]]
+      var main = sel.temp.o ? [[ln("mch-lm0"), "低温"], [ln("mch-lm1"), "常温"], [ln("mch-lm2"), "高温"]] : [[ln(), wn + "（对数刻度）"]];
+      g.push([sel.temp.o ? "走势图 · " + wn + "（线色 = 温度档）" : "走势图", main]);
+      if (sel.ew.o) g[0][1].push([ln("ew"), "等权全A（与" + wn + "同起点）"]);
+      if (sel.erp.o) g[0][1].push([ln("erp"), en + "（按右轴 0–100% 读）"]);
+      if (sel.trend.o) g.push(["背景 · 趋势档", [[sw("mch-bt2"), "上行"], [sw("mch-bt1"), "走平"], [sw("mch-bt0"), "下行"]]]);
+      if (sel.ovs.o) g.push(["背景 · 超跌分级" + (sel.trend.o ? "（盖在趋势档上）" : ""), [1, 2, 3].map(function (k) { return [sw("mch-bo" + k), lvn[k]]; })]);
+      if (sel.evt.o) g.push(["触发点（连续几天只标第一天）", [[tri(true), "恐慌 override（线下，尖朝上）"], [tri(false), "过热 override（线上，尖朝下）"]]]);
+      SUBS.forEach(function (k) {
+        if (!sel[k].s) return;
+        if (k === "trend") g.push(["副图 · 趋势分", [[ln(), "趋势分（−1 ~ +1）"], [sw("mch-zt2"), "上行区"], [sw("mch-zt0"), "下行区"], [ln("mch-dash"), "档界 ±" + fmt(tp.up, 2)]]]);
+        else if (k === "temp") g.push(["副图 · 温度分", [[ln(layerHp ? "mch-dim" : ""), "温度分（0 ~ 1）"], [sw("mch-zm2"), "高温区"], [sw("mch-zm0"), "低温区"],
+          [ln("mch-dash"), "档界 " + fmt(mp.low, 2) + " / " + fmt(mp.high, 2)]].concat(layerHp ? [[ln(), "热合成"], [ln("mch-dsh"), "恐慌合成"]] : [])]);
+        else if (k === "evt") g.push(["副图 · 恐慌 / 过热与底部修复", [[tri(true), "恐慌 override"], [tri(false), "过热 override"], [rep, "底部修复开始"],
+          ['<i class="sk-d h"></i>', "情绪行：热合成较高"], ['<i class="sk-d p"></i>', "恐慌合成较高"]]]);
+        else if (k === "cell") g.push(["副图 · ③ / ⑨", [['<i class="lgb on"></i>', "经二次确认（含 override）"], ['<i class="lgb off"></i>', "未确认"],
+          ['<svg class="ic cf-end" viewBox="0 0 10 10" aria-hidden="true"><circle class="off" cx="5" cy="5" r="3.5"/></svg>', "右端圆圈 = 截止日（虚线空心 = 未确认）"]]
+          .concat(hl ? [[sw("mch-hl"), "所选格的日子"]] : [])]);
+        else if (k === "ovs") g.push(["副图 · 超跌分级", [[sw("mch-bar-n"), "竖条 = 进入 " + om.ext + " 分位的指标个数（满格 " + om.nmax + "）"]]
+          .concat([1, 2, 3].map(function (q) { return [sw("mch-bo" + q), "底色 " + lvn[q]]; })).concat([[ln("mch-dash"), "三级门槛 x = " + om.x]])]);
+        else if (k === "erp") g.push(["副图 · " + en, [[ln("erp"), en + "（0 ~ 100%，越高越偏多）"], [ln("mch-dash"), "50%"]]]);
+      });
+      cfg.lg.innerHTML = g.map(function (x) {
+        return '<span class="lg-g"><span class="lg-k">' + x[0] + "</span>" + x[1].map(function (y) { return '<span class="lg">' + y[0] + y[1] + "</span>"; }).join("") + "</span>";
+      }).join("");
+    }
+
     function build() {
       var o = option();
       box.style.height = G.H + "px";
       chart.resize();
       chart.setOption(o, true);
+      legend();
       drawBands();
       if (boxMode) chart.dispatchAction({ type: "takeGlobalCursor", key: "dataZoomSelect", dataZoomSelectActive: true });
       after();
@@ -751,6 +796,7 @@
       else if (b.hasAttribute("data-layer")) {
         layerHp = !layerHp;
         b.setAttribute("aria-pressed", layerHp ? "true" : "false");
+        legend();
         say(layerHp ? "已在温度分副图叠加热合成（实线）和恐慌合成（虚线）" + (sel.temp.s ? "" : "；温度档的副图没勾，勾上后才看得到") : "已收起热合成和恐慌合成");
         if (sel.temp.s) soon(function () {
           chart.setOption({ legend: { selected: { "热合成": layerHp, "恐慌合成": layerHp } }, series: [{ id: "temp", lineStyle: layerHp ? TEMP_DIM : TEMP_LINE,
@@ -823,12 +869,16 @@
       setWindow: function (s, e) { setWindow(s, e, true); },
       setOvs: function (lv, ne, x, ext) {
         S.lv = lv; S.ne = ne; om.x = x; om.ext = ext;
+        legend();
         if (sel.ovs.s) soon(build); else { drawBands(); readout(shownDay()); }
       },
       // 给验收脚本看的状态（不改任何东西）
       state: function () {
-        return { win: win.slice(), sel: JSON.parse(JSON.stringify(sel)), panels: G.P.map(function (q) { return q.k; }), strips: G.SP.map(function (q) { return q.k; }),
-          bg: bg, H: G.H, geo: { L: G.L, R: G.R, P: G.P, SP: G.SP }, trig: { pan: trig.pan.filter(function (i) { return i >= win[0] && i <= win[1]; }).length, hot: trig.hot.filter(function (i) { return i >= win[0] && i <= win[1]; }).length },
+        return { win: win.slice(), sel: JSON.parse(JSON.stringify(sel)), panels: G.P.map(function (q) { return q.k; }), strips: [],
+          bgs: ["trend", "ovs"].filter(function (k) { return sel[k].o; }), H: G.H, geo: { L: G.L, R: G.R, P: G.P, SP: G.SP },
+          legend: cfg.lg ? Array.prototype.map.call(cfg.lg.querySelectorAll(".lg-k"), function (x) { return x.textContent; }) : null,
+          legendText: cfg.lg ? cfg.lg.textContent : "",
+          ovsDay: (function () { for (var i = win[1]; i >= win[0]; i--) if (S.lv[i] >= 2) return i; return -1; })(), trig: { pan: trig.pan.filter(function (i) { return i >= win[0] && i <= win[1]; }).length, hot: trig.hot.filter(function (i) { return i >= win[0] && i <= win[1]; }).length },
           series: chart.getOption().series.map(function (x) { return x.id; }) };
       } };
     box.__mc = api;
@@ -841,14 +891,16 @@
   function initTimeline() {
     if (TL || !$("tlx-chart")) return TL;
     TL = mainChart({ box: $("tlx-chart"), view: $("timeline"), read: $("tlx-read"), sum: $("tl-sum-x"), bar: $("tlx-bar"), ly: $("tlx-ly"),
-      cellNote: $("tlx-cell"), dateIn: $("tlx-date"), cu: [$("tlx-d0"), $("tlx-d1")], S: v31Data(), bg: "trend", ovs: M.ovs ? { nmax: M.ovs.nmax, x: M.ovs.x, ext: Math.round(M.ovs.ext * 100) + "%" } : null,
+      cellNote: $("tlx-cell"), dateIn: $("tlx-date"), cu: [$("tlx-d0"), $("tlx-d1")], lg: $("tlx-lg"), ovsNames: M.ovs && M.ovs.names, S: v31Data(),
+      ovs: M.ovs ? { nmax: M.ovs.nmax, x: M.ovs.x, ext: Math.round(M.ovs.ext * 100) + "%" } : null,
       feat: { zoom: true, pin: true, url: true, split: true, box: true, layerHp: true, events: true },
       label: "历史时间线，逐日读数", desc: "tl-sum-x tlx-help", title0: "指数", waName: "加权全A", erpName: M.erpName });
     return TL;
   }
   function initToday() {
     if (OVM || !$("ovm-chart")) return OVM;
-    OVM = mainChart({ box: $("ovm-chart"), view: $("today"), read: $("ovm-read"), bar: $("ovm-bar"), ly: $("ovm-ly"), cu: [$("ovm-d0"), $("ovm-d1")], S: v31Data(), bg: "trend",
+    OVM = mainChart({ box: $("ovm-chart"), view: $("today"), read: $("ovm-read"), bar: $("ovm-bar"), ly: $("ovm-ly"), cu: [$("ovm-d0"), $("ovm-d1")],
+      lg: $("ovm-lg"), ovsNames: M.ovs && M.ovs.names, S: v31Data(),
       ovs: M.ovs ? { nmax: M.ovs.nmax, x: M.ovs.x, ext: Math.round(M.ovs.ext * 100) + "%" } : null, feat: { zoom: true, pin: true },
       def: function () { return narrow() ? "1y" : "3y"; }, label: "中证全指与各维指标，逐日读数", desc: "ovm-help", title0: "中证全指", waName: "中证全指", erpName: M.erpName });
     return OVM;
@@ -1145,7 +1197,7 @@
       if (!$("ovs-mc") || !o || !o.date || !o.date.length) return null;
       var S = alignV31(o.date);
       S.date = o.date; S.wa = o.wa; S.ew = o.ew || []; S.erp = o.erp || []; S.lv = o.lv; S.ne = o.ne;
-      OVSC = mainChart({ box: $("ovs-mc"), view: $("oversold"), ly: $("ovs-ly"), S: S, bg: "ovs", feat: {}, win: [o.i0, o.date.length - 1],
+      OVSC = mainChart({ box: $("ovs-mc"), view: $("oversold"), ly: $("ovs-ly"), lg: $("ovs-lg"), ovsNames: o.names, S: S, feat: {}, win: [o.i0, o.e != null ? o.e : o.date.length - 1],
         ovs: { nmax: o.nmax, x: o.x, ext: o.ext }, onDay: o.onDay, label: "超跌级别走势：选中的交易日", desc: o.desc, title0: "中证全指", waName: "中证全指",
         erpName: o.erpName });
       return OVSC;

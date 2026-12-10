@@ -39,6 +39,9 @@
   /* 收益涨跌（A 股习惯）：文字色 / 图形色 */
   --up: #f0645f; --dn: #3fb37a;
   --warn: #e2a336;
+  /* 恐慌 / 过热 override 的三角（用户 12-10：恐慌尖朝上、过热尖朝下，换颜色或放大凸显）：恐慌用荧光黄（需要注意），过热用涨色红；
+     对 --surface 16.2 : 1 / 5.6 : 1，形状和上下位置也不同 */
+  --ev-pan: var(--hot); --ev-hot: var(--up);
   --hatch: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink-3) 30%, transparent) 0 1.5px, transparent 1.5px 6px);
   /* 字号：8 级 rem 阶梯（11 / 12 / 13 / 14 / 16 / 20 / 24 / 28 px）。11–14 之间按 1px 步进，是给高密度数据区的；说明文字至少 13，手机上 16 */
   --fs-2xs: .6875rem; --fs-xs: .75rem; --fs-sm: .8125rem; --fs-md: .875rem; --fs-lg: 1rem; --fs-xl: 1.25rem; --fs-2xl: 1.5rem; --fs-3xl: 1.75rem;
@@ -592,7 +595,7 @@ html:not(.js) .guide-x, html:not(.js) .g-ops, html:not(.js) .side-help kbd { dis
 .tl .l-end { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
 .zt-0 { fill: var(--t0); fill-opacity: .10; } .zt-2 { fill: var(--t2); fill-opacity: .10; }
 .zm-0 { fill: var(--m0); fill-opacity: .12; } .zm-2 { fill: var(--m2); fill-opacity: .09; }
-.ev-pan, .ev-hot { fill: var(--ink); } .ev-rep { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.ev-pan { fill: var(--ev-pan); } .ev-hot { fill: var(--ev-hot); } .ev-rep { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 .ev-cf { fill: var(--ink-2); }
 /* 截止日的确认状态，标在确认行右侧留白里：实心 = 经确认，虚线空心 = 未确认（同状态平面和矩阵的「截止日 · 未确认」） */
 .cf-end .on { fill: var(--ink); }
@@ -1624,7 +1627,7 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .mc-sw-r { height: 0; border-top: 2px solid var(--main); border-radius: 0; }
 .mc-sw-ew { height: 0; border-top: 2px dashed var(--ink-2); border-radius: 0; }
 .mc-sw-c { width: 3px; background: var(--ink); }
-.mc-sw-e { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid var(--ink); border-radius: 0; }
+.mc-sw-e { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid var(--ev-pan); border-radius: 0; }   /* ▲ 恐慌的颜色 */
 .mc-box { position: relative; }
 /* 自定义时间段（12-10）：区间按钮后面的「从 … 到 …」两个日期框，外观同「跳到日期」；框里始终写着当前区间 */
 .mc-cu { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
@@ -1642,20 +1645,39 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ec .mc-static, .ec .mc-sl { display: none; }
 .mc-static { margin: 0 0 var(--sp-2); overflow-x: auto; }
 .mcs { display: block; width: 100%; min-width: 600px; height: auto; }
-.mcs-t0 { fill: color-mix(in srgb, var(--t0) 17%, transparent); } .mcs-t1 { fill: color-mix(in srgb, var(--t1) 7%, transparent); } .mcs-t2 { fill: color-mix(in srgb, var(--t2) 17%, transparent); }
-.mcs-sw0 { background: color-mix(in srgb, var(--t0) 45%, var(--surface)); } .mcs-sw1 { background: color-mix(in srgb, var(--t1) 30%, var(--surface)); } .mcs-sw2 { background: color-mix(in srgb, var(--t2) 45%, var(--surface)); }
+.mcs-t0 { fill: color-mix(in srgb, var(--t0) 20%, transparent); } .mcs-t1 { fill: color-mix(in srgb, var(--t1) 8%, transparent); } .mcs-t2 { fill: color-mix(in srgb, var(--t2) 20%, transparent); }
+.mcs-pan { fill: var(--ev-pan); stroke: var(--bg); stroke-width: 1.5; } .mcs-hot { fill: var(--ev-hot); stroke: var(--bg); stroke-width: 1.5; }
 .mcs-px { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .mcs-g { stroke: var(--guide); vector-effect: non-scaling-stroke; }
 .mcs-ax { stroke: var(--line-2); vector-effect: non-scaling-stroke; }
 .mcs-yl { fill: var(--ink-3); font-size: var(--fs-2xs); text-anchor: end; }
 .mcs-xl { fill: var(--ink-3); font-size: var(--fs-2xs); text-anchor: middle; }
-.mcs-ev { fill: var(--ink); stroke: var(--surface); stroke-width: 1; }
+/* 主图的图例（用户 12-10：勾了哪些就列哪些）：小样的颜色、浓度与图上相同（charts.js 的 TB / OB：趋势档 20% / 8%，超跌分级同 --ov1..3），
+   背景色的小样画在台面色上、描一圈同色细边，比 10px 的小方块里那一点淡色好认 */
+.mch-lg { margin: 0 0 var(--sp-2); row-gap: var(--sp-1); }
+.ec .mch-lg.ec-only { display: flex; }
+.ec .mch-lg.ec-only:empty { display: none; }
+.mch-lg .lg-k { color: var(--ink-2); font-weight: 600; }
+.mch-lg .sw { width: 12px; height: 12px; }
+/* 小方块里的淡色比整片背景难认：图例小样的浓度约为图上的 1.6 倍（色相相同），再描一圈同色细边 */
+.mch-bt0 { background: color-mix(in srgb, var(--t0) 35%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t0) 80%, transparent); }
+.mch-bt1 { background: color-mix(in srgb, var(--t1) 16%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t1) 80%, transparent); }
+.mch-bt2 { background: color-mix(in srgb, var(--t2) 35%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t2) 80%, transparent); }
+.mch-bo1 { background: color-mix(in srgb, var(--warn) 25%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 60%, transparent); }
+.mch-bo2 { background: color-mix(in srgb, var(--warn) 50%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 70%, transparent); }
+.mch-bo3 { background: color-mix(in srgb, var(--warn) 80%, var(--surface)); }
+.mch-zt0 { background: color-mix(in srgb, var(--t0) 10%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); } .mch-zt2 { background: color-mix(in srgb, var(--t2) 10%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mch-zm0 { background: color-mix(in srgb, var(--m0) 12%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); } .mch-zm2 { background: color-mix(in srgb, var(--m2) 9%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ln.mch-lm0 { border-top-color: var(--m0); } .ln.mch-lm1 { border-top-color: var(--m1); } .ln.mch-lm2 { border-top-color: var(--m2); }
+.ln.mch-dash { border-top: 1px dashed var(--band); } .ln.mch-dsh { border-top-style: dashed; } .ln.mch-dim { border-top: 1px solid var(--ink-3); }
+.mch-bar-n { width: 3px; background: var(--ink-2); } .mch-hl { background: var(--ink-2); }
+.ec #timeline .toolbar > p.legend:not(.mch-lg) { display: none; }   /* 02：交互图出来后，图例换成按勾选列的那一行（静态图例留给不开脚本时） */
 .mcs-pn { fill: var(--ink-2); font-size: var(--fs-2xs); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 /* 超跌分级页：主图画出来以后换下原来的 SVG（读数行、区间按钮、试算器都照旧） */
-#oversold .mc-ly, .mc-ovs { display: none; }
-#oversold .ovs-mc-on .mc-ly { display: flex; }
+#oversold .mc-ly, #oversold .mch-lg, .mc-ovs { display: none; }
+#oversold .ovs-mc-on .mc-ly, #oversold .ovs-mc-on .mch-lg { display: flex; }
 .ovs-mc-on .mc-ovs { display: block; }
-.ovs-mc-on #ovs-fig, .ovs-mc-on .ovs-ops { display: none; }
+.ovs-mc-on #ovs-fig, .ovs-mc-on .ovs-ops, .ovs-mc-on .ovs-legend { display: none; }   /* 图例换成按勾选列的那一行 */
 @media (hover: none) and (pointer: coarse) { .mc-c { min-height: 40px; } }
 /* 手机：勾选框排成一张对齐的清单（名字在左，叠加 / 副图在右），不再一项一个框 */
 @media (max-width: 700px) {

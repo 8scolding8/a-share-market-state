@@ -33,9 +33,10 @@ def test_controls_markup():
     boxes = re.findall(r'<input type="checkbox" data-k="(\w+)" data-m="(\w)"( checked)?>', h)
     assert boxes == [("ew", "o", ""), ("trend", "o", " checked"), ("trend", "s", ""), ("evt", "o", ""), ("evt", "s", ""), ("cell", "s", " checked")]
     assert h.count('role="group"') == 4 and 'aria-labelledby="x-ly-trend"' in h and 'id="x-ly-trend"' in h
-    assert "整块背景色" in h                                                   # 趋势档在这一页是背景
-    h2 = MC.controls("y", ["trend", "ovs"], {}, "ovs")
-    assert "叠加：走势图下沿的细色带" in h2 and "叠加：整块背景色" in h2         # 超跌分级页：超跌分级是背景，趋势档是色带
+    assert h.endswith('<p class="legend mch-lg ec-only" id="x-lg"></p>')       # 图例由脚本按勾选填（用户 12-10）
+    assert "叠加：走势图的背景色（上行 / 走平 / 下行）" in h and "▲ 恐慌在线下、尖朝上" in h and "▼ 过热在线上、尖朝下" in h
+    h2 = MC.controls("y", ["temp", "ovs"], {})
+    assert "叠加：指数线按温度档上色" in h2 and "叠加：走势图的背景色（一级 / 二级 / 三级" in h2 and "细色带" not in h2   # 叠加都画进走势图里，不另放色带
 
 
 def _oversold(idx):
@@ -71,7 +72,8 @@ def test_static_svg():
     svg = MC.static_svg(SimpleNamespace(o=o, ind=ind), n=300)                   # 只画最后 300 天
     assert svg.startswith('<svg class="mcs"') and 'role="img"' in svg
     assert [svg.count(f'class="mcs-t{k}"') for k in (2, 1, 0)] == [1, 1, 1]     # 三段趋势档各一块
-    assert svg.count('class="mcs-ev"') == 1                                     # 最后 300 天里只有一次恐慌（过热在前 100 天）
+    assert svg.count('class="mcs-pan"') == 1 and svg.count('class="mcs-hot"') == 0   # 最后 300 天里只有一次恐慌（过热在前 100 天）
+    assert re.search(r'class="mcs-pan" d="M[\d.]+ [\d.]+h12l-6 -11z"', svg)        # 恐慌 ▲：底边在下、尖朝上（用户 12-10）
     assert "恐慌（1 次）和过热（0 次）" in svg and "2024" in svg
 
 
@@ -99,7 +101,8 @@ def test_real_site_has_the_three_main_charts(tmp_path):
     assert on == ["ewo", "trendo", "temps", "evto", "cells"] and ("cell", "s") in allb
     on, allb = checked("ovs-ly")   # 超跌分级页：超跌分级背景 + 副图，股债性价比叠加
     assert on == ["ovso", "ovss", "erpo"]
-    assert html.index('id="ovm-ly"') < html.index('id="ovm-chart"') < html.index('class="mcs"')
+    assert html.index('id="ovm-ly"') < html.index('id="ovm-lg"') < html.index('id="ovm-chart"') < html.index('class="mcs"')
+    assert 'id="tlx-lg"' in html and 'id="ovs-lg"' in html                    # 三页都有按勾选列的图例
     assert html.index('id="today"') < html.index('id="ovm-chart"') < html.index('id="timeline"')
     js = (tmp_path / "chart-data.js").read_text(encoding="utf-8")
     M = json.loads(js[len("window.__MS="):-2])
@@ -107,3 +110,4 @@ def test_real_site_has_the_three_main_charts(tmp_path):
     assert len(M["ovs"]["lv"]) == n and len(M["ovs"]["ne"]) == n and len(M["erp"]) == n
     assert set(M["ovs"]["lv"]) <= set("0123-") and M["ovs"]["nmax"] == len(o.mem)
     assert M["ovs"]["lv"][-1] == str(int(o.lv["level"].iloc[-1]))   # 截止日的级别与超跌分级页相同
+    assert M["ovs"]["names"] == {"1": "一级·预警", "2": "二级·共振超跌", "3": "三级·极端+确认"}   # 图例里的级别名同超跌分级页

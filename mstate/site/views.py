@@ -1087,8 +1087,8 @@ def view_timeline(ctx: Ctx, asof, main: dict | None = None) -> str:
               + f'<span class="lg-g"><span class="lg-k">温度档</span>'
               + "".join(f'<span class="lg">{sw(f"f-m{k}")}{TEMP_NAME[k]}</span>' for k in (0, 1, 2)) + "</span>"
               + '<span class="lg-g"><span class="lg-k">事件</span>'
-              + '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-pan" d="M1 2h8l-4 7z"/></svg>恐慌 override</span>'
-              + '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-hot" d="M1 8h8l-4-7z"/></svg>过热 override</span>'
+              + '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-pan" d="M1 8h8l-4-7z"/></svg>恐慌 override</span>'
+              + '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-hot" d="M1 2h8l-4 7z"/></svg>过热 override</span>'
               + '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><circle class="ev-rep" cx="5" cy="5" r="3"/></svg>底部修复</span>'
               + '<span class="lg lg-st"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><rect class="ev-cf" x="4" y="1" width="2" height="8"/></svg>③ / ⑨ 经二次确认（不含 override）</span></span>'
               # 交互图多出的两行：在 ③ / ⑨（实块 = 经确认，细条 = 未确认）和情绪取自哪一侧（上 = 热合成较高，下 = 恐慌合成较高）

@@ -483,7 +483,7 @@
       if (MCH || !C.ovs || !sec.classList.contains("is-active")) return;
       doc.classList.add("ovs-mc-on");
       MCH = C.ovs({ date: D.dates, wa: D.close.WA, ew: D.close.EW, erp: D.ov ? D.ov.v : null, erpName: D.ov ? D.ov.name : null,
-        lv: cur.lv, ne: cur.ne, nmax: D.nmem, x: R.x, ext: tp(R.ext), i0: G.i0, desc: "ovs-read ovs-help",
+        lv: cur.lv, ne: cur.ne, nmax: D.nmem, x: R.x, ext: tp(R.ext), i0: G.i0, e: G.e, desc: "ovs-read ovs-help", names: D.cfg.names,
         onDay: function (i) { read.innerHTML = readout(i); return read.textContent; } });
       if (!MCH) doc.classList.remove("ovs-mc-on");
     });

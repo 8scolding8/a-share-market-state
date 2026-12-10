@@ -87,15 +87,15 @@ def timeline_svg(out: pd.DataFrame, ind: pd.DataFrame, title_id: str, p: dict) -
         parts.append(f'<text class="ax" x="{L - 8}" y="{y + 10}" text-anchor="end">{lab}</text>')
         y += rb + 4
     parts.append('<g aria-hidden="true">' + "".join(bands) + "</g>")
-    # 事件：override 与底部修复（形状区分：▼ 恐慌、▲ 过热、○ 底部修复）
+    # 事件：override 与底部修复（形状区分：▲ 恐慌、▼ 过热、○ 底部修复；用户 12-10 定恐慌尖朝上、过热尖朝下，颜色见 style.css 的 --ev-pan / --ev-hot）
     ev_y = y + 3
     marks = []
     for i, (t, r) in enumerate(o.iterrows()):
         cx = x(i)
         if r["override"] == "恐慌":
-            marks.append(f'<path class="ev ev-pan" d="M{cx - 3.5:.1f} {ev_y}h7l-3.5 7z"><title>{t.date()} 恐慌 override</title></path>')
+            marks.append(f'<path class="ev ev-pan" d="M{cx - 3.5:.1f} {ev_y + 7}h7l-3.5 -7z"><title>{t.date()} 恐慌 override</title></path>')
         elif r["override"] == "过热":
-            marks.append(f'<path class="ev ev-hot" d="M{cx - 3.5:.1f} {ev_y + 7}h7l-3.5 -7z"><title>{t.date()} 过热 override</title></path>')
+            marks.append(f'<path class="ev ev-hot" d="M{cx - 3.5:.1f} {ev_y}h7l-3.5 7z"><title>{t.date()} 过热 override</title></path>')
         elif r["repair"]:
             marks.append(f'<circle class="ev ev-rep" cx="{cx:.1f}" cy="{ev_y + 3.5}" r="2.6"><title>{t.date()} 底部修复</title></circle>')
     parts.append(f'<text class="ax" x="{L - 8}" y="{ev_y + 7}" text-anchor="end">事件</text>')
