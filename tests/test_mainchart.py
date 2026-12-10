@@ -1,0 +1,109 @@
+"""主图（用户 12-10 要求：01 市场总览、02 历史时间线、超跌分级三页共用、可勾选「叠加」「副图」）：勾选框的标记、触发点、数据包、静态图、页面。"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from mstate.site import mainchart as MC
+from mstate.site.payload import main_cols
+
+DER = Path(__import__("os").environ.get("MSTATE_DATA", str(Path.home() / "data" / "a-share-market-state"))).expanduser() / "derived"
+needs_lib = pytest.mark.skipif(not (DER / "lib_pct.parquet").exists(), reason="本机没有三级指标库的结果")
+
+
+def test_trigger_days_mark_only_the_first_day_of_a_run():
+    ov = ["", "恐慌", "恐慌", "", "过热", "恐慌", np.nan, "恐慌", "过热", "过热"]
+    assert MC.trigger_days(ov) == {"恐慌": [1, 5, 7], "过热": [4, 8]}
+    assert MC.trigger_days(["恐慌"]) == {"恐慌": [0], "过热": []}
+
+
+def test_runs_merge_equal_days_and_skip_missing():
+    assert MC.runs(np.array([1, 1, 0, np.nan, 0, 2, 2, 2], float)) == [(0, 1, 1), (2, 2, 0), (4, 4, 0), (5, 7, 2)]
+
+
+def test_controls_markup():
+    h = MC.controls("x-ly", ["ew", "trend", "evt", "cell"], {"trend": (True, False), "cell": (False, True)}, "trend")
+    assert h.startswith('<fieldset class="mc-ly ec-only" id="x-ly">') and '<legend class="sr">' in h
+    boxes = re.findall(r'<input type="checkbox" data-k="(\w+)" data-m="(\w)"( checked)?>', h)
+    assert boxes == [("ew", "o", ""), ("trend", "o", " checked"), ("trend", "s", ""), ("evt", "o", ""), ("evt", "s", ""), ("cell", "s", " checked")]
+    assert h.count('role="group"') == 4 and 'aria-labelledby="x-ly-trend"' in h and 'id="x-ly-trend"' in h
+    assert "整块背景色" in h                                                   # 趋势档在这一页是背景
+    h2 = MC.controls("y", ["trend", "ovs"], {}, "ovs")
+    assert "叠加：走势图下沿的细色带" in h2 and "叠加：整块背景色" in h2         # 超跌分级页：超跌分级是背景，趋势档是色带
+
+
+def _oversold(idx):
+    n = len(idx)
+    lv = pd.DataFrame({"level": np.r_[np.zeros(n - 3), [1, 2, 3]].astype(int)}, index=idx)
+    ne = pd.Series(np.r_[np.zeros(n - 3), [0, 5, 28]], index=idx)
+    ov = pd.Series(np.r_[np.full(n - 2, np.nan), [0.6123456, 0.9]], index=idx)
+    return SimpleNamespace(cfg={"level3_min": 5, "extreme_tail": 0.01, "overlay": {"name": "股债性价比"}}, lv=lv, mem=list(range(28)), ov=ov,
+                           n_ext=lambda: ne)
+
+
+def test_main_cols_align_to_the_v31_dates():
+    idx = pd.bdate_range("2024-01-01", periods=10)
+    ctx = SimpleNamespace(o=pd.DataFrame(index=idx[2:]))                       # 方案 v3.1 的日期轴比超跌分级短
+    m = main_cols(ctx, _oversold(idx))
+    assert m["ovs"]["lv"] == "00000123" and m["ovs"]["ne"] == "000000" + "5s"    # 28 → 36 进制的 s
+    assert (m["ovs"]["nmax"], m["ovs"]["x"], m["ovs"]["ext"]) == (28, 5, 0.01)
+    assert m["erp"] == [None] * 6 + [0.6123, 0.9] and m["erpName"] == "股债性价比"
+    o = _oversold(idx)
+    o.ov = None
+    assert "erp" not in main_cols(ctx, o)
+    assert main_cols(ctx, None) == {}
+    late = SimpleNamespace(o=pd.DataFrame(index=pd.bdate_range("2023-12-28", periods=3)))   # 超跌分级还没有读数的日子写「-」
+    assert main_cols(late, _oversold(idx))["ovs"]["lv"] == "--0"
+
+
+def test_static_svg():
+    idx = pd.bdate_range("2023-01-02", periods=400)
+    o = pd.DataFrame({"trend_lvl": np.r_[np.full(150, 2), np.full(100, 1), np.full(150, 0)],
+                      "override": [""] * 400}, index=idx)
+    o.iloc[[10, 11, 12, 300], o.columns.get_loc("override")] = ["过热", "过热", "", "恐慌"]
+    ind = pd.DataFrame({"WA": 4000 * np.exp(np.cumsum(np.random.default_rng(1).normal(0, 0.01, 400)))}, index=idx)
+    svg = MC.static_svg(SimpleNamespace(o=o, ind=ind), n=300)                   # 只画最后 300 天
+    assert svg.startswith('<svg class="mcs"') and 'role="img"' in svg
+    assert [svg.count(f'class="mcs-t{k}"') for k in (2, 1, 0)] == [1, 1, 1]     # 三段趋势档各一块
+    assert svg.count('class="mcs-ev"') == 1                                     # 最后 300 天里只有一次恐慌（过热在前 100 天）
+    assert "恐慌（1 次）和过热（0 次）" in svg and "2024" in svg
+
+
+@needs_lib
+def test_real_site_has_the_three_main_charts(tmp_path):
+    from mstate.config import load_params
+    from mstate.lib import oversold as O
+    from mstate.site import build_site
+    from mstate.site.lib_payload import load_lib
+    from mstate.site.lowfreq_view import load_lowfreq
+    ind = pd.read_parquet(DER / "indicators.parquet")
+    o = O.load(DER)
+    build_site(tmp_path, ind, pd.read_parquet(DER / "percentiles.parquet"), pd.read_parquet(DER / "daily.parquet"),
+               json.loads((DER / "eval.json").read_text(encoding="utf-8")), json.loads((DER / "info.json").read_text(encoding="utf-8")),
+               load_params(), lib=load_lib(DER, ind.columns), lowfreq=load_lowfreq(DER), oversold=o)
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+
+    def checked(pid):
+        f = re.search(rf'<fieldset class="mc-ly ec-only" id="{pid}">(.*?)</fieldset>', html, re.S).group(1)
+        return [k + m for k, m, c in re.findall(r'data-k="(\w+)" data-m="(\w)"( checked)?>', f) if c], re.findall(r'data-k="(\w+)" data-m="(\w)"', f)
+
+    on, allb = checked("ovm-ly")   # 01：默认叠加趋势档背景和恐慌 / 过热触发点
+    assert on == ["trendo", "evto"] and {k for k, _ in allb} == {"ew", "trend", "temp", "evt", "ovs", "erp"}
+    on, allb = checked("tlx-ly")   # 02：与改版前画的内容对应
+    assert on == ["ewo", "trendo", "temps", "evto", "cells"] and ("cell", "s") in allb
+    on, allb = checked("ovs-ly")   # 超跌分级页：超跌分级背景 + 副图，股债性价比叠加
+    assert on == ["ovso", "ovss", "erpo"]
+    assert html.index('id="ovm-ly"') < html.index('id="ovm-chart"') < html.index('class="mcs"')
+    assert html.index('id="today"') < html.index('id="ovm-chart"') < html.index('id="timeline"')
+    js = (tmp_path / "chart-data.js").read_text(encoding="utf-8")
+    M = json.loads(js[len("window.__MS="):-2])
+    n = len(json.loads(re.search(r'<script id="hover-data" type="application/json">(.*?)</script>', html, re.S).group(1))["date"])
+    assert len(M["ovs"]["lv"]) == n and len(M["ovs"]["ne"]) == n and len(M["erp"]) == n
+    assert set(M["ovs"]["lv"]) <= set("0123-") and M["ovs"]["nmax"] == len(o.mem)
+    assert M["ovs"]["lv"][-1] == str(int(o.lv["level"].iloc[-1]))   # 截止日的级别与超跌分级页相同

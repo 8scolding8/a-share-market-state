@@ -22,7 +22,7 @@ from .lib_payload import LIB_ASSETS, card_models, write_lib_assets
 from .lib_view import _key as lib_key, counts as lib_counts, view_lib
 from .lowfreq_view import VIEW as LOWFREQ_VIEW, view_lowfreq, write_lowfreq_assets
 from .oversold_view import ASSETS as OVS_ASSETS, VIEW as OVS_VIEW, view_oversold, write_oversold_assets
-from .payload import chart_payload, to_js
+from .payload import chart_payload, main_cols, to_js
 
 __all__ = ["build_site", "ASSETS", "ECHARTS"]
 
@@ -187,12 +187,13 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     hover = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
     # 正文按导航顺序排（不开脚本时依次显示）：01 总览、02 时间线、03 组四页，再是其余三块。
     # 生成仍按原来的先后（提示的编号 tip-N 按生成顺序给），只是拼接时把时间线排到矩阵前面
-    v_ov, v_mx, v_tl = view_overview(ctx, asof), view_matrix(ctx, asof), view_timeline(ctx, asof)
+    main = main_cols(ctx, oversold)   # 主图的超跌分级、股债性价比两维（12-10 用户要求）；没有超跌分级的结果时主图不给这两项勾选
+    v_ov, v_mx, v_tl = view_overview(ctx, asof, main), view_matrix(ctx, asof), view_timeline(ctx, asof, main)
     body = _typeset(v_ov + v_tl + v_mx + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof) + ovs_html + lib_html + lf_html)
     # 交互图另外要用的数据单独成文件，进到有交互图的视图时才随图表库一起加载（首屏不带它）
     extra = {"small": sorted(small_groups(ev["semantic"])), "today_group": today_group_prefix(ctx), "today": ctx.c}   # 与表格同一套「样本少」「截止日属此组」标记
     # newline="\n"：在 Windows 上生成也写 LF，两侧生成的文件逐字节相同（版本戳按文件字节算）
-    (docs / "chart-data.js").write_text(to_js(chart_payload(ctx, extra)), encoding="utf-8", newline="\n")
+    (docs / "chart-data.js").write_text(to_js(chart_payload(ctx, extra, main)), encoding="utf-8", newline="\n")
     ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ASSETS}
     badges = _badges(oversold, cards)
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())

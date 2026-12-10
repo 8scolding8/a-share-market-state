@@ -20,6 +20,7 @@ from .charts import (TEMP_NAME, TREND_NAME, axis_ticks, confirm_strip, dumbbell_
 from .fmt import E, isnan, num, p_value, pct, pp, ret_cls, table, tip
 from .icons import icon, temp_mark, trend_mark
 from .logic import Leaf, Node, gt, kleene, strict
+from .mainchart import controls as mc_controls, frame as mc_frame, range_buttons as mc_ranges, static_svg as mc_static
 from .payload import group_values, override_transitions
 
 REPO_URL = "https://github.com/8scolding8/a-share-market-state"
@@ -682,7 +683,20 @@ def why_unconfirmed(ctx: Ctx, groups) -> str:
             f'<span class="sb-wn">满足 {n_ok}/{len(its)}</span>{tbd(cfk)}{tip(long, "为什么未确认")}</p>')
 
 
-def view_overview(ctx: Ctx, asof) -> str:
+def main_keys(main: dict | None, extra=()) -> list[str]:
+    """主图这一页能勾的项：超跌分级、股债性价比要有数据（mstate.site.payload.main_cols）才给。"""
+    main = main or {}
+    return ["ew", "trend", "temp", "evt"] + list(extra) + [k for k in ("ovs", "erp") if k in main]
+
+
+# 主图的操作说明（读屏从图的 aria-describedby 读到；看得见的人点区间按钮旁的 ⓘ）
+MAIN_OPS = ("鼠标移到图上看每日读数，点一下固定某天，再点或按 Esc 解除；拖动平移，Ctrl + 滚轮缩放，拖底部滑块选区间，"
+            "也可以点上方的时间段按钮，或在「从 … 到 …」里填起止日期。"
+            "键盘聚焦图后：← → 逐日，Shift + ← → 每次 20 日，Home / End 到两端，+ / − 缩放，0 重置，Enter 固定，Esc 解除。"
+            "图上方的勾选框管每一项画不画：「叠加」画在走势图上，「副图」画在走势图下面单独一格，两个都能勾。")
+
+
+def view_overview(ctx: Ctx, asof, main: dict | None = None) -> str:
     r, c, p, o = ctx.r, ctx.c, ctx.p, ctx.o
     kind, ptxt, sentence = semantic_status(ctx)
     pend = pending(ctx)
@@ -793,9 +807,16 @@ def view_overview(ctx: Ctx, asof) -> str:
       <ul class="gsum">{summ}</ul>
     </section>
   </div>"""
+    # 主图（用户 12-10）：中证全指 + 可勾选的各维指标；默认只叠加趋势档背景和恐慌 / 过热触发点（我定）
+    chart = (f'<section class="pane mc-pane" aria-labelledby="ov-main"><div class="pane-h"><h3 id="ov-main" class="st">中证全指与各维指标'
+             f'<span class="st-s">勾选叠加或副图</span></h3><span class="mc-hd">{tip(E(MAIN_OPS), "主图怎么操作")}'
+             f'<a class="lk" href="#timeline" aria-label="历史时间线">历史时间线{icon("arrow")}</a></span></div>'
+             + mc_frame("ovm", main_keys(main), {"trend": (True, False), "evt": (True, False)}, "trend",
+                        mc_ranges("ovm", str(o.index[0].date()), str(o.index[-1].date())), readout_html(ctx),
+                        mc_static(ctx), E(MAIN_OPS)) + "</section>")
     return (f'<section id="today" class="view is-active" aria-labelledby="h-today" data-title="市场总览">'
             + view_header("today", "01", "市场总览", "当前处在哪一格、离翻档还有多远、语义名是否确认、有哪些预警和数据缺口。", asof)
-            + state + kpis + lower + "</section>")
+            + state + kpis + chart + lower + "</section>")
 
 
 # ---------------------------------------------------------------------- 状态矩阵（03 依据与验证）
@@ -1048,10 +1069,11 @@ def readout_html(ctx: Ctx) -> str:
 # 交互时间线的操作说明（12-09：不再常驻页面，进图旁的 ⓘ 提示；读屏仍从图的 aria-describedby 读到）
 TLX_OPS = ('<span class="tl h-m">鼠标移到图上看每日读数，点一下固定某天，再点或按 Esc 解除。拖动平移；Ctrl + 滚轮缩放；拖底部滑块选区间。</span>'
            '<span class="tl h-t">轻点图上某一天固定读数，再点一下解除。左右拖动平移；双指缩放；拖底部滑块选区间。</span>'
-           '<span class="tl h-k">键盘聚焦图后：← → 逐日，Shift + ← → 每次 20 日，Home / End 到两端，+ / − 缩放，0 重置，Enter 固定，Esc 解除，[ ] 上一个 / 下一个事件。</span>')
+           '<span class="tl h-k">键盘聚焦图后：← → 逐日，Shift + ← → 每次 20 日，Home / End 到两端，+ / − 缩放，0 重置，Enter 固定，Esc 解除，[ ] 上一个 / 下一个事件。</span>'
+           '<span class="tl">图上方的勾选框管每一项画不画：「叠加」画在走势图上，「副图」画在走势图下面单独一格，两个都能勾（12-10）。</span>')
 
 
-def view_timeline(ctx: Ctx, asof) -> str:
+def view_timeline(ctx: Ctx, asof, main: dict | None = None) -> str:
     out, ind, o, p = ctx.out, ctx.ind, ctx.o, ctx.p
     last = o.tail(250)
     svg_all = timeline_svg(out, ind, "tl-all-t", p)
@@ -1075,7 +1097,14 @@ def view_timeline(ctx: Ctx, asof) -> str:
                 '<span class="lg"><svg class="ic cf-end" viewBox="0 0 10 10" aria-hidden="true"><circle class="off" cx="5" cy="5" r="3.5"/></svg>右端圆圈为截止日：虚线空心 = 未确认，实心 = 经确认</span></span>'
               + '<span class="lg-g ec-only"><span class="lg-k">情绪</span><span class="lg"><i class="sk-d h"></i>热合成较高</span>'
                 '<span class="lg"><i class="sk-d p"></i>恐慌合成较高</span></span>'
-              + '<span class="lg-g"><span class="lg-k">指数</span><span class="lg" data-series="加权全A"><i class="ln wa"></i>加权全A</span><span class="lg" data-series="等权全A"><i class="ln ew"></i>等权全A</span></span>')
+              + ('<span class="lg-g ec-only"><span class="lg-k">超跌分级</span>'
+                 + "".join(f'<span class="lg"><i class="sw ovs-sw{k}"></i>{k} 级</span>' for k in (1, 2, 3)) + "</span>" if "ovs" in (main or {}) else "")
+              + ('<span class="lg-g ec-only"><span class="lg-k">股债性价比</span><span class="lg"><i class="ln erp"></i>右轴 0–100%</span></span>'
+                 if "erp" in (main or {}) else "")
+              + '<span class="lg-g"><span class="lg-k">指数</span><span class="lg"><i class="ln wa"></i>加权全A</span><span class="lg"><i class="ln ew"></i>等权全A</span></span>')
+    # 勾选框（用户 12-10）：默认与改版前画的内容对应：等权全A、趋势档（背景）、恐慌 / 过热（触发点）叠加，温度分、③ / ⑨ 作副图（我定）
+    ly = mc_controls("tlx-ly", main_keys(main, ("cell",)), {"ew": (True, False), "trend": (True, False), "temp": (False, True), "evt": (True, False),
+                                                           "cell": (False, True)}, "trend")
     return (f'<section id="timeline" class="view" aria-labelledby="h-timeline" data-title="历史时间线">'
             + view_header("timeline", "02", "历史时间线", "每日所在档位、事件与两维得分，与加权 / 等权全A 对齐在同一时间轴上。", asof)
             + f"""
@@ -1085,13 +1114,7 @@ def view_timeline(ctx: Ctx, asof) -> str:
       <button role="tab" id="tab-1y" aria-selected="false" aria-controls="tl-1y" tabindex="-1">近 250 个交易日</button>
     </div>
     <div id="tlx-bar" class="tlx-bar ec-only">
-      <div class="seg" role="group" aria-label="时间范围">
-        <button type="button" data-r="all" aria-pressed="false">全部</button>
-        <button type="button" data-r="750" aria-pressed="false">近 750 日</button>
-        <button type="button" data-r="250" aria-pressed="false">近 250 日</button>
-        <button type="button" data-r="60" aria-pressed="false">近 60 日</button>
-        <button type="button" data-r="ytd" aria-pressed="false">今年</button>
-      </div>
+      {mc_ranges("tlx", str(o.index[0].date()), str(o.index[-1].date()))}
       <div class="seg" role="group" aria-label="事件跳转">
         <button type="button" data-ev="-1">{icon("chevron", "ic flip")}上一个事件</button>
         <button type="button" data-ev="1">下一个事件{icon("chevron")}</button>
@@ -1105,6 +1128,7 @@ def view_timeline(ctx: Ctx, asof) -> str:
       </div>
       {tip(TLX_OPS, "时间线怎么操作")}
     </div>
+    {ly}
     <p class="legend">{legend}</p>
   </div>
   <p id="tl-sum" class="fig-sum" data-for="tl-all">全部历史：{E(timeline_summary(ctx))}</p>

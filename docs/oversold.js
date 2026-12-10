@@ -62,14 +62,16 @@
     }
     return n ? { n: n, mean: s / n, win: w / n, mae: mn ? ms / mn : null } : { n: 0, mean: null, win: null, mae: null };
   }
-  function years(D, s0) { return (Date.parse(D.dates[D.dates.length - 1]) - Date.parse(D.dates[s0 || 0])) / 864e5 / 365.25; }
-  // s0：区间第一天的下标（同 oversold.stats 的 start）。段仍按全部历史并，只留区间内开始的段；天数只数区间内的交易日；每年段数按区间长度算
-  function stats(D, P, mask, s0) {
+  function years(D, s0, e1) { return (Date.parse(D.dates[e1 == null ? D.dates.length - 1 : e1]) - Date.parse(D.dates[s0 || 0])) / 864e5 / 365.25; }
+  // s0：区间第一天的下标（同 oversold.stats 的 start）。段仍按全部历史并，只留区间内开始的段；天数只数区间内的交易日；每年段数按区间长度算。
+  // e1：区间最后一天的下标（用户 12-10 要求可以自定义时间段；不给 = 最后一天，与 Python 相同）。区间内开始的段照常看之后 20 / 60 日，可以越过 e1
+  function stats(D, P, mask, s0, e1) {
     s0 = s0 || 0;
-    var eps = episodes(mask, D.cfg.gap).filter(function (e) { return e[0] >= s0; }), st = eps.map(function (e) { return e[0]; });
+    if (e1 == null) e1 = mask.length - 1;
+    var eps = episodes(mask, D.cfg.gap).filter(function (e) { return e[0] >= s0 && e[0] <= e1; }), st = eps.map(function (e) { return e[0]; });
     var early = st.map(function (i) { return D.dates[i] <= D.cfg.split; });
-    var y = years(D, s0), days = 0;
-    for (var i = s0; i < mask.length; i++) days += mask[i] ? 1 : 0;
+    var y = years(D, s0, e1), days = 0;
+    for (var i = s0; i <= e1; i++) days += mask[i] ? 1 : 0;
     var out = { days: days, episodes: eps.length, per_year: y > 0 ? eps.length / y : null, by: {},
       eps: eps.map(function (e) { return { start: D.dates[e[0]], end: D.dates[e[1]], days: e[2] }; }) };
     Object.keys(P).forEach(function (k) {
@@ -82,11 +84,12 @@
     });
     return out;
   }
-  function baseline(D, P, s0) {   // 平时：区间内（下标 ≥ s0）所有已满期的交易日
+  function baseline(D, P, s0, e1) {   // 平时：区间内（下标 s0 … e1）所有已满期的交易日
     s0 = s0 || 0;
     var out = {};
     Object.keys(P).forEach(function (k) {
-      var f = Array.prototype.slice.call(P[k].fwd, s0), m = Array.prototype.slice.call(P[k].mae, s0);
+      var end = e1 == null ? P[k].fwd.length : e1 + 1;
+      var f = Array.prototype.slice.call(P[k].fwd, s0, end), m = Array.prototype.slice.call(P[k].mae, s0, end);
       var e = f.map(function (_, i) { return D.dates[i + s0] <= D.cfg.split; });
       var a = agg(f, m);
       a.early = agg(f.filter(function (_, i) { return e[i]; }), m.filter(function (_, i) { return e[i]; }));
@@ -198,11 +201,12 @@
   var statsEl = document.getElementById("ovs-stats"), epsEl = document.getElementById("ovs-eps"), xtab = document.getElementById("ovs-xtab");
   var from = document.getElementById("ovs-from");
   if (!svg || !ctl || !rg || !xtab) return;
-  var D, K, P, NE0, cur = null, R = null, at = -1, state = 0;
+  var D, K, P, NE0, cur = null, R = null, at = -1, state = 0, MCH = null;
   var da = function (k) { return +svg.getAttribute("data-" + k); };
   // N：全部历史的天数；i0、w：所画区间的第一天和天数
   var G = { l: da("l"), r: da("r"), bt: da("bt"), pb: da("pb"), nt: da("nt"), nb: da("nb"), ax: da("ax"), nmax: da("nmax"), N: da("n"), i0: da("i0") };
-  G.w = G.N - G.i0;
+  G.w = G.N - G.i0; G.e = G.N - 1;   // G.e：区间最后一天（自定义时间段可以不到最后一天，用户 12-10）；G.w = G.e − G.i0 + 1
+  var cu0 = document.getElementById("ovs-d0"), cu1 = document.getElementById("ovs-d1");
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function pct(x, d, sign) {   // 同 fmt.pct：U+2212 负号，四舍五入为 0 的不带正负号
@@ -246,7 +250,7 @@
   function cond(n) {
     return n === 1 ? "任一类 ≥ " + D.cfg.l1min + " 个进 " + tp(R.tail) : n === 2 ? "三类各 ≥ 1 个进 " + tp(R.tail) : "≥ " + R.x + " 个进 " + tp(R.ext);
   }
-  function rangeName(r) { var b = rg.querySelector('button[data-r="' + r + '"]'); return b ? b.textContent : r; }
+  function rangeName(r) { if (r === "custom") return "自定义"; var b = rg.querySelector('button[data-r="' + r + '"]'); return b ? b.textContent : r; }
 
   // ---------------------------------------------------------------- 图
   function draw() {
@@ -267,8 +271,8 @@
     if (lg) lg.textContent = tp(R.ext);
     // 图的文字说明（同 oversold_view.chart_aria），按所画的区间和门槛
     var n = [0, 0, 0, 0], lv = cur.lv[G.N - 1];
-    for (var i = G.i0; i < G.N; i++) { n[1] += cur.l1[i]; n[2] += cur.l2[i]; n[3] += cur.l3[i]; }
-    svg.setAttribute("aria-label", D.dates[G.i0] + " 至 " + D.dates[G.N - 1] + " 的中证全指（对数刻度）与超跌级别底色，下方是每天进入 " + tp(R.ext) +
+    for (var i = G.i0; i <= G.e; i++) { n[1] += cur.l1[i]; n[2] += cur.l2[i]; n[3] += cur.l3[i]; }
+    svg.setAttribute("aria-label", D.dates[G.i0] + " 至 " + D.dates[G.e] + " 的中证全指（对数刻度）与超跌级别底色，下方是每天进入 " + tp(R.ext) +
       " 分位的指标个数。" + (D.ov ? "价格图上叠加" + D.ov.name + "（右侧刻度 0–100%）。" : "") +
       "满足一级 " + n[1] + " 天、二级 " + n[2] + " 天、三级 " + n[3] + " 天；今天" + (lv ? nm(lv) : "未到一级") + "。");
   }
@@ -290,7 +294,7 @@
   }
   // 读数：图下的那行字和读屏念的滑块值（aria-valuetext）取同一份；i < 0 时收起竖线，读数停在最后一天。滑块的值从区间第一天算起
   function show(i) {
-    var c = svg.querySelector(".ovs-cur"), j = i < 0 ? G.N - 1 : i;
+    var c = svg.querySelector(".ovs-cur"), j = i < 0 ? G.e : i;
     at = i;
     if (i < 0) c.setAttribute("visibility", "hidden");
     else { c.setAttribute("x1", f1(X(G, i))); c.setAttribute("x2", f1(X(G, i))); c.setAttribute("visibility", "visible"); }
@@ -303,12 +307,12 @@
   function idxAt(cx) {
     if (!box) { var r = svg.getBoundingClientRect(); box = { left: r.left, width: r.width, vw: svg.viewBox.baseVal.width }; }
     var x = (cx - box.left) / box.width * box.vw;
-    return Math.max(G.i0, Math.min(G.N - 1, G.i0 + Math.round((x - G.l) / (G.r - G.l) * (G.w - 1))));
+    return Math.max(G.i0, Math.min(G.e, G.i0 + Math.round((x - G.l) / (G.r - G.l) * (G.w - 1))));
   }
   // 窄屏上图要横滑：键盘移到的那一天滚进可见范围
   function keepIn(i) {
     if (fig.scrollWidth <= fig.clientWidth + 1) return;
-    if (i === G.i0 || i === G.N - 1) { fig.scrollLeft = i === G.N - 1 ? fig.scrollWidth : 0; return; }   // 到两头时连纵轴刻度一起露出来
+    if (i === G.i0 || i === G.e) { fig.scrollLeft = i === G.e ? fig.scrollWidth : 0; return; }   // 到两头时连纵轴刻度一起露出来
     var s = svg.getBoundingClientRect(), f = fig.getBoundingClientRect(), px = s.left + X(G, i) / svg.viewBox.baseVal.width * s.width, pad = 24;
     if (px < f.left + pad) fig.scrollLeft -= f.left + pad - px;
     else if (px > f.right - pad) fig.scrollLeft += px - (f.right - pad);
@@ -321,7 +325,7 @@
     var rows = (D.cfg.xs || []).map(function (x) {
       var m = new Uint8Array(G.N);
       for (var i = 0; i < G.N; i++) m[i] = NE0[i] >= x ? 1 : 0;
-      var s = stats(D, P, m, s0), b = s.by;
+      var s = stats(D, P, m, s0, G.e), b = s.by;
       var r = [["≥ " + x + " 个", x === D.cfg.x ? "ovs-cur" : ""], String(s.days), String(s.episodes), num(s.per_year, 1),
         ret(b["WA" + h1]), ret(b["WA" + h2]), ret(b["EW" + h2])];
       if (ea) r.push(split(b["WA" + h2].early), split(b["WA" + h2].late));
@@ -336,8 +340,8 @@
   }
   function render() {
     var t = R.tgt, h1 = D.cfg.horizons[0], h2 = D.cfg.horizons[D.cfg.horizons.length - 1], y = D.cfg.split.slice(0, 4);
-    var s0 = G.i0, ea = hasEarly(D, D.dates[s0]), BASE = baseline(D, P, s0);
-    var S = { 1: stats(D, P, cur.l1, s0), 2: stats(D, P, cur.l2, s0), 3: stats(D, P, cur.l3, s0) };
+    var s0 = G.i0, ea = hasEarly(D, D.dates[s0]) && D.dates[G.e] > D.cfg.split, BASE = baseline(D, P, s0, G.e);   // 自定义时间段整段在分界前时不分前后两段
+    var S = { 1: stats(D, P, cur.l1, s0, G.e), 2: stats(D, P, cur.l2, s0, G.e), 3: stats(D, P, cur.l3, s0, G.e) };
     var rows = [1, 2, 3].map(function (k) {
       var b = S[k].by;
       var r = [esc(nm(k)) + '<span class="ovs-d">' + esc(cond(k)) + "</span>", String(S[k].days), String(S[k].episodes), num(S[k].per_year, 1),
@@ -369,12 +373,14 @@
       S[3].episodes + " 段 · 每年约 " + num(S[3].per_year, 1) + " 段 · 今天为" + esc(lv ? nm(lv) : "未到一级") + "</span>" +
       (def ? "" : '<span class="ovs-sum-x">页面上方「今天」「逐条条件」仍按现行门槛</span>');
     // 区间的名字：图的标题旁（同 oversold_view.range_label）、x 对照表的小标题
-    if (from) from.textContent = rangeName(R.r) + " · " + D.dates[s0] + " 起";   // 数字和单位之间用不断行空格，同生成器的 _UNIT
+    if (from) from.textContent = rangeName(R.r) + " · " + D.dates[s0] + (G.e < G.N - 1 ? " 至 " + D.dates[G.e] : " 起");   // 数字和单位之间用不断行空格，同生成器的 _UNIT
     Array.prototype.forEach.call(sec.querySelectorAll(".ovs-rl"), function (e) { e.textContent = rangeName(R.r); });
   }
   function update() {
     cur = levels(D, K, R);
     draw(); render(); show(at);
+    if (MCH) { MCH.setWindow(G.i0, G.e); MCH.setOvs(cur.lv, cur.ne, R.x, tp(R.ext)); }
+    if (cu0 && cu1) { cu0.value = D.dates[G.i0]; cu1.value = D.dates[G.e]; }   // 起止日期框始终写着当前区间
     Array.prototype.forEach.call(ctl.querySelectorAll("button[data-k]"), function (b) {
       var k = b.getAttribute("data-k"), v = b.getAttribute("data-v");
       b.setAttribute("aria-pressed", String(k === "x" ? +v === R.x : v === String(R[k])));
@@ -385,9 +391,10 @@
     });
     Array.prototype.forEach.call(rg.querySelectorAll("button[data-r]"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-r") === R.r)); });
   }
-  function setRange(r) {
+  function setRange(r, s, e) {
     R.r = r;
-    G.i0 = winStart(D, r); G.w = G.N - G.i0;
+    G.i0 = r === "custom" ? s : winStart(D, r); G.e = r === "custom" ? e : G.N - 1; G.w = G.e - G.i0 + 1;
+    if (at > G.e) at = -1;
     if (at >= 0 && at < G.i0) at = -1;   // 选中的那天不在新区间里：读数回到最后一天
     fig.setAttribute("aria-valuemax", String(G.w));
     box = null;
@@ -420,6 +427,19 @@
       setRange(b.getAttribute("data-r"));
       update();
     });
+    // 自定义时间段（用户 12-10）：起止日期框改了就换成这一段。休市日落到最近的交易日（起取之后、止取之前），少于 21 个交易日时放宽到 21 个（同主图的最小区间）
+    function custom() {
+      var a = cu0.value, z = cu1.value, d = D.dates, n = G.N;
+      if (!/^\d{4}-\d\d-\d\d$/.test(a) || !/^\d{4}-\d\d-\d\d$/.test(z)) return;
+      if (a > z) { var t = a; a = z; z = t; }
+      var s = 0, e = n - 1;
+      while (s < n - 1 && d[s] < a) s++;
+      while (e > 0 && d[e] > z) e--;
+      if (e - s < 20) { e = Math.min(n - 1, s + 20); s = Math.max(0, e - 20); }
+      setRange("custom", s, e);
+      update();
+    }
+    if (cu0 && cu1) [cu0, cu1].forEach(function (x) { x.addEventListener("change", custom); });
     // 开脚本后图才是可操作的滑块（同历史时间线）：读屏随方向键念出当天的读数；不开脚本时它是一张带文字说明的图
     fig.setAttribute("role", "slider");
     fig.setAttribute("aria-label", "超跌级别走势：选中的交易日");
@@ -442,16 +462,31 @@
     fig.addEventListener("scroll", function () { box = null; }, { passive: true });
     window.addEventListener("resize", function () { box = null; }, { passive: true });
     fig.addEventListener("keydown", function (e) {
-      var s = e.shiftKey ? 20 : 1, i = at < 0 ? G.N - 1 : at, k = e.key;
+      var s = e.shiftKey ? 20 : 1, i = at < 0 ? G.e : at, k = e.key;
       var j = k === "ArrowLeft" || k === "ArrowDown" ? i - s : k === "ArrowRight" || k === "ArrowUp" ? i + s :
-        k === "PageDown" ? i - 20 : k === "PageUp" ? i + 20 : k === "Home" ? G.i0 : k === "End" ? G.N - 1 : null;
+        k === "PageDown" ? i - 20 : k === "PageUp" ? i + 20 : k === "Home" ? G.i0 : k === "End" ? G.e : null;
       if (j === null) return;
       e.preventDefault();
-      j = Math.max(G.i0, Math.min(G.N - 1, j));
+      j = Math.max(G.i0, Math.min(G.e, j));
       show(j); keepIn(j);
     });
     fig.addEventListener("blur", function () { show(-1); });
     update();
+    charts();
+  }
+  // 主图（12-10 用户要求，与 01、02 同一个可勾选的交互图，docs/charts.js）：图表库加载成功后换下上面这张 SVG；
+  // 区间按钮、试算器的门槛照样管它（update 里 setWindow / setOvs），读数行仍是这一页的写法（readout）。图表库加载失败、?static=1、强制颜色时留在 SVG
+  function charts() {
+    var U = window.__MSU, doc = sec.querySelector(".doc.ovs");
+    if (MCH || !U || !U.withCharts) return;
+    U.withCharts(function (C) {
+      if (MCH || !C.ovs || !sec.classList.contains("is-active")) return;
+      doc.classList.add("ovs-mc-on");
+      MCH = C.ovs({ date: D.dates, wa: D.close.WA, ew: D.close.EW, erp: D.ov ? D.ov.v : null, erpName: D.ov ? D.ov.name : null,
+        lv: cur.lv, ne: cur.ne, nmax: D.nmem, x: R.x, ext: tp(R.ext), i0: G.i0, desc: "ovs-read ovs-help",
+        onDay: function (i) { read.innerHTML = readout(i); return read.textContent; } });
+      if (!MCH) doc.classList.remove("ovs-mc-on");
+    });
   }
   function load() {
     state = 1;
@@ -461,7 +496,12 @@
     s.onerror = function () { state = -1; };
     document.head.appendChild(s);
   }
-  function maybe() { if (!state && sec.classList.contains("is-active")) load(); }
+  function maybe() {
+    if (!sec.classList.contains("is-active")) return;
+    if (!state) load();
+    else if (state === 2 && !MCH) charts();   // 图表库在离开这一页之后才加载好：回到这一页时补上主图
+    else if (MCH && MCH.chart.getWidth() !== document.getElementById("ovs-mc").clientWidth) MCH.build();   // 不在这一页时改过窗口大小
+  }
   new MutationObserver(maybe).observe(sec, { attributes: true, attributeFilter: ["class"] });
   maybe();
 })();

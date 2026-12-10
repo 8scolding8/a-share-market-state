@@ -1595,3 +1595,73 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
   .ovs-ft tbody tr:has(th.ovs-cur) { box-shadow: none; outline-color: CanvasText; }
   .ovs-ov { stroke-dasharray: 6 3; }   /* 系统配色下两条线同色：叠加曲线改虚线 */
 }
+
+/* ------------------------------------------------------------------ 主图（12-10 用户要求：01 市场总览、02 历史时间线、超跌分级共用，docs/charts.js 的 mainChart）
+   中证全指是底图；各维指标可勾选「叠加」（画在走势图上）和「副图」（走势图下面单独一格）。勾选框只在交互图画出来时出现；
+   不开脚本、强制颜色或 ?static=1 时 01 页显示静态图（.mc-static），02 和超跌分级页仍是各自原来的静态图。 */
+:root { --ov1: color-mix(in srgb, var(--warn) 16%, transparent); --ov2: color-mix(in srgb, var(--warn) 38%, transparent); --ov3: color-mix(in srgb, var(--warn) 72%, transparent); }   /* 超跌级别底色（同 .doc.ovs），02 的图例也用 */
+.mc-pane { margin-top: var(--sp-3); }
+.mc-hd { display: inline-flex; align-items: center; gap: var(--sp-3); flex: none; }
+.mch-bar { flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }   /* 不叫 .mc-bar：矩阵格里已有（3px 的小条） */
+.ec .mch-bar.ec-only { display: flex; }
+.mch-bar .seg { flex-wrap: wrap; max-width: 100%; }   /* 手机上时间段按钮折行，不把页面撑宽（同 02 工具条里的 .seg） */
+.mc-ly { border: 0; margin: 0 0 var(--sp-2); padding: 0; min-width: 0; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.ec .mc-ly.ec-only { display: flex; }
+.toolbar .mc-ly { margin: var(--sp-2) 0 var(--sp-1); }
+.mc-it { display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--sunken); font-size: var(--fs-xs); color: var(--ink-3); }
+.mc-n { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.mc-c { display: inline-flex; align-items: center; gap: 3px; min-height: 28px; cursor: pointer; white-space: nowrap; }
+.mc-c input { width: 14px; height: 14px; margin: 0; accent-color: var(--main); cursor: pointer; }
+.mc-c:hover span, .mc-c:has(input:checked) span { color: var(--ink); }
+.mc-it:has(input:checked) { border-color: var(--main-line); }
+.mc-it:has(input:checked) .mc-n { color: var(--ink); }
+.mc-it .ti { margin: 0; }
+.mc-sw { display: inline-block; width: 12px; height: 10px; border-radius: var(--r-xs); flex: none; }
+.mc-sw-t { background: linear-gradient(90deg, var(--t2) 0 33%, var(--t1) 0 66%, var(--t0) 0); }
+.mc-sw-m { background: linear-gradient(90deg, var(--m0) 0 33%, var(--m1) 0 66%, var(--m2) 0); }
+.mc-sw-o { background: linear-gradient(90deg, var(--ov1) 0 33%, var(--ov2) 0 66%, var(--ov3) 0); }
+.mc-sw-r { height: 0; border-top: 2px solid var(--main); border-radius: 0; }
+.mc-sw-ew { height: 0; border-top: 2px dashed var(--ink-2); border-radius: 0; }
+.mc-sw-c { width: 3px; background: var(--ink); }
+.mc-sw-e { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid var(--ink); border-radius: 0; }
+.mc-box { position: relative; }
+/* 自定义时间段（12-10）：区间按钮后面的「从 … 到 …」两个日期框，外观同「跳到日期」；框里始终写着当前区间 */
+.mc-cu { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.mc-d { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--ink-2); white-space: nowrap; }
+.mc-d input { font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--sunken); border: 1px solid var(--line-2); border-radius: var(--r-md);
+  padding: var(--sp-1) var(--sp-2); min-height: 30px; color-scheme: dark; }
+.mc-d input:hover { border-color: var(--main-line); }
+.mc-d input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) and (pointer: coarse) { .mc-d input { min-height: 40px; } }
+/* 图的高度与 charts.js 的 geom() 按默认勾选算出的相同，图画出来时版面不跳（改了勾选以后由脚本按实际的格数定高） */
+#ovm-chart { height: 346px; } #tlx-chart { height: 526px; } #ovs-mc { height: 446px; }
+@media (max-width: 700px) { #ovm-chart { height: 276px; } #tlx-chart { height: 438px; } #ovs-mc { height: 358px; } }
+.ln.erp { border-top: 2px solid var(--main); }
+/* 不开脚本时 01 页的静态主图：近 750 个交易日的中证全指、趋势档背景、恐慌 / 过热触发点 */
+.ec .mc-static, .ec .mc-sl { display: none; }
+.mc-static { margin: 0 0 var(--sp-2); overflow-x: auto; }
+.mcs { display: block; width: 100%; min-width: 600px; height: auto; }
+.mcs-t0 { fill: color-mix(in srgb, var(--t0) 17%, transparent); } .mcs-t1 { fill: color-mix(in srgb, var(--t1) 7%, transparent); } .mcs-t2 { fill: color-mix(in srgb, var(--t2) 17%, transparent); }
+.mcs-sw0 { background: color-mix(in srgb, var(--t0) 45%, var(--surface)); } .mcs-sw1 { background: color-mix(in srgb, var(--t1) 30%, var(--surface)); } .mcs-sw2 { background: color-mix(in srgb, var(--t2) 45%, var(--surface)); }
+.mcs-px { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.mcs-g { stroke: var(--guide); vector-effect: non-scaling-stroke; }
+.mcs-ax { stroke: var(--line-2); vector-effect: non-scaling-stroke; }
+.mcs-yl { fill: var(--ink-3); font-size: var(--fs-2xs); text-anchor: end; }
+.mcs-xl { fill: var(--ink-3); font-size: var(--fs-2xs); text-anchor: middle; }
+.mcs-ev { fill: var(--ink); stroke: var(--surface); stroke-width: 1; }
+.mcs-pn { fill: var(--ink-2); font-size: var(--fs-2xs); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+/* 超跌分级页：主图画出来以后换下原来的 SVG（读数行、区间按钮、试算器都照旧） */
+#oversold .mc-ly, .mc-ovs { display: none; }
+#oversold .ovs-mc-on .mc-ly { display: flex; }
+.ovs-mc-on .mc-ovs { display: block; }
+.ovs-mc-on #ovs-fig, .ovs-mc-on .ovs-ops { display: none; }
+@media (hover: none) and (pointer: coarse) { .mc-c { min-height: 40px; } }
+/* 手机：勾选框排成一张对齐的清单（名字在左，叠加 / 副图在右），不再一项一个框 */
+@media (max-width: 700px) {
+  .mc-ly { display: grid; gap: 0; border-top: 1px solid var(--line); }
+  .ec .mc-ly.ec-only, #oversold .ovs-mc-on .mc-ly { display: grid; }
+  .mc-it { display: grid; grid-template-columns: minmax(0, 1fr) 4.2em 4.2em 32px; gap: var(--sp-1); padding: 0 var(--sp-1); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .mc-it .mc-c:has(input[data-m="o"]) { grid-column: 2; } .mc-it .mc-c:has(input[data-m="s"]) { grid-column: 3; } .mc-it .ti { grid-column: 4; justify-self: center; }
+}
+@media (forced-colors: active) { .mcs-t0, .mcs-t1, .mcs-t2, .mcs-sw0, .mcs-sw1, .mcs-sw2 { forced-color-adjust: none; } }

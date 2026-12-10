@@ -15,7 +15,7 @@ import pandas as pd
 from ..evaluate import fwd
 from .charts import yes
 
-__all__ = ["chart_payload", "dist_values", "group_values", "override_transitions", "to_js"]
+__all__ = ["chart_payload", "dist_values", "group_values", "main_cols", "override_transitions", "to_js"]
 
 DIST_H = 20        # 分布图看 20 日后收益（与矩阵格上的口径一致）
 DIST_STEP = 0.02   # 直方图每格 2 个百分点
@@ -121,9 +121,29 @@ def override_transitions(ctx) -> dict:
     return res
 
 
-def chart_payload(ctx, extra: dict | None = None) -> dict:
+def main_cols(ctx, oversold=None) -> dict:
+    """主图（01 市场总览、02 历史时间线，用户 12-10 要求）另外要用的两维：超跌分级、股债性价比，按 hover-data 的日期逐日对齐。
+    超跌分级取超跌分级页的现行口径（mstate.lib.oversold）：lv = 级别（0–3，一天一个字符），ne = 进入极端分位的指标个数（36 进制一个字符）；
+    没有读数的日子写「-」。股债性价比是指标库里 overlay.code 那一列（不向后填）。没有超跌分级的结果时两项都不给。"""
+    if oversold is None:
+        return {}
+    idx = ctx.o.index
+    cfg = oversold.cfg
+    lv = oversold.lv["level"].reindex(idx)
+    ne = oversold.n_ext().reindex(idx)
+    out = {"ovs": {"lv": "".join("-" if v != v else str(int(v)) for v in lv.to_numpy(float)),
+                   "ne": "".join("-" if v != v else np.base_repr(int(v), 36).lower() for v in ne.to_numpy(float)),
+                   "nmax": len(oversold.mem), "x": cfg["level3_min"], "ext": cfg["extreme_tail"]}}
+    if getattr(oversold, "ov", None) is not None:
+        out["erp"] = _col(oversold.ov.reindex(idx), 4)
+        out["erpName"] = (cfg.get("overlay") or {}).get("name", "股债性价比")
+    return out
+
+
+def chart_payload(ctx, extra: dict | None = None, main: dict | None = None) -> dict:
     ev, p = ctx.ev, ctx.p
     return _clean({
+        **(main or {}),
         "x": extra or {},
         "tl": timeline_cols(ctx),
         "dist": distributions(ctx),

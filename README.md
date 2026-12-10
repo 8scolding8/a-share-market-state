@@ -112,7 +112,8 @@ python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
 
 `run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`。
 
-交互图（历史时间线、状态矩阵详情的分布图、模型验证页的图）：
+交互图（市场总览和历史时间线的主图、超跌分级页的主图、状态矩阵详情的分布图、模型验证页的图）：
+- 主图（用户 2026-12-10 要求）：中证全指配趋势档、温度档、恐慌 / 过热、超跌分级、股债性价比，每项都能勾「叠加」（画在走势图上）或「副图」（走势图下面单独一格）。三页共用 `docs/charts.js` 的 `mainChart`；勾选框和默认勾哪几项由 `mstate/site/mainchart.py` 写进页面；超跌分级、股债性价比两列由 `mstate/site/payload.py` 的 `main_cols` 写进 `docs/chart-data.js`（超跌分级页用它自己的 `oversold-data.js`）。画法见 [DESIGN.md](DESIGN.md)「主图」。
 - 图表库是 Apache ECharts 6.1.0 的 common 包，放在 `docs/vendor/echarts.common.min.js`，同源加载，不走 CDN；协议（Apache-2.0）和 NOTICE 在同一目录。这个文件不要改，测试里记着它的 SHA-256。
 - `docs/charts.js` 是手写的图表配置；`docs/chart-data.js` 由生成器写出，是这些图要用的模型输出和评估结果。
 - 改了 `docs/` 下任何一个样式、脚本或数据文件，都要重新运行 `mstate site`：页面按文件内容的哈希引用它们，测试会核对。

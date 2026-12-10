@@ -11,6 +11,8 @@
   静态内容按默认区间（近 5 年，我定）写好；开脚本后在「放在历史上看」上方换区间，docs/oversold.js 用同一套算法重画、重算。
 - 叠加曲线（12-10 会议要求「在图上叠加，不要在下面叠加」）：价格图上叠加股债性价比（config/oversold.yaml 的 overlay），右侧 0–100% 刻度，
   图例和读数行都写名字和数值；只画，不参与分级。没有这列数据时不画。
+- 主图（12-10 用户要求，mstate/site/mainchart.py）：开脚本、图表库加载成功后，这张图换成与 01、02 同一个可勾选的交互图（docs/charts.js），
+  趋势档、温度档、恐慌 / 过热、超跌分级、股债性价比都能勾「叠加」或「副图」；这一页超跌分级用背景色。这里写的 SVG 是不开脚本时的静态图和图表库加载失败时的退路。
 """
 from __future__ import annotations
 
@@ -23,7 +25,11 @@ import pandas as pd
 
 from .fmt import E, isnan, num, pct, ret_cls, table, tip
 from .icons import icon
+from .mainchart import controls as mc_controls, custom_range
 from .views import state_mark
+
+# 主图（12-10 用户要求，与 01、02 同一个组件）在这一页能勾的项；默认超跌分级叠加（背景）并作副图（指标个数）、股债性价比叠加（我定，与改版前画的内容对应）
+MC_KEYS = ("ew", "trend", "temp", "evt", "ovs")
 
 VIEW = ("oversold", "超跌分级", "超跌", "oversold")   # id、标题、短名、图标；编号由 build_site 按位置给
 ASSETS = ("oversold.js", "oversold-data.js")
@@ -377,11 +383,13 @@ def _chart(o, w: dict) -> str:
             "</svg>")
 
 
-def _range_bar(w: dict) -> str:
-    """区间按钮（开脚本后才出现）；静态内容停在默认区间，标题旁写着是哪个区间。"""
+def _range_bar(w: dict, o=None) -> str:
+    """区间按钮（开脚本后才出现）；静态内容停在默认区间，标题旁写着是哪个区间。
+    自定义时间段（用户 12-10 要求）：起止两个日期框，图和统计都按这一段（docs/oversold.js）。"""
     b = "".join(f'<button type="button" data-r="{k}" aria-pressed="{"true" if k == w["r"] else "false"}">{E(t)}</button>' for k, t in RANGES)
+    cu = custom_range("ovs", str(o.dates[0].date()), o.asof) if o is not None else ""
     return (f'<div class="ovs-rg" id="ovs-rg" data-def="{w["r"]}" hidden><span class="ovs-cl" id="ovs-l-r">区间</span>'
-            f'<div class="seg" role="group" aria-labelledby="ovs-l-r">{b}</div></div>')
+            f'<div class="seg" role="group" aria-labelledby="ovs-l-r">{b}</div>{cu}</div>')
 
 
 def _legend(o) -> str:
@@ -628,8 +636,10 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
   {_check_table(o)}
   {_cards(o, lib_codes)}</section>
   <section class="sec" aria-labelledby="ovs-h-hist"><h3 id="ovs-h-hist" class="st">放在历史上看<span class="ovs-n" id="ovs-from">{E(range_label(o, w))}</span></h3>
-  {_range_bar(w)}
+  {_range_bar(w, o)}
   {_legend(o)}
+  {mc_controls("ovs-ly", MC_KEYS + (("erp",) if ov_info(o) else ()), {"ovs": (True, True), "erp": (True, False)}, "ovs")}
+  <div class="mc-box mc-ovs"><div id="ovs-mc" class="tlx-chart mc-chart"></div></div>
   <div class="ovs-fig" id="ovs-fig" tabindex="0" role="group" aria-label="超跌级别走势" aria-describedby="ovs-read">{_chart(o, w)}</div>
   <p class="ovs-read" id="ovs-read">{_readout(o, len(o.dates) - 1)}</p>
   <p class="sr" id="ovs-help">{E(OPS)}</p>

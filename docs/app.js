@@ -38,7 +38,7 @@
 
   // ---------------------------------------------------------------- 交互图：进到有图的视图时才加载图表库；静态图一直在，加载失败、强制颜色模式或 ?static=1 时就停在静态图
   var me = document.currentScript;
-  var CHART_VIEWS = { grid: 1, timeline: 1, eval: 1 };
+  var CHART_VIEWS = { today: 1, grid: 1, timeline: 1, eval: 1 };   // 01 的主图（12-10）也是交互图；超跌分级页的主图由 oversold.js 经 __MSU.withCharts 自己要
   var ecState = 0, ecQueue = [], pendingTl = null;
   var noEc = !me || !me.getAttribute("data-ec") || /[?&]static=1(&|$)/.test(location.search) ||
     !!(window.matchMedia && window.matchMedia("(forced-colors: active)").matches);
@@ -312,7 +312,7 @@
   }
   // 交互图（charts.js）复用同一份数据和同一套读数、数字格式
   window.__MSD = D;
-  window.__MSU = { fmt: fmt, readout: readout, valueText: valueText, say: say };
+  window.__MSU = { fmt: fmt, readout: readout, valueText: valueText, say: say, withCharts: withCharts };
   if (D && tip) {
     Array.prototype.forEach.call(document.querySelectorAll("svg.tl"), function (svg) {
       var fig = svg.parentNode, wrap = tip.parentNode;

@@ -278,6 +278,34 @@ def test_script_matches_python(tmp_path):
                     assert (a is None and b is None) or np.isclose(a, b, rtol=0, atol=1e-5), (s0, key, part)
 
 
+@needs_lib
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_script_stats_in_a_custom_period(tmp_path):
+    """自定义时间段（用户 12-10）：脚本的 stats / baseline 多一个区间最后一天 e1。只留 s0 … e1 里开始的段（段仍按全部历史并），天数只数 s0 … e1，
+    每年段数按 s0 … e1 的长度算，「平时」只取 s0 … e1；段的之后 20 / 60 日照常可以越过 e1。不给 e1 时与原来相同（上面的对账）。"""
+    o = O.load(DER)
+    cfg = o.cfg
+    data = tmp_path / "d.json"
+    data.write_text(json.dumps(OV.payload(o), ensure_ascii=False), encoding="utf-8")
+    d = o.dates
+    s0, e1 = int(d.searchsorted(pd.Timestamp("2015-06-01"))), int(d.searchsorted(pd.Timestamp("2019-01-31"), side="right")) - 1
+    js = (f"const M=require({json.dumps(str(ROOT / 'docs' / 'oversold.js'))});const D=require({json.dumps(str(data))});"
+          "const K=M.decode(D),P=M.allPaths(D),c=M.levels(D,K,{tail:String(D.cfg.tail),ext:String(D.cfg.ext),x:D.cfg.x});"
+          f"process.stdout.write(JSON.stringify({{s:[1,2,3].map(k=>M.stats(D,P,c['l'+k],{s0},{e1})),b:M.baseline(D,P,{s0},{e1})}}));")
+    res = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    for k, got in zip((1, 2, 3), res["s"]):
+        m = o.lv[f"l{k}"].to_numpy()
+        eps = [e for e in O.episodes(m, cfg["episode_gap"]) if s0 <= e[0] <= e1]
+        assert got["days"] == int(m[s0:e1 + 1].sum()) and got["episodes"] == len(eps), k
+        assert [e["start"] for e in got["eps"]] == [str(d[e[0]].date()) for e in eps]
+        assert np.isclose(got["per_year"], len(eps) / ((d[e1] - d[s0]).days / 365.25))
+        f = o.paths[("WA", 20)]["fwd"].to_numpy()
+        want = np.nanmean([f[e[0]] for e in eps]) if eps else None
+        assert (want is None and got["by"]["WA20"]["mean"] is None) or np.isclose(got["by"]["WA20"]["mean"], want, atol=1e-5)
+    f = o.paths[("WA", 20)]["fwd"].to_numpy()[s0:e1 + 1]
+    assert res["b"]["WA20"]["n"] == int(np.isfinite(f).sum()) and np.isclose(res["b"]["WA20"]["mean"], np.nanmean(f), atol=1e-5)
+
+
 def _nums(s: str) -> list[float]:
     return [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", s)]
 
