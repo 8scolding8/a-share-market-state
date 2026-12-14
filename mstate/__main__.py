@@ -4,6 +4,8 @@
   python -m mstate run  --data ... --reuse                   沿用上次的指标，只重跑状态机、评估和网站
   python -m mstate site --data ~/data/a-share-market-state   只用上次的计算结果重新生成网站
   python -m mstate lib  --data ... --extra <qe>/data          按 P0-1 最终版算三级指标库（写 derived/lib_*）
+  python -m mstate collect --raw <qe>/data/p2-raw/tushare --log <日志目录>   增量采集原始层（tushare）
+  python -m mstate build --raw <qe>/data/p2-raw/tushare --out <工作数据目录> --supp <补充来源>   原始层 → 工作数据
 """
 from __future__ import annotations
 
@@ -33,10 +35,23 @@ def cmd_run(a):
     p = load_params()
     der = data.root / "derived"
     der.mkdir(exist_ok=True)
+    inc = stored = None
     if a.reuse:  # 指标不变，只重跑状态机、评估和网站（改了方案层参数或评估代码时用）
         _log("沿用上次的指标…")
         ind = pd.read_parquet(der / "indicators.parquet")
         info = json.loads((der / "info.json").read_text(encoding="utf-8"))
+    elif getattr(a, "incremental", False) and (der / "indicators.parquet").exists() and (der / "info.json").exists():
+        # 增量（用户 12-14：只算新增的几天）：个股面板只重算最后一段，接到已存指标上（见 incr.py）
+        from . import incr
+        stored = pd.read_parquet(der / "indicators.parquet")
+        t0, r0 = incr.window(stored.index)
+        _log(f"增量：个股面板从 {t0.date()} 起重算，{r0.date()} 起替换已存指标（已存到 {stored.index[-1].date()}）")
+        ind, info = compute(Data(a.data, start=t0), _log, use_fund=not a.no_fund)
+        old_info = json.loads((der / "info.json").read_text(encoding="utf-8"))
+        for k in ("panel_start", "st_cover", "bad_ret_share"):    # 整段口径的统计沿用上次整段重算的值
+            if k in old_info:
+                info[k] = old_info[k]
+        inc = r0
     else:
         _log("计算指标…")
         ind, info = compute(data, _log, use_fund=not a.no_fund)
@@ -50,11 +65,20 @@ def cmd_run(a):
     # 截到加权全A 有收盘价的最后一天（中证指数晚间才发布当日数据）
     last = ind["WA"].last_valid_index()
     ind = ind.loc[:last]
+    if inc is not None:
+        from . import incr
+        ind, rep = incr.splice(stored, ind, inc)
+        info["incremental"] = {k: rep[k] for k in ("replace_from", "stored_last", "new_last", "new_days", "changed_cols")}
+        (der / "incremental.json").write_text(json.dumps(rep, ensure_ascii=False, default=_json_default, indent=1), encoding="utf-8")
+        _log(f"增量：新增 {rep['new_days']} 天，替换段里有改动的列 {rep['changed_cols']} 个")
     pct = percentiles(ind)
     _log(f"指标 {ind.index[0].date()} ~ {ind.index[-1].date()}，运行状态机…")
     out = run(ind, pct, p)
     _log("评估…")
-    ev = evaluate(ind, pct, out, p, _log, grid=not a.no_grid)
+    cp = der / "eval_cache.json"
+    cache = json.loads(cp.read_text(encoding="utf-8")) if cp.exists() else {}
+    ev = evaluate(ind, pct, out, p, _log, grid=not a.no_grid, cache=cache)
+    cp.write_text(json.dumps(cache, ensure_ascii=False, default=_json_default), encoding="utf-8")
     info = {k: (str(v.date()) if hasattr(v, "date") else v) for k, v in info.items()}
     ind.to_parquet(der / "indicators.parquet")
     pct.to_parquet(der / "percentiles.parquet")
@@ -112,7 +136,17 @@ def cmd_lib(a):
     _log(f"指标库截止日 {os.environ['MSTATE_LIB_END']}")
     from .lib.run import run_lib
 
-    run_lib(a.data, a.extra, _log, a.workers, a.skip_lppl)
+    run_lib(a.data, a.extra, _log, a.workers, a.skip_lppl, incremental=a.incremental, boot=a.boot)
+
+
+def cmd_collect(a):
+    from .collect.runner import main as collect_main
+    return collect_main(a)
+
+
+def cmd_build(a):
+    from .build import build
+    build(Path(a.raw), Path(a.out), Path(a.supp) if a.supp else None, a.end, a.full, _log)
 
 
 def main(argv=None):
@@ -125,6 +159,8 @@ def main(argv=None):
     r.add_argument("--no-grid", action="store_true", help="跳过前段参数敏感性网格")
     r.add_argument("--reuse", action="store_true", help="沿用 derived/ 里上次算好的指标，只重跑状态机、评估和网站")
     r.add_argument("--docs", help="网站输出目录（默认仓库的 docs/）")
+    r.add_argument("--incremental", action="store_true",
+                   help="增量：个股面板只重算最后 750 个交易日，替换已存指标的最后 250 天并接上新增日子（需新目录；见 mstate/incr.py）")
     s = sub.add_parser("site", help="用上次的计算结果重新生成网站")
     s.add_argument("--data", required=True)
     s.add_argument("--docs", help="网站输出目录（默认仓库的 docs/；预览和测试时指到别处）")
@@ -137,9 +173,26 @@ def main(argv=None):
     lb.add_argument("--workers", type=int, default=None, help="负向泡沫拟合的进程数")
     lb.add_argument("--skip-lppl", action="store_true", help="不算 OS-06-01（调试用）")
     lb.add_argument("--end", help="截止日期（默认中证全指日线最后一天）")
+    lb.add_argument("--incremental", action="store_true", help="增量：同 run --incremental")
+    lb.add_argument("--boot", choices=["always", "never", "auto"],
+                    help="两端分档 bootstrap：默认整段算时 always、增量时 auto（距上次满 7 天才做，用户 12-14 定每周）")
+    c = sub.add_parser("collect", help="增量采集原始数据到原始层（tushare；任务书 P2-2）")
+    c.add_argument("--raw", required=True, help="原始层目录（qe/data/p2-raw）")
+    c.add_argument("--log", required=True, help="本次运行的日志目录（调用记录、备份、修订、报告）")
+    c.add_argument("--end", help="截止日 YYYYMMDD（默认：今天日线已发布就取今天，否则前一个交易日）")
+    c.add_argument("--modules", help="只跑这些模块，逗号分隔：cal,meta,stock,index,fund,deriv,flow,fin（默认全部）")
+    c.add_argument("--refetch", type=int, default=5, help="回取已存最后一天之前的交易日数（核对修订，默认 5）")
+    c.add_argument("--token-file", help="放 tushare token 的文件（没有环境变量 TUSHARE_TOKEN 时用）")
+    c.add_argument("--gap", type=float, default=0.25, help="两次调用的最小间隔秒数")
+    bd = sub.add_parser("build", help="原始层 → 计算用工作数据（宽表、名单、日线、序列；增量）")
+    bd.add_argument("--raw", required=True, help="原始层 tushare 目录（qe/data/p2-raw/tushare）")
+    bd.add_argument("--out", required=True, help="工作数据目录（mstate run/lib 的 --data）")
+    bd.add_argument("--supp", help="补充来源目录（含 series/、bars/；tushare 没有的序列和日线从这里原样复制）")
+    bd.add_argument("--end", help="截止日 YYYYMMDD（默认原始层日线最后一天）")
+    bd.add_argument("--full", action="store_true", help="宽表整段重建（默认只重建最后 40 个交易日）")
     a = ap.parse_args(argv)
-    {"run": cmd_run, "site": cmd_site, "lib": cmd_lib}[a.cmd](a)
-    return 0
+    rc = {"run": cmd_run, "site": cmd_site, "lib": cmd_lib, "collect": cmd_collect, "build": cmd_build}[a.cmd](a)
+    return rc or 0
 
 
 if __name__ == "__main__":

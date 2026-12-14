@@ -27,11 +27,11 @@ def _jd(o):
     return str(o)
 
 
-def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int | None = None, skip_lppl: bool = False) -> dict:
-    data = Data(data_dir)
-    extra = Path(extra_dir).expanduser()
-    der = data.root / "derived"
-    der.mkdir(exist_ok=True)
+BOOT_DAYS = 7      # 增量时两端分档 bootstrap 每隔几天（自然日）重做一次（用户 12-14 定：每周）
+
+
+def _values(data: Data, extra: Path, der: Path, log, workers, skip_lppl) -> tuple[pd.DataFrame, dict, list, set, list]:
+    """全部指标值 + 辅助列（lib_values.parquet 的内容）。"""
     v, info = compute_lib(data, extra, log)
     last = v["WA"].last_valid_index()
     v = v.loc[: min(last, END)]
@@ -44,17 +44,58 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
         wa = wa[wa.index <= cal[-1]]
         v["OS-06-01"] = os_06_01(wa, der / "lib_lppl.parquet", workers, log).reindex(cal)
     info["user_files"] = U.sources(extra)
-
     items = C.independent()
     pending = {it["code"] for it in items if it["status"] in C.NO_VALUE}
     codes = [it["code"] for it in items if it["code"] not in pending]
     vals = pd.DataFrame({k: v[k] if k in v else np.nan for k in codes}, index=cal)
     aux = pd.DataFrame({k: v[k] for k in AUX if k in v}, index=cal)
-    pct = pd.DataFrame({it["code"]: rolling_pct(vals[it["code"]], it["pct_w"])
+    return pd.concat([vals, aux], axis=1), info, items, pending, codes
+
+
+def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int | None = None, skip_lppl: bool = False,
+            incremental: bool = False, boot: str | None = None) -> dict:
+    """incremental：个股面板只重算最后一段并接到已存结果上（见 mstate/incr.py）；没有已存结果时整段算。
+    boot：两端分档 bootstrap，always / never / auto（距上次超过 BOOT_DAYS 天才做）；默认整段算时 always、增量时 auto。"""
+    from .. import incr
+
+    data = Data(data_dir)
+    extra = Path(extra_dir).expanduser()
+    der = data.root / "derived"
+    der.mkdir(exist_ok=True)
+    vp = der / "lib_values.parquet"
+    inc = None
+    if incremental and vp.exists() and (der / "lib_meta.json").exists():
+        stored = pd.read_parquet(vp)
+        t0, r0 = incr.window(stored.index)
+        log(f"增量：个股面板从 {t0.date()} 起重算，{r0.date()} 起替换已存结果（已存到 {stored.index[-1].date()}）")
+        new, info, items, pending, codes = _values(Data(data_dir, start=t0), extra, der, log, workers, skip_lppl)
+        from .compute import POST_SPLICE   # 回看比窗口长的：用已存的早段 + 新算的替换段拼起来重算
+        tail = new.index >= r0
+        for code, (fn, deps) in POST_SPLICE.items():
+            if code in new and all(d in new and d in stored for d in deps):
+                full = pd.concat([stored.loc[stored.index < r0, list(deps)], new.loc[tail, list(deps)]])
+                new.loc[tail, code] = fn(full).reindex(new.index[tail]).to_numpy()
+        va, inc = incr.splice(stored, new, r0)
+        old_info = json.loads((der / "lib_meta.json").read_text(encoding="utf-8")).get("info", {})
+        for k in ("panel_start", "cal_start"):     # 窗口起点不是面板起点
+            if k in old_info:
+                info[k] = old_info[k]
+        info["incremental"] = {k: inc[k] for k in ("replace_from", "stored_last", "new_last", "new_days", "changed_cols")}
+        log(f"增量：新增 {inc['new_days']} 天，替换段里有改动的列 {inc['changed_cols']} 个")
+    else:
+        va, info, items, pending, codes = _values(data, extra, der, log, workers, skip_lppl)
+    cal = va.index
+    vals = va[codes]
+    pct = pd.DataFrame({it["code"]: rolling_pct(vals[it["code"]], it["pct_w"], snap_sig=12)   # 12-14：先取 12 位有效数字，见 pct.snap
                         for it in items if it["code"] in vals and it.get("pct_w")}, index=cal)
-    log("历史证据 …")
-    ev = E.evaluate(vals, pct, codes, {"WA": v["WA"], "EW": v["EW"]}, log)
-    js = E.to_json(ev, cal[-1])
+    ep = der / "lib_eval.json"
+    prev = json.loads(ep.read_text(encoding="utf-8")) if ep.exists() else None
+    prev_boot = (prev["meta"].get("boot_asof") or prev["meta"].get("asof")) if prev else None
+    mode = boot or ("auto" if inc is not None else "always")
+    do_boot = mode == "always" or prev is None or (mode == "auto" and (cal[-1] - pd.Timestamp(prev_boot)).days >= BOOT_DAYS)
+    log("历史证据 …" + ("" if do_boot else f"（两端分档 bootstrap 沿用 {prev_boot} 的结果）"))
+    ev = E.evaluate(vals, pct, codes, {"WA": va["WA"], "EW": va["EW"]}, log, boot=do_boot, prev=prev)
+    js = E.to_json(ev, cal[-1], None if do_boot else prev_boot)
     js["dir_check"] = {}
     for it in C.items():
         o = ev.get(it["src_code"])
@@ -69,7 +110,9 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
                     "n": int(len(s))}
     meta = {"asof": str(cal[-1].date()), "cal_start": str(cal[0].date()), "n_days": len(cal), "codes": codes,
             "pending": sorted(pending), "cover": cover, "info": info, "method": E.METHOD}
-    pd.concat([vals, aux], axis=1).to_parquet(der / "lib_values.parquet")
+    if inc is not None:
+        (der / "lib_incremental.json").write_text(json.dumps(inc, ensure_ascii=False, default=_jd, indent=1), encoding="utf-8")
+    va.to_parquet(der / "lib_values.parquet")
     pct.to_parquet(der / "lib_pct.parquet")
     (der / "lib_eval.json").write_text(json.dumps(js, ensure_ascii=False, default=_jd), encoding="utf-8")
     (der / "lib_meta.json").write_text(json.dumps(meta, ensure_ascii=False, default=_jd, indent=1), encoding="utf-8")

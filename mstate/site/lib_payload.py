@@ -52,6 +52,17 @@ class Lib:
         return self.vals.index
 
 
+def boot_asof(lib: Lib) -> str:
+    """两端分档 bootstrap 检验（及据此的 FDR、星级）的统计截至日（用户 12-14 定：每周算）；旧结果没有这个字段时与 asof 相同。"""
+    return (lib.ev.get("meta") or {}).get("boot_asof") or lib.asof
+
+
+def boot_note(lib: Lib) -> str:
+    """bootstrap 统计截至日早于数据截至日时的一句说明；同一天时为空串。"""
+    b = boot_asof(lib)
+    return "" if b == lib.asof else f"两端分档的 bootstrap 检验（及据此的多重检验校正、星级）统计截至 {b}，每周重算；其余统计截至 {lib.asof}。"
+
+
 def load_lib(der: Path, v31_cols=()) -> Lib | None:
     """derived/ 里没有指标库结果就返回 None（网站不加三级指标页）。"""
     der = Path(der)
@@ -289,7 +300,7 @@ def index_payload(lib: Lib, cards: list[dict], files: dict) -> dict:
                           v.get("dir_check")] for k, v in c["facts"].items()}
             r.update({"labels": c["labels"], "kind": c["kind"], "no_eval": c.get("no_eval", False)})
         rows[c["code"]] = r
-    return {"asof": lib.asof, "targets": EV.TARGETS, "horizons": EV.HORIZONS, "buckets": EV.BUCKET_CN, "files": files,
+    return {"asof": lib.asof, "boot_asof": boot_asof(lib), "targets": EV.TARGETS, "horizons": EV.HORIZONS, "buckets": EV.BUCKET_CN, "files": files,
             "default": f"{DEFAULT[0]}_{DEFAULT[1]}", "rows": rows, "counts": {f"{tk}_{h}": counts(cards, f"{tk}_{h}") for tk in EV.TARGETS for h in EV.HORIZONS},
             "min_ep": EV.MIN_EP, "ep_gap": EV.EP_GAP, "fdr_alpha": EV.FDR_ALPHA, "oos_split": str(EV.OOS_SPLIT.date()),
             "subperiods": [s[2] for s in EV.SUBPERIODS]}

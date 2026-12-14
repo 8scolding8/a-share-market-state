@@ -15,16 +15,31 @@ def min_valid(window: int) -> int:
     return math.ceil(0.4 * window)
 
 
-def rolling_pct(x: pd.Series, window: int) -> pd.Series:
-    """“≤ 当日值”的占比（含当日），等价于 rank(method='max') ÷ 有效值个数。"""
+def snap(v, sig: int = 12) -> np.ndarray:
+    """取到 sig 位有效数字。滚动均值等按累加计算，从不同起点算的同一个值会差 1e-16 量级；本该相等的值（家数占比这类离散值的均值）
+    因此一个略大一个略小，「≤ 当日值」的并列就被拆开，分位跟着变（12-14 增量对账查明：MS-09-02 最多差 2 个百分点）。先取整再比。"""
+    v = np.asarray(v, dtype="float64")
+    a = np.abs(v)
+    e = np.floor(np.log10(np.where((a > 0) & np.isfinite(a), a, 1.0)))
+    f = 10.0 ** (sig - 1 - e)
+    return np.round(v * f) / f
+
+
+def rolling_pct(x: pd.Series, window: int, snap_sig: int | None = None) -> pd.Series:
+    """“≤ 当日值”的占比（含当日），等价于 rank(method='max') ÷ 有效值个数。
+    snap_sig：先取到这么多位有效数字再比（三级指标库用 12，见 snap）；None 不取整（方案 v3.1 照旧）。"""
     x = pd.Series(x, dtype="float64")
+    if snap_sig:
+        x = pd.Series(snap(x.to_numpy(), snap_sig), index=x.index)
     r = x.rolling(window, min_periods=min_valid(window)).rank(method="max", pct=True)
     return r.where(x.notna())
 
 
-def rolling_pct_slow(x: pd.Series, window: int) -> pd.Series:
+def rolling_pct_slow(x: pd.Series, window: int, snap_sig: int | None = None) -> pd.Series:
     """逐日按定义计算，只用于测试核对。"""
     v = pd.Series(x, dtype="float64").to_numpy()
+    if snap_sig:
+        v = snap(v, snap_sig)
     out = np.full(len(v), np.nan)
     for t in range(len(v)):
         if np.isnan(v[t]):

@@ -12,6 +12,11 @@
                                meta_extra.parquet 现有名单里没有的代码
 
 宽表缓存写在 cache/ms_*.parquet（只追加新日期），不改动原有文件。hist/ 只在读的时候接到前面，接缝以后的数一格不换。
+
+12-14 起（用户定：个股和指数历史整段换 tushare）的新目录由 `python -m mstate build` 从原始层生成（见 build.py）：
+  panel/{close,preclose,amount,turnover,high}.parquet、fund/{is_st,pb_mrq,pe_ttm}.parquet 直接是宽表，
+  整段都有交易所前收盘价，不再需要 stocks/、fundamentals/、hist/ 和派现送转；source.json 记各项来源。
+有 panel/close.parquet 时按新目录读，否则按上面的旧目录读。
 """
 from __future__ import annotations
 
@@ -27,13 +32,51 @@ FUND_FIELDS = ("is_st", "pb_mrq", "pe_ttm")
 
 
 class Data:
-    def __init__(self, root: str | Path, use_hist: bool = True):
+    def __init__(self, root: str | Path, use_hist: bool = True, start=None):
+        """start：只读个股宽表这一天起的行（增量计算用，见 incr.py）；指数日线、序列照整段读。只支持新目录。"""
         self.root = Path(root).expanduser()
-        if not (self.root / "stocks").is_dir():
-            raise FileNotFoundError(f"数据目录不对：{self.root}（缺 stocks/）")
+        self.ts = (self.root / "panel" / "close.parquet").exists()     # build.py 生成的新目录
+        self.start = pd.Timestamp(start) if start is not None else None
+        if self.start is not None and not self.ts:
+            raise ValueError("增量计算只支持 build.py 生成的新目录（panel/）")
+        if not self.ts and not (self.root / "stocks").is_dir():
+            raise FileNotFoundError(f"数据目录不对：{self.root}（缺 panel/ 或 stocks/）")
         (self.root / "cache").mkdir(exist_ok=True)
         src = self.root / "hist" / "source.json"
-        self.hist = json.loads(src.read_text("utf-8")) if use_hist and src.exists() else None
+        self.hist = json.loads(src.read_text("utf-8")) if use_hist and not self.ts and src.exists() else None
+        s2 = self.root / "source.json"
+        self.source = json.loads(s2.read_text("utf-8")) if self.ts and s2.exists() else {}
+
+    def _ts_wide(self, sub: str, fields) -> dict[str, pd.DataFrame]:
+        out = {}
+        for f in fields:
+            w = pd.read_parquet(self.root / sub / f"{f}.parquet")
+            out[f] = w.loc[w.index >= self.start] if self.start is not None else w
+        return out
+
+    def fmv_seed(self, before: pd.Timestamp, codes) -> np.ndarray | None:
+        """增量计算用（self.start 不为空时）：每只股票在 before 以前最后一次有成交那天的流通市值（成交额 ÷ 换手率），
+        给「停牌股沿用最近一次有成交的流通市值」做初值（行业权重要用；停牌可能比增量窗口长）。整段计算时返回 None。"""
+        if self.start is None:
+            return None
+        a = pd.read_parquet(self.root / "panel" / "amount.parquet")
+        t = pd.read_parquet(self.root / "panel" / "turnover.parquet")
+        a = a.loc[a.index < before].reindex(columns=codes)
+        t = t.loc[t.index < before].reindex(index=a.index, columns=codes)
+        av = a.to_numpy(dtype="float64")
+        tv = t.to_numpy(dtype="float64") / 100
+        f = np.where((tv > 0) & (av > 0), av / np.where(tv > 0, tv, 1), np.nan)
+        return pd.DataFrame(f).ffill().to_numpy()[-1] if len(f) else None
+
+    def st_desc(self) -> str:
+        if self.ts:
+            return self.source.get("st", "tushare stock_st")
+        return "baostock 日度 isST" + (f"；{self.hist['fund_before']} 以前由 tushare 历次更名还原" if self.hist is not None else "")
+
+    def pb_desc(self) -> str:
+        if self.ts:
+            return self.source.get("pb", "tushare daily_basic pb")
+        return "baostock 个股市净率（MRQ）" + (f"；{self.hist['fund_before']} 以前 tushare 每日指标市净率" if self.hist is not None else "")
 
     # ------------------------------------------------------------ 历史接缝
     def _hist_join(self, cur: pd.DataFrame, name: str, before: pd.Timestamp, hdates: pd.DatetimeIndex) -> pd.DataFrame:
@@ -138,8 +181,11 @@ class Data:
         return out
 
     def panel(self) -> dict[str, pd.DataFrame]:
-        """个股宽表（不复权价、派现、送转、成交额、换手率%）。首次使用时优先接上旧项目的 cache/panel_*.parquet。"""
-        mine = {f: self.root / "cache" / f"ms_panel_{f}.parquet" for f in PANEL_FIELDS}
+        """个股宽表（不复权价、派现、送转、成交额、换手率%）。首次使用时优先接上旧项目的 cache/panel_*.parquet。
+        新目录（tushare）：收盘、前收盘、成交额、换手率，没有派现送转（整段用交易所前收盘价）。"""
+        if self.ts:
+            return self._ts_wide("panel", ("close", "preclose", "amount", "turnover"))
+        mine ={f: self.root / "cache" / f"ms_panel_{f}.parquet" for f in PANEL_FIELDS}
         legacy = {f: self.root / "cache" / f"panel_{f}.parquet" for f in PANEL_FIELDS}
         if not all(p.exists() for p in mine.values()) and all(p.exists() for p in legacy.values()):
             for f in PANEL_FIELDS:  # 旧缓存是同一批个股文件的宽表，复制成本项目的缓存后增量追加
@@ -160,14 +206,19 @@ class Data:
 
     def stock_wide(self, fields: tuple[str, ...]) -> dict[str, pd.DataFrame]:
         """个股日线里的其他字段（如最高价）的宽表，接上 hist 段。"""
-        W = self._wide_cached("stocks", fields, "ms_lib", "float32")
+        if self.ts:
+            return self._ts_wide("panel", fields)
+        W =self._wide_cached("stocks", fields, "ms_lib", "float32")
         if self.hist is None:
             return W
         seam, hd = pd.Timestamp(self.hist["seam"]), self._hist_dates("panel_close")
         return {f: self._hist_join(w, f"panel_{f}", seam, hd) for f, w in W.items()}
 
     def fundamentals(self) -> dict[str, pd.DataFrame] | None:
-        """baostock 个股日度 ST / 市净率 / 市盈率宽表（hist 段为 tushare 还原的 ST 和市净率）；没有下载时返回 None。"""
+        """baostock 个股日度 ST / 市净率 / 市盈率宽表（hist 段为 tushare 还原的 ST 和市净率）；没有下载时返回 None。
+        新目录：tushare stock_st 与 daily_basic（fund/）。"""
+        if self.ts:
+            return self._ts_wide("fund", FUND_FIELDS)
         if not (self.root / "fundamentals").is_dir() or not self._stock_files("fundamentals"):
             return None
         F = self._wide_cached("fundamentals", FUND_FIELDS, "ms_fund", "float32")

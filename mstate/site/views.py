@@ -1208,12 +1208,23 @@ def _row(name, raw, bar, val, more: list[tuple[str, str]] | None, cls="", rid=""
             f'<dl class="b-more">{dl}</dl></details>')
 
 
+def _src_panel(info) -> str:
+    """个股日线来源：工作数据由 mstate build 从 tushare 原始层生成时（info.data_source），否则为旧的腾讯日线。"""
+    if (info.get("data_source") or {}).get("panel"):
+        return "tushare 个股日线：不复权收盘 + 交易所前收盘，换手率取每日指标"
+    return "腾讯行情不复权日线 + 除权信息自算复权"
+
+
+def _src_wa(info) -> str:
+    return "tushare 指数日线" if (info.get("data_source") or {}).get("panel") else "中证指数公司"
+
+
 def view_breakdown(ctx: Ctx, asof) -> str:
     r, ir, pr, p, info = ctx.r, ctx.ir, ctx.pr, ctx.p, ctx.info
     m = p["trend"]["map"]
     W = PCT_WINDOWS
-    src_wa = "中证全指 000985 日线（中证指数公司）"
-    src_ew = "个股日线自建等权全A（腾讯行情不复权日线 + 除权信息自算复权）"
+    src_wa = f"中证全指 000985 日线（{_src_wa(info)}）"
+    src_ew = f"个股日线自建等权全A（{_src_panel(info)}）"
     src_panel = '个股日线（同上），按 <var class="v">U</var><sub>t</sub> / <var class="v">U</var><sup>L</sup><sub>t</sub> 股票池'
     tb, mb = p["trend"]["bands"], p["temperature"]["bands"]
     tl = int(r["trend_lvl"])
@@ -1584,10 +1595,10 @@ def view_method(ctx: Ctx, asof) -> str:
            f'它的数据只到 {E(wa_last)}；趋势分要五项齐全才出数，所以状态截至 {E(str(asof))}。</p>'
            if wa_last and panel_end and wa_last < panel_end else "")
     src_rows = [
-        ["加权全A（WA）", "中证全指 000985 日线，中证指数公司"
+        ["加权全A（WA）", "中证全指 000985 日线，" + _src_wa(info)
          + (f"；{E(hist['bars_000985_before'])} 以前 tushare（与中证指数公司官网逐日对账）" if hist.get("bars_000985_before") else ""),
          f'<span class="nw">{E(str(wa_first))} ~ {E(wa_last)}</span>'],
-        ["个股日线（EW、广度、相关性、涨跌停、换手率）", "腾讯行情不复权日线 + 除权信息自算复权"
+        ["个股日线（EW、广度、相关性、涨跌停、换手率）", _src_panel(info)
          + (f"；{E(hist['seam'])} 以前 tushare 不复权日线 + 交易所前收盘" if hist.get("seam") else ""),
          f'<span class="nw">{E(str(info.get("panel_start", "")))} ~ {E(str(info.get("panel_end", "")))}</span>'],
         ["全A PE（MS-27-01）", E(info.get("pe_source", "")), "按公布日"],

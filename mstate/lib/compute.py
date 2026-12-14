@@ -28,6 +28,7 @@ SW_STYLE = ["801271", "801276", "801272", "801275", "801273", "801274"]         
 F8_BARS = {"399370": "sz399370", "399371": "sz399371"}                            # 国证成长、国证价值
 F8_CSI = ["932430", "932833", "000922", "932365", "H30260"]                       # 质量、低波、红利、自由现金流、300动量
 IV_UNDER = {"MS-15-01": "510300", "MS-15-02": "510050", "MS-15-04": "510500"}
+SW_MIN_IND = 24      # 申万一级 31 个里至少这么多个有行情才算行业类指标（MS-09-02、MS-35-03/04/06/07/08；75%，我定 12-14）
 
 
 # ---------------------------------------------------------------- 小工具
@@ -41,6 +42,41 @@ def _R(s: pd.Series, n: int) -> pd.Series:
 
 def _sum(s: pd.Series, n: int) -> pd.Series:
     return s.rolling(n, min_periods=n).sum()
+
+
+def release_sum(df: pd.DataFrame, cal: pd.DatetimeIndex, n: int) -> pd.Series:
+    """按公布日的近 n 日累计（新发基金 MS-20-01、股东增减持 MS-23-01，P0-1「20日累计」），按时点：
+    t 日 = 首次公布日落在近 n 个交易日内的各期之和，每期取 t 日已公布的最新值。
+    - 首次公布日归到当日或之后的第一个交易日，计入 n 日；
+    - 这 n 日内又有修订（补报、更正）的，从修订日起按修订后的值计；
+    - 这一期出了 n 日窗口以后才来的修订不计（那是对旧日子的更正，不是近 n 日的新数）。
+    数据覆盖期（第一次公布）以前为空。12-14 查明并修正（我定）：原先修订行按修订日把整期再计一次，旧采集任务每次重抓
+    都会把变了的旧期按抓取日记成修订（新发基金 43 期，中位数是期末 99 天以后），12-08 的新发基金 20 日累计因此从 45 亿跳到 1,313 亿；
+    只计差额也不行——旧期的更正会挤进当天（12-11 读成 221 亿）。
+    df：period_end、release_date、value（Data.series_raw）。"""
+    df = df.dropna(subset=["period_end", "release_date", "value"]).sort_values(["period_end", "release_date"], kind="stable")
+    m = len(cal)
+    pos = cal.searchsorted(pd.DatetimeIndex(pd.to_datetime(df["release_date"])))
+    val = df["value"].to_numpy(dtype="float64")
+    grp = df.groupby("period_end", sort=False)
+    k = grp.cumcount().to_numpy()
+    i0 = pd.Series(pos, index=df.index).groupby(df["period_end"], sort=False).transform("first").to_numpy()
+    prev = grp["value"].shift(1).to_numpy(dtype="float64")
+    flow = np.zeros(m)
+    adj = np.zeros(m + 1)
+    for p, a, j, x, xp in zip(pos, i0, k, val, prev):
+        if a >= m:                        # 首次公布在截止日以后
+            continue
+        if j == 0:
+            flow[a] += x
+        elif p < min(a + n, m):           # 窗口内的修订：从修订日起换成新值，到这一期出窗口为止
+            adj[p] += x - xp
+            adj[a + n if a + n < m else m] -= x - xp
+    if not (pos < m).any():
+        return pd.Series(np.nan, index=cal)
+    first = int(i0[k == 0].min())
+    s = pd.Series(flow, index=cal).rolling(n, min_periods=n).sum() + np.cumsum(adj[:m])
+    return s.where(np.arange(m) >= first + n - 1)     # 同以前：覆盖期开始后满 n 天才出数
 
 
 def _label(cond: pd.Series | np.ndarray, *inputs: pd.Series) -> pd.Series:
@@ -123,6 +159,20 @@ def _corr_with(ret: np.ndarray, member: np.ndarray, ref: np.ndarray, n: int = 20
     return out
 
 
+def os14_01(v) -> pd.Series:
+    """OS-14-01 IV 见顶回落确认：IV 分位（1260 日）10 日内到过 90% 以上、已回落 10 个百分点，且个股平均相关性 5 日下降。
+    回看 1260 日比增量窗口长，增量时在拼接后的整段上重算（run.POST_SPLICE）。"""
+    piv = rolling_pct(v["MS-15-02"], 1260)
+    mx10 = piv.rolling(10, min_periods=10).max()
+    rho = v["MS-11-01"]
+    cnd = (mx10 > 0.9) & (piv < mx10 - 0.1) & (rho - rho.shift(5) < 0)
+    return _label(cnd, piv, mx10, rho.shift(5))
+
+
+# 回看比增量窗口（incr.WINDOW − incr.REPLACE 行）长、要在拼接后的整段上重算的指标：编号 → (函数, 依赖的列)
+POST_SPLICE = {"OS-14-01": (os14_01, ("MS-15-02", "MS-11-01"))}
+
+
 # ---------------------------------------------------------------- 个股面板
 def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     """个股面板类指标。预处理与 inputs.stock_block 逐行相同。"""
@@ -141,13 +191,13 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     log(f"个股面板 {cal[0].date()} ~ {cal[-1].date()}，{len(codes)} 只")
 
     c = close.loc[idx].astype("float64")
-    cash = P["cash"].loc[idx].astype("float64").fillna(0.0)
-    ratio = P["ratio"].loc[idx].astype("float64").fillna(0.0)
+    cash = P["cash"].loc[idx].astype("float64").fillna(0.0) if "cash" in P else 0.0      # 新目录没有派现送转（同 inputs.stock_block）
+    ratio = P["ratio"].loc[idx].astype("float64").fillna(0.0) if "ratio" in P else 0.0
     prev = round_cents(c.ffill().shift(1)).where(c.notna())
     exref = round_cents((prev - cash) / (1 + ratio))
     pre = P["preclose"].loc[idx].astype("float64") if "preclose" in P else None   # hist 段：交易所前收盘（同 inputs.stock_block）
-    if pre is not None:
-        exref = exref.where(pre.isna(), pre)
+    if pre is not None:   # 先取整到分（float32 存储误差，同 inputs.stock_block）
+        exref = exref.where(pre.isna(), round_cents(pre))
     del prev, cash, ratio, pre
     ret = c / exref - 1
     board = meta["board"].fillna("main").to_numpy()
@@ -181,8 +231,7 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
         st_f = fund["is_st"].reindex(index=dates, columns=codes).ffill(limit=5)
         cover = st_f.notna().to_numpy()
         st = (st_f.to_numpy() == 1) | (~cover & meta["is_st_now"].fillna(False).to_numpy().astype(bool)[None, :])
-        info["st_source"] = "baostock 日度 isST" + (f"；{data.hist['fund_before']} 以前由 tushare 历次更名还原"
-                                                   if data.hist is not None else "")
+        info["st_source"] = data.st_desc()
     else:
         st = np.broadcast_to(meta["is_st_now"].fillna(False).to_numpy().astype(bool), c.shape)
         info["st_source"] = "当前名称近似（无 ST 历史）"
@@ -266,7 +315,11 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     dd = meta["delist_date"].fillna(pd.Timestamp("2262-01-01")).to_numpy(dtype="datetime64[ns]")
     dv = dates.to_numpy()[:, None]
     listed = (ld[None, :] <= dv) & (dd[None, :] > dv)
-    fmv_ff = pd.DataFrame(fmv).ffill().to_numpy()
+    seed = data.fmv_seed(dates[0], codes) if getattr(data, "start", None) is not None else None
+    if seed is not None:   # 增量：接上窗口起点以前最后一次有成交的流通市值（停牌可能比窗口长），与整段算逐值相同
+        fmv_ff = pd.DataFrame(np.vstack([seed[None, :], fmv])).ffill().to_numpy()[1:]
+    else:
+        fmv_ff = pd.DataFrame(fmv).ffill().to_numpy()
     fmv_ff = np.where(listed, fmv_ff, np.nan)
 
     # ---- 微盘 400（P0-1 符号说明：U^L_t 中 t−1 日流通市值最小的 400 只）
@@ -461,15 +514,6 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
         df = df.sort_values(["period_end", "release_date"]).drop_duplicates("period_end", keep="first")
         return df.set_index("period_end")["value"].astype("float64").reindex(cal)
 
-    def by_release(field: str) -> pd.Series:
-        """按公布日归集到当日或之后的第一个交易日，当日求和；数据覆盖期内没有记录的日子记 0。"""
-        df = data.series_raw(field).dropna()
-        pos = cal.searchsorted(pd.DatetimeIndex(df["release_date"]))
-        okp = pos < len(cal)
-        s = pd.Series(df["value"].to_numpy(dtype="float64")[okp], index=cal[pos[okp]]).groupby(level=0).sum()
-        s = s.reindex(cal)
-        first = s.first_valid_index()
-        return s.fillna(0.0).where(cal >= first) if first is not None else s
 
     mb = pe_("margin_balance_sh") + pe_("margin_balance_sz")
     mbuy = pe_("margin_buy_sh") + pe_("margin_buy_sz")
@@ -484,14 +528,13 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
             return s
         return s.fillna(0.0).where((cal >= a_) & (cal <= b_))
 
-    nf = by_release("fund_new_issue_equity")
-    v["MS-20-01"] = _sum(nf, 20)
+    v["MS-20-01"] = release_sum(data.series_raw("fund_new_issue_equity"), cal, 20)
     v["MS-21-01"] = _sum(fill0(pe_("northbound_net")), 20)
     v["MS-21-02"] = _sum(fill0(pe_("southbound_net")), 20)
     nbt = pe_("northbound_turnover")
     v["MS-21-03"] = (nbt * 1e8 / (2 * A)).rolling(20, min_periods=15).mean().where(
         (cal >= (nbt.first_valid_index() or cal[-1])) & (cal <= (nbt.last_valid_index() or cal[0])))
-    v["MS-23-01"] = _sum(by_release("insider_net_amount"), 20)
+    v["MS-23-01"] = release_sum(data.series_raw("insider_net_amount"), cal, 20)
 
     # ---- 估值（序列按公布日）
     pe_csi = data.series_pit("pe_ttm_csi_all", cal)
@@ -565,13 +608,16 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
     swc, info["sw_l1_fill"] = _fill_gaps(swc, X.sw_l1_close(extra))
     sw_r1 = (swc / swc.shift(1) - 1).reindex(cal)
     have = sw_r1.notna()
-    v["MS-09-02"] = _ma(((sw_r1 > 0) & have).sum(axis=1) / have.sum(axis=1).where(have.sum(axis=1) > 0), 5)
+    # 12-14 换 tushare 申万日线后，2014-02-21 以前 31 个行业只有 4～20 个有日线；行业数太少时「行业占比」「前 3 行业贡献」
+    # 失去意义，有行情的行业不足 SW_MIN_IND（31 个的 75%，同个股均线的有效值门槛）时不计算（我定）
+    nh = have.sum(axis=1)
+    v["MS-09-02"] = _ma((((sw_r1 > 0) & have).sum(axis=1) / nh).where(nh >= SW_MIN_IND), 5)
     for n, code in ((60, "MS-35-03"), (120, "MS-35-04")):
         m_ = swc.rolling(n, min_periods=n).mean()
         above = (swc > m_).reindex(cal)
         valid = (m_.notna() & swc.notna()).reindex(cal).fillna(False).astype(bool)
         nv = valid.sum(axis=1)
-        v[code] = ((above.fillna(False).astype(bool) & valid).sum(axis=1) / nv).where(nv > 0)
+        v[code] = ((above.fillna(False).astype(bool) & valid).sum(axis=1) / nv).where(nv >= SW_MIN_IND)
     w = ctx["weights"]
     if w is not None:
         sw_r20 = (swc / swc.shift(20) - 1).reindex(cal)
@@ -581,7 +627,7 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
         CSp = CS.clip(lower=0).where(okc)
         tot = CSp.sum(axis=1, min_count=1)
         rank = sw_r20.where(okc).rank(axis=1, ascending=False, method="first")
-        good = tot > 0
+        good = (tot > 0) & (okc.sum(axis=1) >= SW_MIN_IND)
         v["MS-35-06"] = (CSp.where(rank <= 3).sum(axis=1) / tot).where(good)
         v["MS-35-07"] = (CSp.where(rank <= 5).sum(axis=1) / tot).where(good)
         v["MS-35-08"] = ((CSp.div(tot, axis=0)) ** 2).sum(axis=1, min_count=1).where(good)
@@ -672,11 +718,7 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
     cnd = (mlu > mlu.shift(3)) & (ld_ < 0.5 * mxd) & (mxd >= 0.01) & (brr - brr.shift(3) < 0)
     v["OS-13-03"] = _label(cnd, mlu.shift(3), mxd, brr.shift(3))
     if "MS-15-02" in v:
-        piv = rolling_pct(v["MS-15-02"], 1260)
-        mx10 = piv.rolling(10, min_periods=10).max()
-        rho = v["MS-11-01"]
-        cnd = (mx10 > 0.9) & (piv < mx10 - 0.1) & (rho - rho.shift(5) < 0)
-        v["OS-14-01"] = _label(cnd, piv, mx10, rho.shift(5))
+        v["OS-14-01"] = os14_01(v)
 
     info["series_src"] = src
     info["cal_start"], info["cal_end"] = str(cal[0].date()), str(cal[-1].date())

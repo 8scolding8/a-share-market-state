@@ -149,11 +149,15 @@ def write_report(path: Path, ind, pct, out, ev, info, p):
     L.append(_tbl(["日期", "事件", "网格", "语义状态", "趋势分", "温度分", "待确认 / 过渡"], rows, right=(4, 5)))
     L.append("\n## 7. 数据与口径\n")
     h = info.get("hist") or {}
+    ds = info.get("data_source") or {}
     L.append(f"- 个股面板：{info.get('panel_start')} ~ {info.get('panel_end')}"
-             + (f"（{h['seam']} 以前为 tushare 不复权日线 + 交易所前收盘；之后为腾讯不复权日线 + 除权信息自算复权，从腾讯数据覆盖率达到 85% 的日子接上）"
+             + (f"（{ds['panel']}；工作数据由 python -m mstate build 从 tushare 原始层生成，截至 {ds.get('end')}）" if ds.get("panel") else
+                f"（{h['seam']} 以前为 tushare 不复权日线 + 交易所前收盘；之后为腾讯不复权日线 + 除权信息自算复权，从腾讯数据覆盖率达到 85% 的日子接上）"
                 if h.get("seam") else "（早期个股文件不全，覆盖率达到 85% 的日子起算）")
              + f"，{info.get('n_codes')} 只。")
-    if h.get("bars_000985_before"):
+    if ds.get("panel"):
+        L.append("- 加权全A（中证全指）：tushare 指数日线。")
+    elif h.get("bars_000985_before"):
         L.append(f"- 加权全A（中证全指）：{h['bars_000985_before']} 以前为 tushare 指数日线（与中证指数公司官网逐日对账），之后为中证指数公司。")
     L.append(f"- ST：{info.get('st_source')}。破净率：{info.get('pb_source')}。全A PE：{info.get('pe_source')}。")
     if info.get("etf_source"):

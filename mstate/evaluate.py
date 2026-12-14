@@ -4,13 +4,28 @@
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
+import json
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
 from .model import CIRCLED, ORIGINAL_TREND, SEMANTIC, label, neutral_name, run, trend_spec, with_params
+
+
+def grid_key(ind: pd.DataFrame, pct: pd.DataFrame, p: dict, upto, extra) -> str:
+    """前段网格结果的缓存键：指标、分位截到 upto（前段末再加 45 天，盖住 20 日未来收益），参数，其他设定。
+    状态机逐日往前走，前段的判定只依赖 upto 以前的数；增量更新只改最后一段，键不变就沿用缓存（用户 12-14：只算新增的几天）。"""
+    h = hashlib.sha256()
+    t = pd.Timestamp(upto) + pd.Timedelta(days=45)
+    for df in (ind.loc[:t], pct.loc[:t]):
+        h.update(pd.util.hash_pandas_object(df, index=True).to_numpy().tobytes())
+        h.update("|".join(map(str, df.columns)).encode())
+    h.update(json.dumps(p, sort_keys=True, default=str).encode())
+    h.update(json.dumps(extra, sort_keys=True, default=str).encode())
+    return h.hexdigest()[:20]
 
 KEY_DATES = [
     ("2016-01-28", "熔断后低点"),
@@ -194,18 +209,27 @@ def grid_params(p, g, m, kt, km):
     })
 
 
-def sensitivity(ind, pct, p, f20, train, test, log=print) -> dict:
-    """前段小网格：阈值带宽度倍数 g、映射常数倍数 m、确认天数 K。目标：前段 20 日 η² 最大，且每年切换次数不多于原参数。"""
+def sensitivity(ind, pct, p, f20, train, test, log=print, cache: dict | None = None) -> dict:
+    """前段小网格：阈值带宽度倍数 g、映射常数倍数 m、确认天数 K。目标：前段 20 日 η² 最大，且每年切换次数不多于原参数。
+    cache：前段网格各组的结果只依赖前段，键（grid_key）不变就沿用。"""
     base_out = run(ind, pct, p)
     base_sw = switch_stats(base_out["cell"], train)["per_year"]
-    rows = []
-    for g, m, kt, km in itertools.product([0.5, 1.0, 1.5], [0.75, 1.0, 1.25], [3, 5, 8], [2, 3, 5]):
-        q = grid_params(p, g, m, kt, km)
-        o = run(ind, pct, q)
-        tr = o.loc[train[0]:train[1]].dropna(subset=["cell"])
-        rows.append({"g": g, "m": m, "kt": kt, "km": km,
-                     "eta2_train": eta2(f20.reindex(tr.index), tr["cell"]),
-                     "sw_train": switch_stats(o["cell"], train)["per_year"]})
+    key = grid_key(ind, pct, p, train[1], {"kind": "sensitivity", "train": list(train)}) if cache is not None else None
+    c = (cache or {}).get("sensitivity")
+    if c and c.get("key") == key:
+        rows = c["rows"]
+        log("敏感性：前段网格沿用缓存")
+    else:
+        rows = []
+        for g, m, kt, km in itertools.product([0.5, 1.0, 1.5], [0.75, 1.0, 1.25], [3, 5, 8], [2, 3, 5]):
+            q = grid_params(p, g, m, kt, km)
+            o = run(ind, pct, q)
+            tr = o.loc[train[0]:train[1]].dropna(subset=["cell"])
+            rows.append({"g": g, "m": m, "kt": kt, "km": km,
+                         "eta2_train": float(eta2(f20.reindex(tr.index), tr["cell"])),
+                         "sw_train": float(switch_stats(o["cell"], train)["per_year"])})
+        if cache is not None:
+            cache["sensitivity"] = {"key": key, "rows": rows}
     df = pd.DataFrame(rows)
     ok = df[df["sw_train"] <= base_sw + 1e-9]
     best = ok.sort_values("eta2_train", ascending=False).iloc[0] if len(ok) else df.sort_values("eta2_train").iloc[-1]
@@ -313,18 +337,28 @@ def variant_metrics(o: pd.DataFrame, f: dict, b: pd.Series, train, test, pts) ->
     return r
 
 
-def trend_search(ind, pct, p, f, b, train, test, pts, log=print) -> dict:
+def trend_search(ind, pct, p, f, b, train, test, pts, log=print, cache: dict | None = None) -> dict:
     """映射常数寻优（用户 12-09：多试几组）：照第八章只在前段定。目标同 sensitivity()：前段 20 日 η² 最大，
-    且前段每年切换次数不多于同一均线长度下的原文常数。前段排名前十的组合再看后段，供经理定（修改建议）。"""
-    base = run(ind, pct, _with(p, mp=ORIGINAL_MAP))
-    base_sw = switch_stats(base["cell"], train)["per_year"]
-    rows = []
-    for vals in itertools.product(*SEARCH.values()):
-        mp = dict(zip(SEARCH, vals))
-        o = run(ind, pct, _with(p, mp=mp))
-        tr = o.loc[train[0]:train[1]].dropna(subset=["cell"])
-        rows.append({**mp, "eta2_train": eta2(f[20].reindex(tr.index), tr["cell"]),
-                     "sw_train": switch_stats(o["cell"], train)["per_year"]})
+    且前段每年切换次数不多于同一均线长度下的原文常数。前段排名前十的组合再看后段，供经理定（修改建议）。
+    cache：同 sensitivity()，前段各组结果沿用缓存；前十组的后段指标每次照算。"""
+    key = grid_key(ind, pct, p, train[1], {"kind": "trend_search", "train": list(train), "search": SEARCH,
+                                           "orig": ORIGINAL_MAP}) if cache is not None else None
+    c = (cache or {}).get("trend_search")
+    if c and c.get("key") == key:
+        base_sw, rows = c["base_sw"], c["rows"]
+        log("常数寻优：前段网格沿用缓存")
+    else:
+        base = run(ind, pct, _with(p, mp=ORIGINAL_MAP))
+        base_sw = float(switch_stats(base["cell"], train)["per_year"])
+        rows = []
+        for vals in itertools.product(*SEARCH.values()):
+            mp = dict(zip(SEARCH, vals))
+            o = run(ind, pct, _with(p, mp=mp))
+            tr = o.loc[train[0]:train[1]].dropna(subset=["cell"])
+            rows.append({**mp, "eta2_train": float(eta2(f[20].reindex(tr.index), tr["cell"])),
+                         "sw_train": float(switch_stats(o["cell"], train)["per_year"])})
+        if cache is not None:
+            cache["trend_search"] = {"key": key, "base_sw": base_sw, "rows": rows}
     df = pd.DataFrame(rows)
     ok = df[df["sw_train"] <= base_sw + 1e-9].sort_values("eta2_train", ascending=False)
     top = []
@@ -338,7 +372,7 @@ def trend_search(ind, pct, p, f, b, train, test, pts, log=print) -> dict:
             "top": top, "best": top[0] if top else None}
 
 
-def trend_compare(ind, pct, p, f, b, train, test, first, last, log=print, search: bool = True) -> dict:
+def trend_compare(ind, pct, p, f, b, train, test, first, last, log=print, search: bool = True, cache: dict | None = None) -> dict:
     """三组对照：60 日 · 方案原文；现行均线长度 · 原文常数；现行均线长度 · 前段寻优常数。
     各组出数的起点不同（20 日动量比 120 日动量早出分位），对照一律从各组都有判断的那天算起，前段也从那天起。"""
     n, k, mom = trend_spec(p)
@@ -355,7 +389,7 @@ def trend_compare(ind, pct, p, f, b, train, test, first, last, log=print, search
            "live_map": {kk: p["trend"]["map"][kk] for kk in ORIGINAL_MAP}}
     if search:
         log("趋势分映射常数寻优…")
-        res["search"] = trend_search(ind, pct, p, f, b, tr, test, pts, log)
+        res["search"] = trend_search(ind, pct, p, f, b, tr, test, pts, log, cache)
         best = res["search"]["best"]
         if best:
             q = _with(p, mp={kk: best[kk] for kk in SEARCH})
@@ -438,7 +472,9 @@ def repair_episodes(out: pd.DataFrame) -> list[dict]:
     return eps
 
 
-def evaluate(ind: pd.DataFrame, pct: pd.DataFrame, out: pd.DataFrame, p: dict, log=print, grid: bool = True) -> dict:
+def evaluate(ind: pd.DataFrame, pct: pd.DataFrame, out: pd.DataFrame, p: dict, log=print, grid: bool = True,
+             cache: dict | None = None) -> dict:
+    """cache：前段网格结果的缓存（derived/eval_cache.json 的内容，原地更新）；None 时每次全算。"""
     v = p["validation"]
     first = out["cell"].first_valid_index()
     last = out["cell"].last_valid_index()
@@ -474,8 +510,8 @@ def evaluate(ind: pd.DataFrame, pct: pd.DataFrame, out: pd.DataFrame, p: dict, l
     res["key_dates"] = key_dates(out)
     if grid:
         log("前段参数敏感性…")
-        res["sensitivity"] = sensitivity(ind, pct, p, f[20], train, test, log)
+        res["sensitivity"] = sensitivity(ind, pct, p, f[20], train, test, log, cache)
     if 20 in f and 5 in f:
         log("趋势分均线长度对照…")
-        res["trend"] = trend_compare(ind, pct, p, f, b, train, test, res["first"], res["last"], log, search=grid)
+        res["trend"] = trend_compare(ind, pct, p, f, b, train, test, res["first"], res["last"], log, search=grid, cache=cache)
     return res

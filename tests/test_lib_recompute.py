@@ -2,7 +2,7 @@
 
 除最后一项外，不调用 mstate.lib 的任何代码：按 P0-1 的定义（公式、窗口、分位规则）在这里另写一遍，
 与 derived/lib_values.parquet、lib_pct.parquet、lib_eval.json 比对。读数据只用 pandas 直接读 parquet
-（个股宽表读 data/cache/ms_panel_*.parquet，就是 mstate lib 计算时用的那份）。
+（个股宽表：新目录读 panel/*.parquet 和 fund/is_st.parquet，旧目录读 cache/ms_panel_*.parquet，就是 mstate lib 计算时用的那份）。
 本机没有 derived/lib_* 时整份跳过（与 test_lib.py 的 needs_lib 相同）。
 
 覆盖：
@@ -47,8 +47,12 @@ def _lib_end() -> pd.Timestamp:
 END = _lib_end()
 needs_lib = pytest.mark.skipif(not (DER / "lib_meta.json").exists(), reason="本机没有 derived/lib_* 计算结果")
 PANEL = ("close", "cash", "ratio", "amount", "turnover")
-needs_panel = pytest.mark.skipif(not all((ROOT / "cache" / f"ms_panel_{f}.parquet").exists() for f in PANEL),
-                                 reason="本机没有个股宽表缓存")
+WIDE = ("close", "preclose", "amount", "turnover")   # build.py 生成的新目录（tushare）：panel/ 宽表，没有派现送转，用交易所前收盘
+IS_WIDE = (ROOT / "panel" / "close.parquet").exists()
+needs_panel = pytest.mark.skipif(
+    not (all((ROOT / "panel" / f"{f}.parquet").exists() for f in WIDE) if IS_WIDE
+         else all((ROOT / "cache" / f"ms_panel_{f}.parquet").exists() for f in PANEL)),
+    reason="本机没有个股宽表")
 DATES = ["2018-10-19", "2024-02-05", "2025-04-07"]
 
 
@@ -345,11 +349,14 @@ def _cents(x):
 def stock_state(vals):
     """个股宽表在交易日历上的收益、股票池、流通市值（逐只、逐日按定义算一遍）。"""
     cal = vals.index
-    P = {f: pd.read_parquet(ROOT / "cache" / f"ms_panel_{f}.parquet") for f in PANEL}
+    if IS_WIDE:
+        P = {f: pd.read_parquet(ROOT / "panel" / f"{f}.parquet") for f in WIDE}
+    else:
+        P = {f: pd.read_parquet(ROOT / "cache" / f"ms_panel_{f}.parquet") for f in PANEL}
     first = P["close"].index[P["close"].index < cal[0]]
     rows = cal.union(first[-1:]) if len(first) else cal                    # 日历起点前一行作前收
-    P = {f: d.reindex(rows) for f, d in P.items()}
     codes = P["close"].columns
+    P = {f: d.reindex(index=rows, columns=codes) for f, d in P.items()}
     meta = pd.read_parquet(ROOT / "meta" / "stocks.parquet")
     meta["code"] = meta["code"].astype(str)
     meta = meta.set_index("code").reindex(codes)
@@ -358,7 +365,12 @@ def stock_state(vals):
     c = P["close"].to_numpy(dtype=float)
     prev = _cents(pd.DataFrame(c).ffill().shift(1).to_numpy())
     prev[np.isnan(c)] = np.nan
-    ex = _cents((prev - np.nan_to_num(P["cash"].to_numpy(dtype=float))) / (1 + np.nan_to_num(P["ratio"].to_numpy(dtype=float))))
+    cash = np.nan_to_num(P["cash"].to_numpy(dtype=float)) if "cash" in P else 0.0
+    ratio = np.nan_to_num(P["ratio"].to_numpy(dtype=float)) if "ratio" in P else 0.0
+    ex = _cents((prev - cash) / (1 + ratio))
+    if "preclose" in P:   # 交易所前收盘价（已含除权除息）直接作除权参考价，缺的格子才按前一日收盘
+        pc = P["preclose"].to_numpy(dtype=float)
+        ex = np.where(np.isnan(pc), ex, _cents(pc))
     with np.errstate(invalid="ignore", divide="ignore"):
         r = c / ex - 1
     gem20 = np.asarray(rows >= pd.Timestamp("2020-08-24"))[:, None]
@@ -376,8 +388,8 @@ def stock_state(vals):
     listed_days = np.arange(len(cal))[:, None] - pos_ld[None, :] + 1
     U = trading & (listed_days >= 60)
     st_now = meta["is_st_now"].fillna(False).to_numpy(dtype=bool)[None, :]
-    fp = ROOT / "cache" / "ms_fund_is_st.parquet"
-    if fp.exists():   # baostock 当日 isST，向前最多沿用 5 个交易日；没有数据的日子用当前名称
+    fp = ROOT / "fund" / "is_st.parquet" if IS_WIDE else ROOT / "cache" / "ms_fund_is_st.parquet"
+    if fp.exists():   # 当日 ST 标记（新目录 tushare stock_st，旧目录 baostock isST），向前最多沿用 5 个交易日；没有数据的日子用当前名称
         st_f = pd.read_parquet(fp).reindex(index=cal, columns=codes).ffill(limit=5).to_numpy(dtype=float)
         st = (st_f == 1) | (np.isnan(st_f) & st_now)
     else:

@@ -164,7 +164,7 @@ def bucket_table(b: pd.Series, path: pd.DataFrame, h: int, labels: list[str]) ->
     return rows, base
 
 
-def eval_combo(x: pd.Series, b: pd.Series, path: pd.DataFrame, h: int, labels: list[str]) -> dict:
+def eval_combo(x: pd.Series, b: pd.Series, path: pd.DataFrame, h: int, labels: list[str], boot: bool = True) -> dict:
     rows, base = bucket_table(b, path, h, labels)
     fwd = path["fwd"]
     ic, p = _nw_p(x, fwd, lags=2 * h)
@@ -173,7 +173,8 @@ def eval_combo(x: pd.Series, b: pd.Series, path: pd.DataFrame, h: int, labels: l
     nxt = OOS_SPLIT + pd.Timedelta(days=1)
     oos = _r(_spearman(x.loc[nxt:], fwd.loc[nxt:]))
     j = pd.concat([b.rename("b"), fwd.rename("f")], axis=1).dropna()
-    tails = tail_boot(j["b"].to_numpy(), j["f"].to_numpy(), h, len(labels))
+    # 两端分档的 bootstrap 检验最费时（用户 12-14 定：每周算一次）；不算时由 evaluate() 沿用上次的结果
+    tails = tail_boot(j["b"].to_numpy(), j["f"].to_numpy(), h, len(labels)) if boot else {}
     for k, tv in tails.items():
         rows[k]["tail_diff"], rows[k]["tail_p"] = _r(tv["diff"]), _r(tv["p"])
         rows[k]["tail_dmean"], rows[k]["tail_p_mean"] = _r(tv["diff_mean"]), _r(tv["p_mean"])
@@ -237,21 +238,48 @@ def spec_for(code: str, raw: pd.Series, pct: pd.Series | None) -> dict | None:
     return None
 
 
-def evaluate(values: pd.DataFrame, pct: pd.DataFrame, codes: list[str], closes: dict[str, pd.Series], log=print) -> dict:
+TAIL_FIELDS = ("tail_diff", "tail_p", "tail_dmean", "tail_p_mean")
+
+
+def _carry_tails(res: dict, prev: dict | None, labels: list[str]) -> int:
+    """不重做 bootstrap 时，两端分档的检验结果沿用上次（同一指标、目标、期限、分档标签都相同才沿用）。返回沿用的格数。"""
+    n = 0
+    if not prev or prev.get("labels") != labels:
+        return 0
+    for tk, by_h in res.items():
+        for h, r in by_h.items():
+            pr = prev.get("res", {}).get(tk, {}).get(str(h))
+            if not pr:
+                continue
+            for k in (0, len(r["buckets"]) - 1):
+                pb = pr["buckets"][k] if k < len(pr["buckets"]) else {}
+                if pb.get("tail_p") is not None:
+                    for f in TAIL_FIELDS:
+                        r["buckets"][k][f] = pb.get(f)
+                    n += 1
+    return n
+
+
+def evaluate(values: pd.DataFrame, pct: pd.DataFrame, codes: list[str], closes: dict[str, pd.Series], log=print,
+             boot: bool = True, prev: dict | None = None) -> dict:
+    """boot=False 时不做两端分档的 bootstrap（最费时），沿用 prev（上次 to_json 的结果）里的检验值；其余统计照常重算。"""
     from statsmodels.stats.multitest import multipletests
 
     cal = values.index
     paths = {k: target_paths(c.reindex(cal)) for k, c in closes.items()}
     out = {}
+    carried = 0
     for code in codes:
         if code not in values:
             continue
         sp = spec_for(code, values[code], pct[code] if code in pct else None)
         if sp is None:
             continue
-        res = {tk: {h: eval_combo(sp["x"], sp["b"], P[h], h, sp["labels"]) for h in HORIZONS} for tk, P in paths.items()}
+        res = {tk: {h: eval_combo(sp["x"], sp["b"], P[h], h, sp["labels"], boot) for h in HORIZONS} for tk, P in paths.items()}
+        if not boot:
+            carried += _carry_tails(res, (prev or {}).get("indicators", {}).get(code), sp["labels"])
         out[code] = {"spec": sp, "res": res}
-    log(f"历史证据：{len(out)} 个指标")
+    log(f"历史证据：{len(out)} 个指标" + ("" if boot else f"（bootstrap 沿用上次，{carried} 格）"))
     for tk in paths:
         for h in HORIZONS:
             keys, ps, tkeys, tps = [], [], [], []
@@ -318,7 +346,14 @@ def now_state(o: dict, t: pd.Timestamp, target: str = "WA", h: int = 20) -> dict
             "base_median": r["base"]["median"], "stars": r["stars"], "corrected": r.get("corrected")}
 
 
-def to_json(out: dict, t: pd.Timestamp) -> dict:
+def to_json(out: dict, t: pd.Timestamp, boot_asof: str | None = None) -> dict:
+    """boot_asof：两端分档 bootstrap 检验（及据此的 FDR、星级）的统计截至日；省略时与 asof 相同。"""
+    js = _to_json(out, t)
+    js["meta"]["boot_asof"] = boot_asof or js["meta"]["asof"]
+    return js
+
+
+def _to_json(out: dict, t: pd.Timestamp) -> dict:
     inds = {}
     for code, o in out.items():
         inds[code] = {

@@ -1,9 +1,12 @@
 """读第 2 步补抓的数据（qe/data 下 tushare、etf-ts、etf-ms24、iv-sse、lib-extra），算 ETF 净申购、期权 PCR、期指基差等。
 
 目录（--extra 指到 qe/data）：
-  etf-ts/     shares.parquet、close.parquet、universe.csv（scripts/fetch_tushare.py，12-08 起优先用）
+  p2-raw/tushare/  新原始层（mstate collect 每天增量更新；用户 12-14 要求采集换成 tushare）。有它时下面几项都从这里读：
+              fund_share、fund_daily（ETF 份额、收盘）、opt_daily + opt_basic（期权成交量 PCR；持仓量 PCR 仍用 lib-extra 的交易所统计）、fut_daily（期指）、
+              index_weight（沪深300 成分）；估值的每日指标和财报见 valuation.py。设 MSTATE_OLD_EXTRA=1 时退回旧目录（对账用）。
+  etf-ts/     shares.parquet、close.parquet、universe.csv（scripts/fetch_tushare.py，12-08 起优先用；12-14 起只用它的 universe.csv）
   tushare/    raw/fut_daily_cffex.parquet（期指逐合约日线，12-08 起优先用）、raw/opt_*（期权，见 iv.py）
-  etf-ms24/   shares.parquet、close.parquet、universe.csv（scripts/fetch_etf_ms24.py，没有 etf-ts 时用）
+  etf-ms24/   shares.parquet、close.parquet、universe.csv（scripts/fetch_etf_ms24.py，没有 etf-ts 时用）；raw/szse_jjgm.parquet（深交所逐只规模，订正份额用）
   iv-sse/     raw/sse_risk_<年>.parquet（scripts/fetch_iv.py）
   lib-extra/  raw/opt_stats_sse_<年>.parquet、opt_stats_szse_<年>.parquet、cffex_<年>.parquet、csi_style.parquet、
               sw_style.parquet、sw_clf.parquet、sw_l1.parquet、hs300_members.parquet（scripts/fetch_lib.py）
@@ -23,6 +26,69 @@ import pandas as pd
 END = pd.Timestamp(os.environ.get("MSTATE_LIB_END") or "2026-12-01")
 NT_ETFS = ["510300", "510310", "510330", "159919", "510050", "510500", "512100", "159845", "588000", "159915"]
 FUT_INDEX = {"IF": "000300", "IH": "000016", "IC": "000905", "IM": "000852"}
+
+
+def p2(extra: Path) -> Path | None:
+    """新原始层 <extra>/p2-raw/tushare；没有，或设了 MSTATE_OLD_EXTRA=1（用旧目录对账）时返回 None。"""
+    p = Path(extra) / "p2-raw" / "tushare"
+    return None if os.environ.get("MSTATE_OLD_EXTRA") or not (p / "trade_cal").is_dir() else p
+
+
+def _p2_wide(folder: Path, col: str, scale: float = 1.0) -> pd.DataFrame:
+    """p2-raw 一个代码一个文件的目录 → 日期 × 6 位代码的宽表。"""
+    ps = sorted(folder.glob("*.parquet"))
+    if not ps:
+        return pd.DataFrame()
+    x = pd.concat([pd.read_parquet(p, columns=["ts_code", "trade_date", col]) for p in ps], ignore_index=True)
+    x = x.assign(date=pd.to_datetime(x["trade_date"].astype(str), format="%Y%m%d"), code=x["ts_code"].astype(str).str[:6],
+                 v=pd.to_numeric(x[col], errors="coerce") * scale).dropna(subset=["v"])
+    return x.drop_duplicates(["date", "code"], keep="last").pivot(index="date", columns="code", values="v").sort_index()
+
+
+def _szse_ref(extra: Path) -> pd.DataFrame | None:
+    """深交所逐只规模（etf-ms24/raw/szse_jjgm，万份，两位小数）→ 日期 × 代码的份额宽表（份）。同 scripts/fetch_tushare.py。"""
+    zp = Path(extra) / "etf-ms24" / "raw" / "szse_jjgm.parquet"
+    if not zp.exists():
+        return None
+    z = pd.read_parquet(zp).dropna(subset=["size_date"])
+    r = pd.DataFrame({"date": pd.to_datetime(z["size_date"]), "code": z["code"].astype(str),
+                      "shares": pd.to_numeric(z["current_size"].astype(str).str.replace(",", ""), errors="coerce") * 1e4}).dropna()
+    return r.drop_duplicates(["date", "code"], keep="last").pivot(index="date", columns="code", values="shares").sort_index()
+
+
+def szse_fix(shares: pd.DataFrame, extra: Path) -> tuple[pd.DataFrame, list]:
+    """按深交所逐只规模订正 tushare 份额里的日期错位（12-08 查明：2025-07-08 tushare 深交所 ETF 份额全部沿用了 07-07 的值）。
+    同 scripts/fetch_tushare.py 的 szse_fix：每只 ETF 两边差一个固定零头（深交所只到 100 份）；某天偏离这个零头超过 1000 份，
+    就以深交所为准（深交所当天份额 + 固定零头）。没有深交所逐只数据的代码保持原样。"""
+    ref = _szse_ref(extra)
+    if ref is None:
+        return shares, []
+    out, fixes = shares.copy(), []
+    for c in ref.columns.intersection(out.columns):
+        j = pd.concat([out[c].rename("ts"), ref[c].rename("ref")], axis=1, join="inner").dropna()
+        if j.empty:
+            continue
+        gap = j["ts"] - j["ref"]
+        g0 = float(gap.median())
+        for d in gap.index[(gap - g0).abs() > 1000]:
+            new = float(round(j.at[d, "ref"] + g0))
+            fixes.append({"code": c, "date": str(d.date()), "tushare": float(j.at[d, "ts"]), "szse": round(float(j.at[d, "ref"])), "fixed": new})
+            out.at[d, c] = new
+    return out, fixes
+
+
+def etf_frames(extra: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str, list]:
+    """ETF 份额（份）、收盘价宽表、名单、来源、订正记录。有 p2-raw 时份额和收盘从 p2-raw 读（份额按深交所订正），
+    名单仍用 etf-ts/universe.csv（scripts/fetch_tushare.py 选的，12-08 逐条核过）；否则同 12-08 起的 etf-ts / etf-ms24。"""
+    d = etf_dir(extra)
+    u = pd.read_csv(d / "universe.csv", dtype={"code": str})
+    q = p2(extra)
+    if q is not None and (q / "fund_share").is_dir() and (q / "fund_daily").is_dir():
+        sh, fixes = szse_fix(_p2_wide(q / "fund_share", "fd_share", 1e4), extra)
+        px = _p2_wide(q / "fund_daily", "close")
+        end = END
+        return sh[sh.index <= end], px[px.index <= end], u, "p2-raw（tushare fund_share / fund_daily）", fixes
+    return pd.read_parquet(d / "shares.parquet"), pd.read_parquet(d / "close.parquet"), u, d.name, []
 
 
 def _years(d: Path, prefix: str) -> pd.DataFrame:
@@ -61,11 +127,8 @@ def etf_daily_flow(extra: Path, cal: pd.DatetimeIndex, codes: list[str] | None =
     - 只用交易日的份额：tushare 份额表里有 35 个非交易日（多为季末，来自定期报告），这些天没有收盘价，
       留着会让「前一交易日 → 非交易日」那段份额变化没有价格、被漏算。去掉后，变化并入下一个交易日。
     """
-    d = etf_dir(extra)
-    sh = pd.read_parquet(d / "shares.parquet")
-    px = pd.read_parquet(d / "close.parquet")
+    sh, px, u, src, fixes = etf_frames(extra)
     sh = sh[pd.DatetimeIndex(sh.index).isin(pd.DatetimeIndex(px.index))]   # 有收盘价的日子 = 交易日
-    u = pd.read_csv(d / "universe.csv", dtype={"code": str})
     use = codes if codes is not None else list(u["code"])
     use = [c for c in use if c in sh.columns]
     sh = sh[use].sort_index()
@@ -97,7 +160,7 @@ def etf_daily_flow(extra: Path, cal: pd.DatetimeIndex, codes: list[str] | None =
     rel = pd.Series(daily.to_numpy()[ok], index=cal[pos[ok]])
     out = rel.groupby(level=0).sum(min_count=1).reindex(cal)
     have = F.notna().sum(axis=1)
-    info = {"source": d.name, "etfs": len(F.columns), "splits_excluded": splits,
+    info = {"source": src, "etfs": len(F.columns), "splits_excluded": splits, "szse_fixes": len(fixes),
             "first": str(F.index.min().date()) if len(F) else None,
             "n_by_year_end": {int(y): int(g.iloc[-1]) for y, g in have.groupby(have.index.year)}}
     return out, info
@@ -115,7 +178,27 @@ def etf_universe(extra: Path) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- 期权 PCR（MS-14）
 def option_pcr(extra: Path, cal: pd.DatetimeIndex) -> pd.DataFrame:
-    """510050、510300（上交所）和 159919（深交所）的认沽 / 认购成交量与持仓量合计。"""
+    """510050、510300（上交所）和 159919（深交所）的认沽 / 认购成交量与持仓量合计。
+    成交量 PCR（MS-14-01）：有 p2-raw 时由 tushare 逐合约日线（opt_daily 的 vol）按合约表（opt_basic 的标的、认购认沽）汇总，
+    与交易所每日统计逐日全同（12-14 对账）；否则用交易所每日统计（lib-extra）。
+    持仓量 PCR（MS-14-04）只用交易所每日统计：12-14 对账 tushare 逐合约 oi 汇总与交易所公布的未平仓数对不上——
+    上交所到期日 tushare 把当天到期的合约也算进去，去掉后 4,567 天里 4,021 天全同；深交所 1,690 天只有 36 天全同，
+    tushare 中位数高 7.6%。按「口径对得上才换」不换（我定）。"""
+    ex = _opt_stats_ex(extra)
+    q = p2(extra)
+    if q is not None and (q / "opt_daily").is_dir():
+        x = _opt_stats_p2(q)
+        if len(x):
+            o = _pcr(x, cal)
+            o["MS-14-04"] = _pcr(ex, cal)["MS-14-04"] if len(ex) else np.nan
+            return o
+    if not len(ex):
+        return pd.DataFrame(index=cal, columns=["MS-14-01", "MS-14-04", "n_under"], dtype=float)
+    return _pcr(ex, cal)
+
+
+def _opt_stats_ex(extra: Path) -> pd.DataFrame:
+    """交易所期权分品种每日统计（lib-extra，scripts/fetch_lib.py 的 opt_sse、opt_szse）：date、code、cv、pv、co、po。"""
     d = extra / "lib-extra"
     a = _years(d, "opt_stats_sse")
     rows = []
@@ -130,9 +213,36 @@ def option_pcr(extra: Path, cal: pd.DatetimeIndex) -> pd.DataFrame:
         rows.append(pd.DataFrame({"date": pd.to_datetime(b["date"]), "code": "159919",
                                   "cv": _num(b["认购成交量"]).to_numpy(), "pv": _num(b["认沽成交量"]).to_numpy(),
                                   "co": _num(b["未平仓认购合约数"]).to_numpy(), "po": _num(b["未平仓认沽合约数"]).to_numpy()}))
-    if not rows:
-        return pd.DataFrame(index=cal, columns=["MS-14-01", "MS-14-04", "n_under"], dtype=float)
-    x = pd.concat(rows).drop_duplicates(["date", "code"], keep="last")
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
+PCR_UNDERS = {"SSE": ["510050", "510300"], "SZSE": ["159919"]}
+
+
+def _opt_stats_p2(q: Path) -> pd.DataFrame:
+    """tushare 逐合约日线按标的、认购认沽汇总：date、code（标的）、cv、pv（成交量，张）、co、po（持仓量，张）。"""
+    rows = []
+    for ex, unders in PCR_UNDERS.items():
+        bp = q / "opt_basic" / f"opt_basic_{ex}.parquet"
+        ps = sorted((q / "opt_daily").glob(f"opt_daily_{ex}_[0-9][0-9][0-9][0-9].parquet"))
+        if not bp.exists() or not ps:
+            continue
+        b = pd.read_parquet(bp, columns=["ts_code", "opt_code", "call_put"])
+        b["under"] = b["opt_code"].astype(str).str.extract(r"(\d{6})")[0]
+        b = b[b["under"].isin(unders)]
+        d = pd.concat([pd.read_parquet(p, columns=["ts_code", "trade_date", "vol", "oi"]) for p in ps], ignore_index=True)
+        d = d.merge(b[["ts_code", "under", "call_put"]], on="ts_code", how="inner")
+        g = d.groupby(["trade_date", "under", "call_put"])[["vol", "oi"]].sum(min_count=1).unstack("call_put")
+        if g.empty:
+            continue
+        rows.append(pd.DataFrame({"date": pd.to_datetime(g.index.get_level_values(0).astype(str), format="%Y%m%d"),
+                                  "code": g.index.get_level_values(1), "cv": g[("vol", "C")].to_numpy(), "pv": g[("vol", "P")].to_numpy(),
+                                  "co": g[("oi", "C")].to_numpy(), "po": g[("oi", "P")].to_numpy()}))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
+def _pcr(x: pd.DataFrame, cal: pd.DatetimeIndex) -> pd.DataFrame:
+    x = x.drop_duplicates(["date", "code"], keep="last")
     g = x.groupby("date")[["cv", "pv", "co", "po"]].sum(min_count=1)
     n = x.groupby("date")["code"].nunique()
     o = pd.DataFrame(index=cal)
@@ -144,8 +254,10 @@ def option_pcr(extra: Path, cal: pd.DatetimeIndex) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- 期指基差（MS-16）
 def cffex_daily(extra: Path) -> tuple[pd.DataFrame, str]:
-    """股指期货逐合约日线（symbol, date, close）。12-08 起用 tushare fut_daily（ts_code 如 IF2212.CFX）；没有时退回 akshare 抓的 lib-extra/cffex。"""
-    p = extra / "tushare" / "raw" / "fut_daily_cffex.parquet"
+    """股指期货逐合约日线（symbol, date, close）。12-08 起用 tushare fut_daily（ts_code 如 IF2212.CFX）；没有时退回 akshare 抓的 lib-extra/cffex。
+    12-14 起有 p2-raw 时读 p2-raw/tushare/fut_daily/fut_daily_CFFEX.parquet（同一接口，每天增量）。"""
+    q = p2(extra)
+    p = q / "fut_daily" / "fut_daily_CFFEX.parquet" if q is not None else extra / "tushare" / "raw" / "fut_daily_cffex.parquet"
     if p.exists():
         x = pd.read_parquet(p, columns=["ts_code", "trade_date", "close"])
         return pd.DataFrame({"symbol": x["ts_code"].astype(str).str.split(".").str[0],
@@ -268,12 +380,20 @@ def sw_membership(extra: Path, codes: pd.Index, dates: pd.DatetimeIndex) -> tupl
 
 
 def hs300_members(extra: Path, codes: pd.Index, dates: pd.DatetimeIndex) -> np.ndarray | None:
-    p = extra / "lib-extra" / "raw" / "hs300_members.parquet"
-    if not p.exists():
-        return None
-    x = pd.read_parquet(p)
-    x["code"] = x["code"].astype(str).str.split(".").str[-1]
-    x["date"] = pd.to_datetime(x["date"])
+    """T×N 是否沪深300 成分：按快照日向后沿用。有 p2-raw 时用 tushare index_weight（000300.SH 月度权重表的成分），
+    否则用 lib-extra 里 baostock 每月第一个交易日的快照（12-14 前）。"""
+    q = p2(extra)
+    wp = q / "index_weight" / "index_weight_000300_SH.parquet" if q is not None else None
+    if wp is not None and wp.exists():
+        w = pd.read_parquet(wp, columns=["con_code", "trade_date"])
+        x = pd.DataFrame({"code": w["con_code"].astype(str).str[:6], "date": pd.to_datetime(w["trade_date"].astype(str), format="%Y%m%d")})
+    else:
+        p = extra / "lib-extra" / "raw" / "hs300_members.parquet"
+        if not p.exists():
+            return None
+        x = pd.read_parquet(p)
+        x["code"] = x["code"].astype(str).str.split(".").str[-1]
+        x["date"] = pd.to_datetime(x["date"])
     snaps = sorted(x["date"].unique())
     pos = {c: j for j, c in enumerate(codes)}
     m = np.zeros((len(dates), len(codes)), dtype=bool)

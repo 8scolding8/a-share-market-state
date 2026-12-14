@@ -557,7 +557,9 @@
       + "<div><dt>历史证据</dt><dd>" + esc(icTxt) + (read ? '<span class="ldr-sub">' + esc(read) + "</span>" : "") + "</dd></div>"
       + "<div><dt>两者是否一致</dt><dd>" + esc(dc || "—") + "</dd></div>"
       + '<div><dt>证据星级</dt><dd><span class="pips" role="img" aria-label="证据 ' + stars + ' 星（共 3 星）" title="证据 ' + stars + ' 星（共 3 星）">'
-      + [0, 1, 2].map(function (i) { return "<i" + (i < stars ? ' class="on"' : "") + "></i>"; }).join("") + "</span>" + checksHtml(res) + "</dd></div>"
+      + [0, 1, 2].map(function (i) { return "<i" + (i < stars ? ' class="on"' : "") + "></i>"; }).join("") + "</span>" + checksHtml(res)
+      // 用户 12-14 定：两端分档 bootstrap 每周算，其余每天算；两者截至日不同时写明
+      + (IDX.boot_asof && IDX.boot_asof !== IDX.asof ? '<span class="ldr-sub">两端分档检验统计截至 ' + esc(IDX.boot_asof) + "（每周重算），其余截至 " + esc(IDX.asof) + "</span>" : "") + "</dd></div>"
       + "</dl></section>";
   }
   function tableHtml(res, kNow, labels) {

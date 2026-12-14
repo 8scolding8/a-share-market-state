@@ -20,7 +20,7 @@ from ..lib import evidence as EV
 from .charts import spark_svg
 from .fmt import E, num, tip
 from .icons import icon
-from .lib_payload import DEFAULT, counts
+from .lib_payload import DEFAULT, boot_note, counts
 
 VID = "lib"
 
@@ -282,7 +282,7 @@ def view_lib(lib, cards: list[dict], asof: str, header, n: str = "") -> str:
     """header：views.view_header（同一个页头组件）；n：页码，空串时页头不写编号（用户 12-09 分四块后，三级指标一块不编号）。"""
     k = counts(cards, _key())
     desc = (f'P0-1 最终版的 {k["n"]} 个独立指标（共 {k["rows"]} 行，含复用），分类和顺序照表。卡片写读数、分位和这一档之后'
-            f'{EV.TARGETS[DEFAULT[0]]}的走势；点开看历史证据和公式。')
+            f'{EV.TARGETS[DEFAULT[0]]}的走势；点开看历史证据和公式。' + boot_note(lib))
     empty = ('<div class="lb-empty" id="lib-empty" hidden><p>没有匹配的指标</p>'
              '<button type="button" class="lb-clr" data-clear>清除筛选</button></div>')
     return (f'<section class="view view-lib" id="{VID}" data-title="三级指标" aria-labelledby="h-{VID}">'

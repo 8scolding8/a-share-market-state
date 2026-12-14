@@ -9,7 +9,9 @@
   opt_szse    深交所期权分品种每日统计（option_daily_stats_szse，2019-12-23 起）             → MS-14（159919）
   hs300       沪深300 成分股（baostock query_hs300_stocks，每月第一个交易日）                → MS-36-14
   cffex       中金所每日全部股指期货合约行情（get_futures_daily，2015-01-05 起）            → MS-16
-输出：<out>/raw/...（原样），截止 2026-12-01。
+输出：<out>/raw/...（原样），截止 --end。csi_style、sw_style 每次整段重取，但只追加不覆盖（旧文件里这次没取到的日子留着）。
+12-14 起 hs300、cffex 改由 tushare 原始层（p2-raw 的 index_weight、fut_daily）提供，scripts/update.py 只跑
+opt_sse、opt_szse（持仓量 PCR）、csi_style、sw_style、sw_l1、sw_clf 这几个 tushare 没有的。
 用法：python -I -X utf8 fetch_lib.py --data <市场状态数据目录> --out <输出目录> --stage <名字>
 """
 from __future__ import annotations
@@ -140,7 +142,7 @@ def stage_csi_style(data, out):
         log(c, len(x), x["日期"].min(), x["日期"].max())
         time.sleep(0.5)
     df = _cap(pd.concat(parts, ignore_index=True), "日期")
-    df.astype({c: str for c in df.columns if df[c].dtype == object}).to_parquet(out / "raw" / "csi_style.parquet", index=False)
+    _append_only(out / "raw" / "csi_style.parquet", df.astype({c: str for c in df.columns if df[c].dtype == object}), "code")
 
 
 def stage_sw_style(data, out):
@@ -151,7 +153,21 @@ def stage_sw_style(data, out):
         parts.append(x)
         log(c, len(x), x["日期"].min(), x["日期"].max())
         time.sleep(0.5)
-    _cap(pd.concat(parts, ignore_index=True), "日期").to_parquet(out / "raw" / "sw_style.parquet", index=False)
+    _append_only(out / "raw" / "sw_style.parquet", _cap(pd.concat(parts, ignore_index=True), "日期"), "代码")
+
+
+def _append_only(p: Path, new: pd.DataFrame, code_col: str) -> None:
+    """整段重取的表只追加不覆盖：旧文件里有、这次没取到的（代码, 日期）行留着，两边都有的以这次为准。
+    12-14 sw_style 整份覆盖丢过 12-02、12-04（公开接口只回溯约 4 年，而且偶尔漏日子）。"""
+    def norm(x):
+        return x.assign(**{code_col: x[code_col].astype(str), "日期": pd.to_datetime(x["日期"]).dt.strftime("%Y-%m-%d")})
+    new = norm(new)
+    if p.exists():
+        old = norm(pd.read_parquet(p))
+        keep = old.merge(new[[code_col, "日期"]], on=[code_col, "日期"], how="left", indicator=True)["_merge"].eq("left_only").to_numpy()
+        log(p.stem, "旧文件保留", int(keep.sum()), "行（这次没取到）")
+        new = pd.concat([old[keep], new], ignore_index=True)
+    new.sort_values([code_col, "日期"]).to_parquet(p, index=False)
 
 
 def stage_sw_l1(data, out):

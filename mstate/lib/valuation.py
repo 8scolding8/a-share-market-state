@@ -39,12 +39,25 @@ def hist_dir(extra: Path) -> Path:
     return Path(extra) / "hist-ts" / "raw"
 
 
+def _p2(extra: Path) -> Path | None:
+    """12-14 起：有新原始层 p2-raw/tushare 时，每日指标、财报、GDP 都从那里读（同一批接口，mstate collect 每天增量更新）。"""
+    from .extra import p2
+    return p2(extra)
+
+
 def _read_fin(extra: Path, name: str) -> pd.DataFrame:
+    q = _p2(extra)
+    if q is not None:
+        return pd.read_parquet(q / name.removesuffix(".parquet") / name)
     ps = [p for p in (raw_dir(extra) / "fin" / name, hist_dir(extra) / "fin" / name) if p.exists()]
     return pd.concat([pd.read_parquet(p) for p in ps], ignore_index=True)
 
 
 def available(extra: Path) -> bool:
+    q = _p2(extra)
+    if q is not None:
+        return (q / "income_vip" / "income_vip.parquet").exists() and (q / "balancesheet_vip" / "balancesheet_vip.parquet").exists() \
+            and any((q / "daily_basic").glob("daily_basic_2*.parquet"))
     r = raw_dir(extra)
     return (r / "fin" / "income_vip.parquet").exists() and (r / "fin" / "balancesheet_vip.parquet").exists() \
         and any((r / "daily_basic").glob("2*.parquet"))
@@ -61,9 +74,13 @@ def _ymd(s: pd.Series) -> pd.Series:
 # ---------------------------------------------------------------- 个股每日总市值、股息率
 def daily_panel(extra: Path, dates: pd.DatetimeIndex, codes: pd.Index) -> tuple[np.ndarray | None, np.ndarray | None, dict]:
     """T×N 的总市值（元）和股息率 TTM（%）。"""
-    ds = (raw_dir(extra) / "daily_basic", hist_dir(extra) / "daily_basic")
-    parts = [pd.read_parquet(p, columns=["ts_code", "trade_date", "total_mv", "dv_ttm"])
-             for y in range(dates[0].year, dates[-1].year + 1) for d in ds if (p := d / f"{y}.parquet").exists()]
+    q = _p2(extra)
+    if q is not None:
+        files = [q / "daily_basic" / f"daily_basic_{y}.parquet" for y in range(dates[0].year, dates[-1].year + 1)]
+    else:
+        ds = (raw_dir(extra) / "daily_basic", hist_dir(extra) / "daily_basic")
+        files = [d / f"{y}.parquet" for y in range(dates[0].year, dates[-1].year + 1) for d in ds]
+    parts = [pd.read_parquet(p, columns=["ts_code", "trade_date", "total_mv", "dv_ttm"]) for p in files if p.exists()]
     if not parts:
         return None, None, {"error": "缺 daily_basic"}
     x = pd.concat(parts, ignore_index=True)
