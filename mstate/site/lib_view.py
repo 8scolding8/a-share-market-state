@@ -150,13 +150,14 @@ def pmap_html(cards: list[dict], l2: list[dict]) -> str:
     idx = l1_index(l2)
     for g, cs in _groups(cards, l2):
         dims.setdefault(g["dim"], []).append((g, cs))
-    rows = []
+    rows, thin = [], False
     for dim, groups in dims.items():
         gs = []
         for g, cs in groups:
             sq = []
             for c in cs:
                 f = c["facts"].get(_key(), {}) if not c["pending"] else {}
+                thin = thin or f.get("hot") == "thin"
                 if c["pending"]:
                     cls, h, tip = "pm-na", 0, _na(c)
                 elif c["pos"] is None:
@@ -173,7 +174,9 @@ def pmap_html(cards: list[dict], l2: list[dict]) -> str:
         rows.append(f'<div class="pm-r"><span class="pm-d">{E(dim)}</span><span class="pm-gs">{"".join(gs)}</span></div>')
     legend = ('<p class="pm-lg" aria-hidden="true"><span><i class="pm-s" style="--h:15%"></i><i class="pm-s" style="--h:55%"></i>'
               '<i class="pm-s" style="--h:90%"></i>竖条高度 = 分位</span><span><i class="pm-s pm-hot" style="--h:3%"></i>极端档</span>'
-              '<span><i class="pm-s pm-thin" style="--h:97%"></i>极端 · 样本少</span><span><i class="pm-s pm-lab"></i>取值类</span>'
+              # 「极端 · 样本少」只在地图上真有这种格时列出（12-14 更新到 12-11 后一格都没有；图例照列会让「样本少」只出现在 aria-hidden 的图例里）
+              + ('<span><i class="pm-s pm-thin" style="--h:97%"></i>极端 · 样本少</span>' if thin else "")
+              + '<span><i class="pm-s pm-lab"></i>取值类</span>'
               f'<span><i class="pm-s pm-na"></i>待接入{" · 补抓中" if any(c["status"] == "fetching" for c in cards) else ""}</span></p>')
     return (f'<figure class="pm" aria-labelledby="pm-h"><figcaption id="pm-h" class="pm-t">分位地图'
             f'<span class="pm-n">{len(cards)} 格 · 按二级排列</span></figcaption>'

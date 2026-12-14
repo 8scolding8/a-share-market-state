@@ -20,7 +20,7 @@ from ..pct import rolling_pct
 from . import extra as X
 from . import user_files as U
 from . import valuation as V
-from .iv import iv30, load_risk, load_user, load_user_contracts
+from .iv import iv30, load_risk, load_ts_contracts, load_user, load_user_contracts
 
 END = X.END
 MICRO_N = 400
@@ -613,6 +613,12 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
     risk, uinfo = load_user_contracts(extra)   # 12-08 起：用户提供的合约级 IV；没有时退回上交所公布值
     src = "user_contracts"
     info["iv_user_contracts"] = uinfo
+    if len(risk):   # 用户 12-14：iFinD 文件以后的日子接 tushare 收盘价反推的合约 IV（替代口径）
+        tsr, tinfo = load_ts_contracts(extra, uinfo.get("last"))
+        if len(tsr):
+            risk = pd.concat([risk, tsr], ignore_index=True)
+            src = "user_contracts+ts_contracts"
+            info["iv_ts_contracts"] = tinfo
     if not len(risk):
         risk, src = load_risk(extra), "sse_risk"
     user = load_user(extra)

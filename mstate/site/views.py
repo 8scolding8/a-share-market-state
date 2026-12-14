@@ -1187,7 +1187,10 @@ def iv_row(ctx: Ctx, mb) -> str:
             ("各品种", "；".join(parts) + (f"；{'、'.join(miss)} 截止日没有分位" if miss else "")),
             ("起止", iv_starts(ctx)),
             ("数据来源", E(ctx.info.get("iv_source", "")))]
-    return _row("IV 分位", f"{len(av)} 个品种", pv_bar(r["iv"], mb), pct(r["iv"], 1), more,
+    from ..bridge import iv_is_substitute
+    # iFinD 文件以后接 tushare 反推（用户 12-14 定）：标签露在行上，不只写在收起的「数据来源」里（test_words 的防误读标签规则）
+    sub = '<span class="tag-q">替代口径</span>' if iv_is_substitute(ctx.info) else ""
+    return _row("IV 分位", f"{sub}{len(av)} 个品种", pv_bar(r["iv"], mb), pct(r["iv"], 1), more,
                 rid="si-iv", trail=_trail(ctx, "iv", 0, 1, list(mb), lambda v: pct(v, 1)))
 
 

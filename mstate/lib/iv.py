@@ -10,9 +10,13 @@
   （由期权收盘价反推，qe/data/iv-user/user_contracts.parquet，由作业 20261208-24 从
   《A股ETF期权_合约级日频隐含波动率_2015-2026.csv》原样转存）。没有这份文件时退回上交所「期权风险指标」公布值（load_risk）；
   上交所公布值已抓的部分（2015-02 至 2021-06）用来核对。
+- iFinD 文件以后的日子（用户 2026-12-14：「这 4 天用 tushare 反推」）：接 scripts/build_iv_ts.py 由 tushare 期权日线
+  收盘价反推的合约 IV（qe/data/iv-ts/ts_contracts.parquet，替代口径），只取 iFinD 最后一天以后的日子（load_ts_contracts）。
 """
 from __future__ import annotations
 
+import contextlib
+import json
 import math
 import re
 from pathlib import Path
@@ -54,6 +58,29 @@ def load_user_contracts(extra: Path, unders=UNDERS) -> tuple[pd.DataFrame, dict]
             "last": str(pd.Timestamp(x["date"].max()).date()) if len(x) else None}
     x = x[x["std"] & (x["iv"] > 0)].copy()
     x["date"] = pd.to_datetime(x["date"])
+    x["exp"] = pd.to_datetime(x["exp"])
+    x["ym"] = x["exp"].dt.year * 100 + x["exp"].dt.month
+    return x[["date", "under", "cp", "ym", "strike", "iv", "exp"]].reset_index(drop=True), info
+
+
+def load_ts_contracts(extra: Path, after, unders=UNDERS) -> tuple[pd.DataFrame, dict]:
+    """tushare 期权收盘价反推的合约级 IV（iv-ts/ts_contracts.parquet），只取 after（iFinD 最后一天）以后的日子；列同 load_user_contracts。"""
+    p = extra / "iv-ts" / "ts_contracts.parquet"
+    if not p.exists() or after is None:
+        return pd.DataFrame(), {}
+    x = pd.read_parquet(p, columns=["date", "under", "cp", "strike", "exp", "iv", "std"])
+    x["date"] = pd.to_datetime(x["date"])
+    x = x[x["under"].isin(unders) & (x["date"] > pd.Timestamp(after))]
+    if not len(x):
+        return pd.DataFrame(), {}
+    meta = {}
+    with contextlib.suppress(OSError, ValueError):
+        meta = json.loads((p.parent / "ts_contracts_info.json").read_text("utf-8"))
+    info = {"source": meta.get("source", "tushare 期权日线收盘价反推的合约级 IV（替代口径）"), "method": meta.get("method", ""),
+            "after": str(pd.Timestamp(after).date()), "rows": int(len(x)), "nonstd_rows_dropped": int((~x["std"]).sum()),
+            "iv_missing_rows": int((~(x["iv"] > 0)).sum()), "first": str(x["date"].min().date()), "last": str(x["date"].max().date()),
+            "overlap_iv30": meta.get("overlap_iv30")}
+    x = x[x["std"] & (x["iv"] > 0)].copy()
     x["exp"] = pd.to_datetime(x["exp"])
     x["ym"] = x["exp"].dt.year * 100 + x["exp"].dt.month
     return x[["date", "under", "cp", "ym", "strike", "iv", "exp"]].reset_index(drop=True), info

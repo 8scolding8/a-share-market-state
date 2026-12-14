@@ -66,9 +66,21 @@ items:
   MS-14-01: {unit: mult, source: 上交所、深交所期权每日统计（510050、510300、159919）, note: 2019-12-23 以前只有 50ETF 期权（P0-1 已写明）}
   MS-14-02: {unit: mult, source: 上交所、深交所期权每日统计}
   MS-14-04: {unit: mult, source: 上交所、深交所期权每日统计, note: 2019-12-23 以前只有 50ETF 期权（P0-1 已写明）}
-  MS-15-01: {unit: vol, source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推）、300ETF 日线；2019-12-23 起, note: 30 日平值按 P0-1 公式由合约 IV 插值；合约 IV 取文件原值，没有自己反算；分红调整后的非标准合约不用（调整前仍计入）}
-  MS-15-02: {unit: vol, source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推）、50ETF 日线；2015-02-09 起, note: 同 MS-15-01}
-  MS-15-04: {unit: vol, source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推）、500ETF 日线；2022-09-19 起, note: 同 MS-15-01}
+  MS-15-01:
+    unit: vol
+    status: substitute
+    source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推，到 2026-12-07）；2026-12-08 起 tushare 期权日线收盘价反推；300ETF 日线；2019-12-23 起
+    note: 30 日平值按 P0-1 公式由合约 IV 插值。iFinD 部分取文件原值；iFinD 文件以后的日子用户 12-14 定用 tushare 期权收盘价反推（Black-Scholes，不计分红，r 取 Shibor 3 个月，期限按自然日 / 365），与 iFinD 重叠期（2024-01 至 2026-12-07）比，30 日平值 IV 中位数高约 0.3 个百分点。分红调整后的非标准合约不用（调整前仍计入）
+  MS-15-02:
+    unit: vol
+    status: substitute
+    source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推，到 2026-12-07）；2026-12-08 起 tushare 期权日线收盘价反推；50ETF 日线；2015-02-09 起
+    note: 同 MS-15-01
+  MS-15-04:
+    unit: vol
+    status: substitute
+    source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推，到 2026-12-07）；2026-12-08 起 tushare 期权日线收盘价反推；500ETF 日线；2022-09-19 起
+    note: 同 MS-15-01
   MS-16-01: {unit: ret, source: tushare 中金所期货逐合约日线、沪深300日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
   MS-16-02: {unit: ret, source: tushare 中金所期货逐合约日线、上证50日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
   MS-16-03: {unit: ret, source: tushare 中金所期货逐合约日线、中证500日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
@@ -222,4 +234,4 @@ items:
   OS-13-01: {unit: count, source: 个股日线}
   OS-13-02: {unit: share, source: 个股日线}
   OS-13-03: {unit: label, source: 个股日线（最高价、收盘价）}
-  OS-14-01: {unit: label, source: 同 MS-15-02、MS-11-01}
+  OS-14-01: {unit: label, status: substitute, source: 同 MS-15-02、MS-11-01, note: 用到 MS-15-02 的 IV，2026-12-08 起是 tushare 期权收盘价反推（同 MS-15-01 说明）}
