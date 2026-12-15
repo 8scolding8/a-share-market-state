@@ -16,7 +16,8 @@ from .compute import END, compute_lib
 from .lppl import os_06_01
 
 AUX = ["WA", "EW", "AD", "N_U", "N_UL", "MICRO", "A", "FMV", "D", "DM", "PB_HS300", "ETF_FLOW", "PCR_N_UNDER", "SW_N_IND",
-       "MS-15-01_user", "MS-15-02_user", "MS-15-04_user", "touch_n", "break_n", "DY_A", "PE_CSI"]
+       "MS-15-01_user", "MS-15-02_user", "MS-15-04_user", "touch_n", "break_n", "DY_A", "PE_CSI",
+       "SWB_周期", "SWB_金融地产", "SWB_先进制造", "SWB_科技TMT", "SWB_消费", "SWB_医药医疗"]   # 6 个板块日收益（MS-35-02/11，12-15 起）
 
 
 def _jd(o):

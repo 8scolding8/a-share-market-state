@@ -5,9 +5,10 @@
   F2 MS-01-03  分位 97.2%、这一档只有 2 次                          → 极端但样本少
   F3 MS-02-01  多头排列                                             → 不是触发型取值，安静
   F4 OS-11-01  确认、4 次                                           → 触发（需要注意）
-  F5 MS-20-02  待接入                                               → 不出任何读数
-  F6 MS-20-01  替代口径、分位 45%                                    → 安静，标「替代口径」
-  F7 MS-21-03  部分覆盖、数据到 2024-08-16                           → 标「数据到 2024-08-16」，没有当前档
+  F5 MS-31-01  待接入                                               → 不出任何读数
+  F6 MS-15-01  替代口径、分位 45%                                    → 安静，标「替代口径」
+  F7 MS-21-01  部分覆盖、数据到 2024-08-16                           → 标「数据到 2024-08-16」，没有当前档
+  （12-15 P0-1 删了原来的 F5 MS-20-02、F6 MS-20-01、F7 MS-21-03，换成同类状态的这三个，预期不变）
   F8 OS-01-17  复用 MS-03-01                                        → 跟着 F1 需要注意，但页头只按独立指标计数
   F9 MS-30-01  兴证股债性价比 3.0 分位数 0.03（替代口径，12-10 起用户文件）、3 次 → 极端档（需要注意）
 预期：页头「极端档」3（低端 2 · 高端 0 · 触发 1）；替代 · 部分覆盖 3；待接入 1；独立指标 8、共 9 行；
@@ -32,7 +33,7 @@ from mstate.site import lib_view as LV
 from mstate.site.views import view_header
 
 ROOT = Path(__file__).resolve().parents[1]
-PENDING = {"MS-20-02", "MS-25-01", "MS-25-04", "MS-26-01", "MS-31-01"}   # MS-27-03/04 12-08 起由 tushare 数据计算
+PENDING = {"MS-31-01"}   # MS-27-03/04 12-08 起由 tushare 数据计算；MS-20-02、MS-25-01/04、MS-26-01 P0-1 12-15 版删除
 
 
 # ---------------------------------------------------------------------- P0-1 目录
@@ -40,12 +41,14 @@ def test_catalog_shape_follows_p01():
     cat = C.catalog()
     items = C.items()
     codes = [it["code"] for it in items]
-    assert len(items) == 153 and len(set(codes)) == 153
+    assert len(items) == 147 and len(set(codes)) == 147            # 12-15 版：删 6 个（原 153）
     reuse = [it for it in items if it.get("reuse_of")]
-    assert len(reuse) == 15 and len(C.independent()) == 138
+    assert len(reuse) == 15 and len(C.independent()) == 132
     ind = {it["code"] for it in C.independent()}
     assert all(it["reuse_of"] in ind for it in reuse)              # 复用只指向独立指标
-    assert len(cat["l2"]) == 47 and {g["dim"] for g in cat["l2"]} == {"市场状态", "超跌反弹"}
+    assert len(cat["l2"]) == 44 and {g["dim"] for g in cat["l2"]} == {"市场状态", "超跌反弹"}   # 删 MS-20、MS-25、MS-26（原 47）
+    gone = {"MS-20-01", "MS-20-02", "MS-21-03", "MS-25-01", "MS-25-04", "MS-26-01"}
+    assert not gone & set(codes) and not gone & set(C.status()["items"])
     assert len({g["l1"] for g in cat["l2"]}) == 9
     # 同一个二级的行连在一起，二级的先后与 l2 表一致（页面按这个顺序分组）
     seen = []
@@ -61,7 +64,7 @@ def test_catalog_shape_follows_p01():
         assert it["unit"] == st[it["reuse_of"]]["unit"]
 
 
-XLSX = ROOT.parent / "择时指标体系搭建任务" / "P0-1" / "P0-1_最终版.xlsx"
+XLSX = ROOT.parent / "择时指标体系搭建任务" / "P0-1" / "P0-1_最终版_12-15.xlsx"
 
 
 @pytest.mark.skipif(not XLSX.exists(), reason="本机没有 P0-1 最终版 xlsx")
@@ -113,7 +116,7 @@ def test_fact_text():
 
 
 # ---------------------------------------------------------------------- 固定测试数据
-FIX = {"MS-01-03", "MS-02-01", "MS-03-01", "MS-20-02", "MS-21-03", "MS-30-01", "MS-20-01", "OS-01-17", "OS-11-01"}
+FIX = {"MS-01-03", "MS-02-01", "MS-03-01", "MS-31-01", "MS-21-01", "MS-30-01", "MS-15-01", "OS-01-17", "OS-11-01"}
 ASOF = "2026-12-01"
 
 
@@ -146,26 +149,26 @@ def lib():
     vals["MS-01-03"] = 0.05 * np.cos(t / 29.0)
     vals["MS-02-01"] = np.sign(wave)
     vals["OS-11-01"] = (t % 97 == 0).astype(float)
-    vals["MS-20-01"] = 2.0 + 0.3 * wave
-    vals["MS-21-03"] = np.where(cal <= pd.Timestamp("2024-08-16"), 0.06 + 0.01 * wave, np.nan)
+    vals["MS-15-01"] = 0.2 + 0.03 * wave
+    vals["MS-21-01"] = np.where(cal <= pd.Timestamp("2024-08-16"), 60 + 10 * wave, np.nan)
     vals["MS-30-01"] = 0.5 + 0.45 * wave
-    vals.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-02-01", "OS-11-01", "MS-20-01", "MS-30-01"]] = [-0.18, 0.12, 1.0, 1.0, 1.85, 0.03]
+    vals.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-02-01", "OS-11-01", "MS-15-01", "MS-30-01"]] = [-0.18, 0.12, 1.0, 1.0, 0.185, 0.03]
     pc = pd.DataFrame(index=cal)
-    for c in ("MS-03-01", "MS-01-03", "MS-20-01", "MS-21-03"):
+    for c in ("MS-03-01", "MS-01-03", "MS-15-01", "MS-21-01"):
         pc[c] = vals[c].rank(pct=True)
-    pc.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-20-01"]] = [0.031, 0.972, 0.45]
+    pc.loc[cal[-1], ["MS-03-01", "MS-01-03", "MS-15-01"]] = [0.031, 0.972, 0.45]
     B = EV.BUCKET_CN
     ev = {"indicators": {
         "MS-03-01": _ind("pct", B, _now(0, 6, 0.71, 0.53, 2, B[0])),
         "MS-01-03": _ind("pct", B, _now(6, 2, 0.40, 0.53, 1, B[6])),
         "MS-02-01": _ind("label", ["空头排列", "其他", "多头排列"], _now(2, 9, 0.58, 0.53, 0, "多头排列")),
         "OS-11-01": _ind("label", ["未确认", "确认"], _now(1, 4, 0.75, 0.53, 1, "确认")),
-        "MS-20-01": _ind("pct", B, _now(3, 12, 0.52, 0.53, 0, B[3])),
-        "MS-21-03": _ind("pct", B, {"bucket": None}),                 # 最后一档早于截止日 120 天以上：没有当前档
+        "MS-15-01": _ind("pct", B, _now(3, 12, 0.52, 0.53, 0, B[3])),
+        "MS-21-01": _ind("pct", B, {"bucket": None}),                 # 最后一档早于截止日 120 天以上：没有当前档
         "MS-30-01": _ind("value", EV.VALUE_CN, _now(0, 3, 0.80, 0.53, 2, EV.VALUE_CN[0])),
     }, "clusters": {"MS-03-01": [["MS-01-03", 0.81]]},
         "dir_check": {"MS-01-03": {"WA_20": "相反·存疑"}, "OS-01-17": {"WA_20": "一致"}}}
-    meta = {"asof": ASOF, "cover": {"MS-21-03": {"first": "2015-01-05", "last": "2024-08-16", "n": 2000}}}
+    meta = {"asof": ASOF, "cover": {"MS-21-01": {"first": "2015-01-05", "last": "2024-08-16", "n": 2000}}}
     return LP.Lib(items, l2, vals, pc, ev, meta, v31={"MS-03-01"})
 
 
@@ -190,11 +193,11 @@ def test_attention_rules(cards):
     assert by["MS-02-01"]["hot"] == ""             # 多头排列不是触发型取值
     assert by["OS-11-01"]["hot"] == "hot"          # R2：确认
     assert by["MS-30-01"]["hot"] == "hot"
-    assert by["MS-20-01"]["hot"] == "" and by["MS-20-01"]["status"] == "substitute"
+    assert by["MS-15-01"]["hot"] == "" and by["MS-15-01"]["status"] == "substitute"
     assert by["OS-01-17"]["hot"] == "hot"
-    f7 = by["MS-21-03"]
+    f7 = by["MS-21-01"]
     assert f7["stale"] == "2024-08-16" and f7["facts"]["WA_20"]["k"] is None and f7["hot"] == ""   # R3
-    p = by["MS-20-02"]
+    p = by["MS-31-01"]
     assert p["pending"] and p["value"] == "—" and p["facts"] == {} and p["spark"] == []            # R5：待接入不出读数
     assert abs(by["MS-30-01"]["pos"] - 0.03) < 1e-9 and by["MS-30-01"]["status"] == "substitute"   # 0–1 取值直接定位
     assert by["MS-01-03"]["facts"]["WA_20"]["dir_check"] == "相反·存疑"
@@ -214,11 +217,11 @@ def test_view_has_every_code_once_and_quiet_pending(lib, cards):
     for c in FIX:
         assert h.count(f'id="lib/{c}"') == 1
         assert h.count(f'href="#lib/{c}"') == 2                      # 卡片一处、分位地图一处
-    pend = re.search(r'<li id="lib/MS-20-02".*?</a>', h).group(0)   # 卡片正面（不含可展开的公式原文）
+    pend = re.search(r'<li id="lib/MS-31-01".*?</a>', h).group(0)   # 卡片正面（不含可展开的公式原文）
     assert "lc-v" not in pend and "分位" not in pend and "data-fact" not in pend and "待接入" in pend
     assert 'class="lc is-hot"' in h and h.count('class="lc is-hot"') == 4   # F1、F4、F8、F9
     assert 'class="lb-kc is-hot" data-k="hot"' in h and h.count("is-hot") == 5   # 页头「极端档」格（12-09）
-    stale = re.search(r'<li id="lib/MS-21-03".*?</li>', h).group(0)
+    stale = re.search(r'<li id="lib/MS-21-01".*?</li>', h).group(0)
     assert "数据到 2024-08-16" in stale and "部分覆盖" in stale
     assert "方向存疑" in re.search(r'<li id="lib/MS-01-03".*?</li>', h).group(0)
     assert "复用 MS-03-01" in re.search(r'<li id="lib/OS-01-17".*?</li>', h).group(0)
@@ -302,7 +305,7 @@ def test_lib_assets_versions_and_payloads(lib, cards, tmp_path):
     assert txt.startswith("window.MSLibIdx=") and txt.endswith(";\n")
     idx = json.loads(txt[len("window.MSLibIdx="):-2])
     assert idx["files"] == files and idx["asof"] == ASOF and set(idx["rows"]) == FIX
-    assert "f" not in idx["rows"]["MS-20-02"]                         # 待接入：没有任何统计
+    assert "f" not in idx["rows"]["MS-31-01"]                         # 待接入：没有任何统计
     assert idx["rows"]["MS-03-01"]["f"]["WA_20"][:6] == [0, 71, 53, 6, 2, 2]
     assert idx["rows"]["OS-01-17"]["src_g"] == "MS-03"
     assert idx["counts"]["WA_20"]["hot"] == 3
@@ -315,7 +318,7 @@ def test_lib_assets_versions_and_payloads(lib, cards, tmp_path):
     g = grp("MS-03")
     assert g["MS-03-01"]["v"][-1] == -0.18 and g["MS-03-01"]["b"][-1] == 0 and g["MS-03-01"]["p"][-1] == 0.031
     assert len(g["MS-03-01"]["v"]) == len(lib.cal) - g["MS-03-01"]["i0"]
-    pend = grp("MS-20")["MS-20-02"]
+    pend = grp("MS-31")["MS-31-01"]
     assert "v" not in pend and "p" not in pend and pend["status"] == "pending" and pend["formula"]
     reu = grp("OS-01")["OS-01-17"]
     assert "v" not in reu and reu["reuse_of"] == "MS-03-01" and reu["src_g"] == "MS-03"
@@ -333,7 +336,7 @@ def test_real_lib_cards_and_page():
     ind = pd.read_parquet(DER / "indicators.parquet")
     lib = LP.load_lib(DER, ind.columns)
     cards = LP.card_models(lib)
-    assert len(cards) == 153 and LP.counts(cards)["n"] == 138
+    assert len(cards) == 147 and LP.counts(cards)["n"] == 132
     h = LV.view_lib(lib, cards, lib.asof, view_header)
     cat = {it["code"]: it for it in C.items()}
     for c in cards:

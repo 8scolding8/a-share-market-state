@@ -292,6 +292,63 @@ def build_series(raw: Path, out: Path, end: str) -> dict:
     return made
 
 
+INSIDER_SRC = "eastmoney/RPT_SHARE_HOLDER_INCREASE；缺均价用 tushare 公告日不复权收盘"
+
+
+def build_insider(raw: Path, supp: Path, out: Path, end: str) -> dict | None:
+    """MS-23-01 股东增减持净额（P0-1 12-15 版，用户 12-15 定）：东方财富明细逐条（scripts/update_collect.py insider 存的
+    <supp>/raw/insider_em.parquet）→ series/insider_net_amount.parquet（按变动公告日所在交易日汇总，元）。
+    - 金额 = 变动股数（万股 ×1e4）× 成交均价 × (增持 +1 / 减持 −1)；明细没有均价（或 ≤ 0）时用变动公告日该股不复权收盘价
+      （panel/close；公告日不是交易日或当天停牌的，用此前最近一个有收盘价的交易日）。旧任务用明细里的 CLOSE_PRICE，
+      那是变动截止日附近的收盘价，不是公告日的（12-15 逐行核对）。
+    - 只算沪深 A 股（看板口径不含北交所，panel 里也没有北交所收盘价）；周末、节假日的公告计入下一个交易日（旧任务直接丢掉）。
+    - 覆盖期：2015 年第一个交易日到明细的截止日（insider_em.json 的 cut）与 end 中较早的一天，其间没有公告的交易日记 0。
+    没有明细文件时返回 None（退回从 --supp 复制旧任务的汇总序列）。"""
+    p = supp / "raw" / "insider_em.parquet"
+    if not p.exists():
+        return None
+    meta = json.loads(p.with_suffix(".json").read_text("utf-8")) if p.with_suffix(".json").exists() else {}
+    x = pd.read_parquet(p)
+    st = {"rows": len(x)}
+    x = x.assign(code=x["SECURITY_CODE"].astype(str).str.zfill(6), nd=pd.to_datetime(x["NOTICE_DATE"]).dt.normalize(),
+                 n=pd.to_numeric(x["CHANGE_NUM"], errors="coerce") * 1e4,
+                 avg=pd.to_numeric(x["TRADE_AVERAGE_PRICE"], errors="coerce"))
+    a_sh = x["code"].str.match(A_SHARE.pattern)
+    st["rows_not_a_share"] = int((~a_sh).sum())
+    sign = x["DIRECTION"].map({"增持": 1.0, "减持": -1.0})
+    st["rows_bad_direction"] = int(sign.isna().sum())
+    st["rows_no_change_num"] = int(x["n"].isna().sum())
+    x = x[a_sh & sign.notna() & x["n"].notna()].assign(sign=sign)
+    cal = _next_open(raw)
+    cal = pd.DatetimeIndex(cal.index.append(pd.DatetimeIndex([cal.iloc[-1]])))   # 全部开市日
+    close = pd.read_parquet(out / "panel" / "close.parquet")
+    close = close.loc[close.index >= x["nd"].min() - pd.Timedelta(days=60)].astype("float64").ffill()
+    ci = close.columns.get_indexer(x["code"])
+    ri = close.index.searchsorted(x["nd"].to_numpy(), side="right") - 1
+    ok = (ci >= 0) & (ri >= 0)
+    c_on = np.full(len(x), np.nan)
+    c_on[ok] = close.to_numpy()[ri[ok], ci[ok]]
+    del close
+    use_avg = x["avg"].notna() & (x["avg"] > 0)
+    px = np.where(use_avg, x["avg"], c_on)
+    st["price_avg"] = int(use_avg.sum())
+    st["price_close_on_notice"] = int((~use_avg & ~np.isnan(c_on)).sum())
+    st["rows_no_price"] = int(np.isnan(px).sum())
+    amt = x["n"].to_numpy() * px * x["sign"].to_numpy()
+    td = cal[cal.searchsorted(x["nd"].to_numpy(), side="left").clip(max=len(cal) - 1)]
+    st["rows_moved_to_next_trading_day"] = int((td != x["nd"].to_numpy()).sum())
+    daily = pd.Series(amt, index=td).dropna().groupby(level=0).sum()
+    last = min(pd.Timestamp(meta["cut"]) if meta.get("cut") else daily.index.max(), pd.Timestamp(end))
+    days = cal[(cal >= pd.Timestamp("2015-01-01")) & (cal <= last)]
+    daily = daily.reindex(days, fill_value=0.0)
+    s = pd.DataFrame({"period_end": days, "release_date": days, "value": daily.to_numpy(),
+                      "fetched_at": pd.to_datetime(meta.get("fetched_utc")), "source": INSIDER_SRC})
+    _write(s, out / "series" / "insider_net_amount.parquet", index=False)
+    st["range"] = [str(days.min().date()), str(days.max().date()), len(s)]
+    st["cut"] = meta.get("cut")
+    return st
+
+
 def copy_supp(supp: Path, out: Path, made_series: dict, made_bars: dict) -> dict:
     """tushare 没有或口径对不上的序列、日线：从补充来源目录原样复制（文件内容不动）。"""
     got = {"series": [], "bars": []}
@@ -321,7 +378,13 @@ def build(raw: Path, out: Path, supp: Path | None, end: str | None = None, full:
     log(f"日线 {len(rep['bars']['tushare'])} 个（tushare）")
     rep["series"] = build_series(raw, out, end)
     if supp is not None:
-        rep["supp"] = copy_supp(Path(supp), out, rep["series"], rep["bars"]["tushare"])
+        ins = build_insider(raw, Path(supp), out, end)
+        if ins is not None:
+            rep["insider"] = ins
+            log(f"股东增减持（MS-23-01）明细 {ins['rows']} 行，缺均价用公告日收盘 {ins['price_close_on_notice']} 行，"
+                f"无价 {ins['rows_no_price']} 行，{ins['range'][0]}～{ins['range'][1]}")
+        made = {**rep["series"], **({"insider_net_amount": ins["range"]} if ins is not None else {})}
+        rep["supp"] = copy_supp(Path(supp), out, made, rep["bars"]["tushare"])
         log(f"补充来源复制：序列 {len(rep['supp']['series'])} 个、日线 {len(rep['supp']['bars'])} 个")
     src = {"built_utc": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M:%S"), "end": end,
            "panel": "tushare daily（不复权收盘、交易所前收盘、成交额 千元×1000、最高价）+ daily_basic（换手率%）",
@@ -330,6 +393,8 @@ def build(raw: Path, out: Path, supp: Path | None, end: str | None = None, full:
            "pb": "tushare daily_basic pb", "pe": "tushare daily_basic pe_ttm", "meta": "tushare stock_basic（L/P/D）",
            "bars_tushare": sorted(rep["bars"]["tushare"]), "series_tushare": sorted(rep["series"]),
            "series_supp": rep.get("supp", {}).get("series", []), "bars_supp": rep.get("supp", {}).get("bars", [])}
+    if rep.get("insider"):
+        src["insider_net_amount"] = INSIDER_SRC
     (out / "source.json").write_text(json.dumps(src, ensure_ascii=False, indent=1), "utf-8")
     rep["seconds"] = round(time.time() - t0, 1)
     (out / "build_report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=str), "utf-8")

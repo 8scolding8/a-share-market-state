@@ -2,10 +2,10 @@
 
 顺序（任一步失败就停，后面不跑）：
   1. collect  tushare 原始层增量采集 + 完整性校验（ashare-timing-collect）；校验不通过退出码 2，停下
-  2. supp     可选：tushare 没有的补充来源（中证全指 PE、国债、南向、增减持、新发基金……），调旧采集任务（--supp-tasks）
+  2. supp     可选：tushare 没有的补充来源（中证全指 PE、国债、南向、增减持明细……），调旧采集任务（--supp-tasks）
   3. iv       期权 IV：iFinD 文件以后的日子用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
   4. build    原始层 → 工作数据（默认只重建最后 40 个交易日）
-  5. libextra 指标库要的、tushare 没有的公开数据（scripts/fetch_lib.py：交易所期权统计、中证 / 申万风格指数、申万行业归属；--skip-libextra 跳过）
+  5. libextra 指标库要的、tushare 没有的公开数据（scripts/fetch_lib.py：交易所期权统计、中证风格指数、申万行业归属；--skip-libextra 跳过）
   6. lib      三级指标库（默认 --incremental；bootstrap 距上次超过 7 天才做）
   7. run      方案 v3.1 状态、评估、网站（默认 --incremental）
 --full：build、lib、run 都整段重算（每周一次兜底；改了公式、参数、数据源时必须用）。
@@ -38,15 +38,17 @@ REPO = Path(__file__).resolve().parents[1]
 # 12-15 提速只留看板读得到的（mstate 里 series_pit / series_raw / bars 的全部调用逐个对过）：
 #   csi_pe        中证全指滚动市盈率（MS-29-01 股债利差、PE_CSI）；同时更新旧任务交易日历用的 bars/000985，必须排第一
 #   hsgt_south    南向（MS-21-02）
-#   new_funds     新发权益基金（MS-20-01）      insider      增减持（MS-23-01）
+#   insider       增减持明细（MS-23-01；12-15 起逐条存 raw/insider_em.parquet，金额在 build 里算，见 update_collect.py）
 #   csindex_value 中证全指股息率（MS-32-01 的退路；接口只给最近 20 天，断几天就补不回来，所以每天取）
 #   bond_yields   10 年国债（MS-29-01、MS-32-01）
 # 不再每天跑：csindex_indices 的其余 17 个指数、tx_indices（腾讯日线）、futures（新浪期指）、sse_options（交易所期权统计）
 # ——看板这几样都改读 tushare 原始层或 scripts/fetch_lib.py，补充来源里的旧文件没人读；
-# hsgt 的北向（2024-08-16 停更）；legulegu（12-08 起报错，它的序列只是退路，看板读数不用）。
-SUPP_TASKS = ["csi_pe", "hsgt_south", "new_funds", "insider", "csindex_value", "bond_yields"]
-# scripts/fetch_lib.py 里 tushare 没有的（hs300、cffex 12-14 起由原始层的 index_weight、fut_daily 提供，不再跑）
-LIBEXTRA_STAGES = ["opt_sse", "opt_szse", "csi_style", "sw_style", "sw_clf"]
+# hsgt 的北向（2024-08-16 停更）；legulegu（12-08 起报错，它的序列只是退路，看板读数不用）；
+# new_funds（新发基金 MS-20-01，P0-1 12-15 版删除，用户 12-15 定）。
+SUPP_TASKS = ["csi_pe", "hsgt_south", "insider", "csindex_value", "bond_yields"]
+# scripts/fetch_lib.py 里 tushare 没有的（hs300、cffex 12-14 起由原始层的 index_weight、fut_daily 提供，不再跑；
+# sw_style 申万大类风格 12-15 起不再跑：MS-35-02/11 改由申万一级行业拼板块，用户 12-15 定）
+LIBEXTRA_STAGES = ["opt_sse", "opt_szse", "csi_style", "sw_clf"]
 # 申万一级日报（约 230 秒）只用来补 tushare sw_daily 的缺口，12-14 换源后一格都没补（lib_meta.json 的 sw_l1_fill）；
 # 平时不跑，--full（每周兜底）时跑
 LIBEXTRA_FULL_ONLY = ["sw_l1"]
@@ -195,7 +197,7 @@ def main() -> int:
     if _step("build", cmd, logdir, env, rec) != 0:
         return _finish(logdir, data, rec, t0, a.full, False, "build 失败")
 
-    # 指标库要的、tushare 没有的公开数据（交易所期权统计、中证 / 申万风格指数、申万行业归属）；只补新日子，不覆盖旧的
+    # 指标库要的、tushare 没有的公开数据（交易所期权统计、中证风格指数、申万行业归属）；只补新日子，不覆盖旧的
     if not a.skip_libextra:
         if not end:
             return _finish(logdir, data, rec, t0, a.full, False, "libextra 需要截止日：给 --end，或先采集")

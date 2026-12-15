@@ -24,7 +24,17 @@ from .iv import iv30, load_risk, load_ts_contracts, load_user, load_user_contrac
 
 END = X.END
 MICRO_N = 400
-SW_STYLE = ["801271", "801276", "801272", "801275", "801273", "801274"]          # 周期、金融地产、先进制造、科技TMT、消费、医药医疗
+# MS-35-02/11 的 6 个板块（P0-1 12-15 版符号 Y_{j,t}，用户 12-15 定）：申万一级行业指数（2021 版）按前一日流通市值加权拼成。
+# 申万大类风格指数 801271～801276 tushare 没有行情、官网 2022-12 起且缺 116 天，改用这个；行业归属按成分股多数所在板块，
+# 与官网对照（2022-12～2026-12 的 856 天）日收益相关 0.999 以上（qe/_jobs/20261215-04-sw-style-l1-proxy）。
+SW_BOARDS = {
+    "周期": ["801030", "801040", "801050", "801160", "801170", "801710", "801720", "801950", "801960"],
+    "金融地产": ["801180", "801780", "801790"],
+    "先进制造": ["801730", "801740", "801880", "801890", "801970", "801230"],
+    "科技TMT": ["801080", "801750", "801760", "801770"],
+    "消费": ["801010", "801110", "801120", "801130", "801140", "801200", "801210"],
+    "医药医疗": ["801150", "801980"],
+}
 F8_BARS = {"399370": "sz399370", "399371": "sz399371"}                            # 国证成长、国证价值
 F8_CSI = ["932430", "932833", "000922", "932365", "H30260"]                       # 质量、低波、红利、自由现金流、300动量
 IV_UNDER = {"MS-15-01": "510300", "MS-15-02": "510050", "MS-15-04": "510500"}
@@ -45,7 +55,7 @@ def _sum(s: pd.Series, n: int) -> pd.Series:
 
 
 def release_sum(df: pd.DataFrame, cal: pd.DatetimeIndex, n: int) -> pd.Series:
-    """按公布日的近 n 日累计（新发基金 MS-20-01、股东增减持 MS-23-01，P0-1「20日累计」），按时点：
+    """按公布日的近 n 日累计（股东增减持 MS-23-01，P0-1「20日累计」；新发基金 MS-20-01 12-15 删除前也用它），按时点：
     t 日 = 首次公布日落在近 n 个交易日内的各期之和，每期取 t 日已公布的最新值。
     - 首次公布日归到当日或之后的第一个交易日，计入 n 日；
     - 这 n 日内又有修订（补报、更正）的，从修订日起按修订后的值计；
@@ -528,13 +538,12 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
             return s
         return s.fillna(0.0).where((cal >= a_) & (cal <= b_))
 
-    v["MS-20-01"] = release_sum(data.series_raw("fund_new_issue_equity"), cal, 20)
+    # MS-20-01 新发基金、MS-21-03 北向成交额占比：P0-1 12-15 版删除（用户 12-15 定）
     v["MS-21-01"] = _sum(fill0(pe_("northbound_net")), 20)
     v["MS-21-02"] = _sum(fill0(pe_("southbound_net")), 20)
-    nbt = pe_("northbound_turnover")
-    v["MS-21-03"] = (nbt * 1e8 / (2 * A)).rolling(20, min_periods=15).mean().where(
-        (cal >= (nbt.first_valid_index() or cal[-1])) & (cal <= (nbt.last_valid_index() or cal[0])))
-    v["MS-23-01"] = release_sum(data.series_raw("insider_net_amount"), cal, 20)
+    ins = data.series_raw("insider_net_amount")      # 12-15 起由 mstate build 从东方财富明细算（缺均价用公告日收盘，见 build_insider）
+    # 序列每个交易日一行（无公告记 0），到明细截止日为止；截止日以后不当 0 算（我定 12-15）
+    v["MS-23-01"] = release_sum(ins, cal, 20).where(cal <= pd.to_datetime(ins["period_end"]).max())
 
     # ---- 估值（序列按公布日）
     pe_csi = data.series_pit("pe_ttm_csi_all", cal)
@@ -584,16 +593,6 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
         r20["EW"] = _R(ew, 20)
         v["MS-35-10"] = ((r20 > 0).sum(axis=1) / 8).where(r20.notna().all(axis=1))
     info["f8"] = sorted(f8)
-    # 申万大类风格 6 个板块
-    sws = X.sw_style(extra)
-    if all(k in sws for k in SW_STYLE):
-        # 数据源缺 116 个交易日（2023-04-18 ~ 09-26 一段、2026-11 的 4 天等）：先对齐交易日历再算，
-        # 缺口后第一天的日收益、跨缺口的 20 日涨跌都记空，不拿跨几个月的涨跌冒充一天
-        b6 = pd.DataFrame({k: sws[k] for k in SW_STYLE}).reindex(cal)
-        v["MS-35-11"], v["MS-35-02"] = _style_corr_breadth(b6)
-        first = sws[SW_STYLE].dropna(how="all").index.min()
-        info["sw_style_first"] = str(first.date())
-        info["sw_style_missing_days"] = int(b6.loc[first:].isna().any(axis=1).sum())
 
     # ---- 申万一级行业（2021 版 31 个）
     inds = sorted(set(X.SW21.values()))
@@ -632,6 +631,30 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
         v["MS-35-07"] = (CSp.where(rank <= 5).sum(axis=1) / tot).where(good)
         v["MS-35-08"] = ((CSp.div(tot, axis=0)) ** 2).sum(axis=1, min_count=1).where(good)
         v["SW_N_IND"] = okc.sum(axis=1)
+
+    # 6 个板块（MS-35-02/11）：Y_{j,t} = Y_{j,t−1} × (1 + Σ ω_{s,t−1} × (S_{s,t}/S_{s,t−1} − 1))，
+    # ω 为板块内各一级行业前一日流通市值占比，流通市值取 tushare 申万一级日线的 float_mv（指数自身的流通市值；
+    # 不用 MS-35-06 那种个股加总的，原因见 extra.sw_l1_float_mv）。板块内任一行业当天没有日收益（含跨缺口）
+    # 或前一日权重不全就记空，20 日涨跌、20 日相关的窗口内有空也记空（31 个行业 tushare 行情 2014-02-21 起才齐）。
+    fl = X.sw_l1_float_mv(extra)
+    if len(fl):
+        wl = fl.reindex(index=cal).shift(1)
+        rb = {}
+        for b, js in SW_BOARDS.items():
+            rj = sw_r1.reindex(columns=js)
+            wj = wl.reindex(columns=js)
+            ws = wj.sum(axis=1, min_count=len(js))
+            wj = wj.div(ws.where(ws > 0), axis=0)
+            rb[b] = (wj * rj).sum(axis=1, min_count=len(js)).where(rj.notna().all(axis=1) & wj.notna().all(axis=1))
+        rb6 = pd.DataFrame(rb)
+        v["MS-35-11"] = _avg_pair_corr(rb6, 20)
+        r20b = np.expm1(np.log1p(rb6).rolling(20, min_periods=20).sum())
+        v["MS-35-02"] = ((r20b > 0).sum(axis=1) / len(SW_BOARDS)).where(r20b.notna().all(axis=1))
+        for b in SW_BOARDS:                                   # 板块日收益，留给对账（不显示）
+            v[f"SWB_{b}"] = rb6[b]
+        ok6 = rb6.notna().all(axis=1)
+        info["sw_boards_first"] = str(ok6.idxmax().date()) if ok6.any() else None
+        info["sw_boards_missing_days"] = int((~ok6.loc[ok6.idxmax():]).sum()) if ok6.any() else None
 
     # ---- 微盘（滚动部分）
     v["MS-36-06"] = _ma(v["MS-36-06_d"], 20)

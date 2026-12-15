@@ -2,7 +2,8 @@
 
   csi_style   中证全指质量 932430、中证全指低波动 932833、中证红利 000922、中证全指自由现金流 932365、沪深300动量 H30260
               （中证指数公司 index_hist_csindex，2013-12-01 起）                          → MS-35-09/10
-  sw_style    申万大类风格 801271–801276（申万宏源研究 index_hist_sw；公开接口只回溯约 4 年）   → MS-35-02/11
+  sw_style    申万大类风格 801271–801276（申万宏源研究 index_hist_sw；公开接口只回溯约 4 年）   → 12-15 起看板不用
+              （MS-35-02/11 改由申万一级行业拼板块，用户 12-15 定）；留着只为和官网对账，update.py 不再跑
   sw_l1       申万一级行业日报（index_analysis_daily_sw「一级行业」：收盘、流通市值等）       → MS-35-06/07/08 核对
   sw_clf      个股申万行业归属历史（stock_industry_clf_hist_sw）                          → MS-35-06/07/08
   opt_sse     上交所期权分品种每日统计（option_daily_stats_sse，2015-02-09 起）              → MS-14
@@ -11,7 +12,7 @@
   cffex       中金所每日全部股指期货合约行情（get_futures_daily，2015-01-05 起）            → MS-16
 输出：<out>/raw/...（原样），截止 --end。csi_style、sw_style 每次整段重取，但只追加不覆盖（旧文件里这次没取到的日子留着）。
 12-14 起 hs300、cffex 改由 tushare 原始层（p2-raw 的 index_weight、fut_daily）提供，scripts/update.py 只跑
-opt_sse、opt_szse（持仓量 PCR）、csi_style、sw_style、sw_l1、sw_clf 这几个 tushare 没有的。
+opt_sse、opt_szse（持仓量 PCR）、csi_style、sw_l1、sw_clf 这几个 tushare 没有的（sw_style 12-15 起不跑）。
 用法：python -I -X utf8 fetch_lib.py --data <市场状态数据目录> --out <输出目录> --stage <名字>
 """
 from __future__ import annotations

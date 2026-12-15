@@ -9,7 +9,8 @@
   etf-ms24/   shares.parquet、close.parquet、universe.csv（scripts/fetch_etf_ms24.py，没有 etf-ts 时用）；raw/szse_jjgm.parquet（深交所逐只规模，订正份额用）
   iv-sse/     raw/sse_risk_<年>.parquet（scripts/fetch_iv.py）
   lib-extra/  raw/opt_stats_sse_<年>.parquet、opt_stats_szse_<年>.parquet、cffex_<年>.parquet、csi_style.parquet、
-              sw_style.parquet、sw_clf.parquet、sw_l1.parquet、hs300_members.parquet（scripts/fetch_lib.py）
+              sw_clf.parquet、sw_l1.parquet、hs300_members.parquet（scripts/fetch_lib.py）。
+              sw_style.parquet（申万大类风格）12-15 起不再读：MS-35-02/11 改由申万一级行业拼板块（compute.py 的 SW_BOARDS）
 """
 from __future__ import annotations
 
@@ -43,6 +44,15 @@ def _p2_wide(folder: Path, col: str, scale: float = 1.0) -> pd.DataFrame:
     x = x.assign(date=pd.to_datetime(x["trade_date"].astype(str), format="%Y%m%d"), code=x["ts_code"].astype(str).str[:6],
                  v=pd.to_numeric(x[col], errors="coerce") * scale).dropna(subset=["v"])
     return x.drop_duplicates(["date", "code"], keep="last").pivot(index="date", columns="code", values="v").sort_index()
+
+
+def sw_l1_float_mv(extra: Path) -> pd.DataFrame:
+    """tushare 申万一级行业日线（sw_daily）里指数自身的流通市值 float_mv（万元），日期 × 6 位指数代码。
+    MS-35-02/11 拼 6 个板块的权重（P0-1 12-15 版）。12-15 实测：按它加权拼出的板块与申万官网大类风格指数日收益相关
+    0.999 以上；改用个股流通市值按行业加总（MS-35-06 的口径）时周期、金融地产只有约 0.985——国有大股东持股多的行业，
+    个股流通股本里含大股东持股，加总后接近总市值（_jobs/20261215-06-p01-dashboard/check-changes*.json）。"""
+    r = p2(extra)
+    return _p2_wide(r / "sw_daily", "float_mv") if r is not None else pd.DataFrame()
 
 
 def _szse_ref(extra: Path) -> pd.DataFrame | None:
@@ -305,15 +315,6 @@ def csi_style(extra: Path) -> pd.DataFrame:
         return pd.DataFrame()
     x = pd.read_parquet(p)
     x = x.assign(date=pd.to_datetime(x["日期"]), close=_num(x["收盘"]).to_numpy())
-    return x.pivot_table(index="date", columns="code", values="close", aggfunc="last").sort_index()
-
-
-def sw_style(extra: Path) -> pd.DataFrame:
-    p = extra / "lib-extra" / "raw" / "sw_style.parquet"
-    if not p.exists():
-        return pd.DataFrame()
-    x = pd.read_parquet(p)
-    x = x.assign(date=pd.to_datetime(x["日期"]), code=x["代码"].astype(str), close=_num(x["收盘"]).to_numpy())
     return x.pivot_table(index="date", columns="code", values="close", aggfunc="last").sort_index()
 
 
