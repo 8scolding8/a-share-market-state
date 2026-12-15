@@ -19,7 +19,8 @@ token：环境变量 TUSHARE_TOKEN（或 --token-file，交给 collect）。
 
 用法（在仓库根目录）：
   python -X utf8 scripts/update.py --log <本次日志目录> [--end YYYYMMDD] [--full] [--skip-collect] [--docs <网站目录>]
-每步的输出写到 <日志目录>/<步骤>.log，耗时和退出码写到 <日志目录>/update.json，并追加一行到 <工作数据>/derived/update_log.jsonl。
+每步的输出写到 <日志目录>/<步骤>.log，耗时和退出码（Windows 上另有每步进程的内存峰值、CPU 时间）写到 <日志目录>/update.json，
+并追加一行到 <工作数据>/derived/update_log.jsonl。
 """
 from __future__ import annotations
 
@@ -40,13 +41,46 @@ SUPP_TASKS = ["csindex_indices", "tx_indices", "futures", "hsgt", "new_funds", "
 LIBEXTRA_STAGES = ["opt_sse", "opt_szse", "csi_style", "sw_style", "sw_l1", "sw_clf"]
 
 
+def _usage(p: subprocess.Popen) -> dict:
+    """Windows：这一步进程（不含它再起的子进程）的内存峰值和 CPU 时间，进程结束后从进程句柄读；其他系统返回空。"""
+    if os.name != "nt":
+        return {}
+    import ctypes
+    from ctypes import wintypes
+
+    class PMC(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + \
+                   [(f, ctypes.c_size_t) for f in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
+                                                   "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage",
+                                                   "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+    k32 = ctypes.WinDLL("kernel32")
+    k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+    k32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    h = wintypes.HANDLE(int(p._handle))
+    out = {}
+    try:
+        m = PMC()
+        m.cb = ctypes.sizeof(PMC)
+        if k32.K32GetProcessMemoryInfo(h, ctypes.byref(m), m.cb):
+            out["peak_mb"] = round(m.PeakWorkingSetSize / 2 ** 20)
+        ft = [wintypes.FILETIME() for _ in range(4)]
+        if k32.GetProcessTimes(h, *[ctypes.byref(f) for f in ft]):
+            out["cpu_s"] = round(sum((f.dwHighDateTime << 32 | f.dwLowDateTime) for f in ft[2:]) / 1e7, 1)
+    except (OSError, AttributeError, ValueError):
+        pass
+    return out
+
+
 def _step(name: str, cmd: list[str], logdir: Path, env: dict, rec: list) -> int:
     t0 = time.time()
     with (logdir / f"{name}.log").open("w", encoding="utf-8") as fh:
-        p = subprocess.run(cmd, cwd=REPO, env=env, stdout=fh, stderr=subprocess.STDOUT)
+        p = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=fh, stderr=subprocess.STDOUT)
+        p.wait()
     secs = round(time.time() - t0, 1)
-    rec.append({"step": name, "exit": p.returncode, "secs": secs})
-    print(f"{time.strftime('%H:%M:%S')} {name}: 退出码 {p.returncode}，{secs} 秒（日志 {logdir / (name + '.log')}）", flush=True)
+    u = _usage(p)
+    rec.append({"step": name, "exit": p.returncode, "secs": secs, **u})
+    res = f"，内存峰值 {u['peak_mb']:,} MB、CPU {u['cpu_s']} 秒" if "peak_mb" in u and "cpu_s" in u else ""
+    print(f"{time.strftime('%H:%M:%S')} {name}: 退出码 {p.returncode}，{secs} 秒{res}（日志 {logdir / (name + '.log')}）", flush=True)
     return p.returncode
 
 
