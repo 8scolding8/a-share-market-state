@@ -83,8 +83,9 @@ metadata:
 - **财报接口**单次有行数上限，必须翻页到空；晚报、更正靠「每次重取最近 6 个报告期」补上。
 - **限额**：report_rc 每天 10 次、hk_daily 每天 5 次（12-14 实测），不在每日采集里。
 - **tushare 没有、只能用补充来源的**（P1 第二版结论 + 12-14 换源对账）：
-  - 旧采集任务更新（`scripts/update.py --supp-tasks`），`mstate build` 原样复制：中证全指 PE、10 年国债收益率（yc_cb 无权限）、南向资金和重要股东增减持（口径与 tushare 对不上）、新发基金、中证行业指数 000986～000995 等日线；
-  - `scripts/fetch_lib.py`（`update.py` 的 libextra 步）：交易所期权分品种统计（持仓量 PCR 用：tushare 逐合约持仓量汇总与交易所公布数对不上，深交所多数日子高约 7%）、中证风格指数（中证全指低波动 932833 tushare 只有 2026-11-24 起）、申万大类风格 801271～801276（tushare 有代码无行情）、申万行业归属历史；
+  - 旧采集任务更新（`scripts/update.py --supp-tasks`），`mstate build` 原样复制：中证全指 PE、10 年国债收益率（yc_cb 无权限）、南向资金和重要股东增减持（口径与 tushare 对不上）、新发基金、中证全指股息率。12-15 起每天只跑这 6 样（`SUPP_TASKS`；中证指数只取 000985，沪深港通只取南向），其余旧任务的文件看板不读，不再取；
+  - `scripts/fetch_lib.py`（`update.py` 的 libextra 步）：交易所期权分品种统计（持仓量 PCR 用：tushare 逐合约持仓量汇总与交易所公布数对不上，深交所多数日子高约 7%）、中证风格指数（中证全指低波动 932833 tushare 只有 2026-11-24 起）、申万大类风格 801271～801276（tushare 有代码无行情）、申万行业归属历史；申万一级日报 sw_l1 只在 `--full` 时取（只补 tushare 申万日线的缺口，换源后没补过）；
+  - 要给补充来源加任务时，先在 `mstate/` 里查有没有代码读它（`series_pit`、`series_raw`、`bars`），没人读的不加进每日更新。
   - 期权 IV：用户的 iFinD 文件，接缝后用 tushare 期权收盘价反推（`scripts/build_iv_ts.py`，`update.py` 的 iv 步）。
 - 数据源被封、被限流时不要加大并发；baostock 6 个进程就被拉黑过（12-14 起不再用 baostock）。
 

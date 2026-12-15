@@ -68,3 +68,4 @@ python -m mstate run --data <工作数据> --incremental [--docs <网站目录>]
 - `python -m pytest -q -p no:cacheprovider` 全过（真实数据测试要设 `MSTATE_DATA`、`MSTATE_EXTRA`）。
 - 截止日以前的判定与上一次逐值相同（只有替换段内能被原始层修订解释的差异）。
 - 看板截止日、读数与 `daily.parquet` 最后一行一致；浏览器打开无报错。
+- 浏览器验收分两档（12-15 定）：只更新数据时跑主图冒烟那一组；改了代码或每周 `--full` 之后跑全部 7 组。

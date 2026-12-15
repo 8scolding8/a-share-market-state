@@ -99,16 +99,22 @@ python -X utf8 scripts/update.py --log <本次日志目录> [--end YYYYMMDD] [--
 目录由环境变量 `ASHARE_DATA_DIR`（指到 `qe/data`）推出：原始层 `p2-raw/`、工作数据 `a-share-market-state-ts/`、补充来源 `a-share-market-state/`；也可以用 `--raw`、`--data`、`--supp`、`--extra` 逐个给。token 用环境变量 `TUSHARE_TOKEN`，或 `--token-file`。步骤如下，任一步失败就停：
 
 1. **collect**（skill `ashare-timing-collect`）：tushare 原始层增量采集，每个数据集从已存最后一天往前回取 5 个交易日，回取的日子与已存的逐值比，不同的记修订日志；取完做完整性校验，不通过（退出码 2）就停，不往下算。
-2. **supp**（给了 `--supp-tasks` 才跑）：tushare 没有的补充来源（中证全指 PE、国债收益率、南向资金、增减持、新发基金、中证行业指数等），调旧采集任务 `scripts/update_collect.py`。
+2. **supp**（给了 `--supp-tasks` 才跑）：tushare 没有的补充来源，调旧采集任务 `scripts/update_collect.py`。12-15 起只跑看板读得到的 6 个（我定，见 `scripts/update.py` 的 `SUPP_TASKS`）：中证全指滚动市盈率（只取 000985）、南向资金、新发基金、增减持、中证全指股息率、国债收益率。其余旧任务（另外 17 个中证指数、腾讯日线、新浪期指、交易所期权统计、北向、乐咕乐股）写出的文件看板不读，不再每天取，补充来源里留着它们最后一次的数。
 3. **iv**：iFinD 文件以后的日子用 tushare 期权收盘价反推 IV（`scripts/build_iv_ts.py`，只读原始层），见上面「三级指标库」的期权 IV 一条。接缝以后标的 ETF 又除息时会停下，要先请用户更新 iFinD 文件。
 4. **build**：原始层 → 工作数据，只重建最后 40 个交易日，接到已存宽表上；重叠段和旧表不同的格子数写进 `build_report.json`。
-5. **libextra**：`scripts/fetch_lib.py` 的 opt_sse、opt_szse、csi_style、sw_style、sw_l1、sw_clf（交易所期权统计、风格指数、申万行业归属），只补新日子，不覆盖旧的。
+5. **libextra**：`scripts/fetch_lib.py` 的 opt_sse、opt_szse、csi_style、sw_style、sw_clf（交易所期权统计、风格指数、申万行业归属），只补新日子，不覆盖旧的。sw_l1（申万一级日报，约 4 分钟）只用来补 tushare 申万日线的缺口，换源后一格没补过，12-15 起只在 `--full` 时跑（我定）。
 6. **lib**（skill `ashare-timing-compute`）：三级指标库增量——个股面板只读最后 750 个交易日，倒数 250 行起替换已存结果；分位和历史证据按整段重算。两端分档的 bootstrap 检验（及据此的多重检验校正、星级）距上次超过 7 天才重做（用户 12-14 定「便宜的每天算，p 值每周算」），网页上写「统计截至」。
 7. **run**（skill `ashare-timing-signal`）：方案 v3.1 状态、评估、网站，增量同样只算尾段。
 
 每步的日志、耗时和退出码在 `<日志目录>/update.json`，并追加一行到 `<工作数据>/derived/update_log.jsonl`。
 
 **每周一次 `--full` 兜底**（build、lib、run 都整段重算），改了公式、参数、指标清单或数据源时也必须用 `--full`；上次 `--full` 超过 7 天，`update.py` 会提醒。增量报「列与已存结果不同」「没有对齐日」时也改用 `--full`。
+
+**更新完的核对分两档**（12-15 定，我定）：
+- 只更新数据（代码没改）：`pytest` 全过，加浏览器冒烟验收（主图那一组，约 2.5 分钟：看板能打开、截止日和读数对、无报错），再看 `build_report.json`、`lib_incremental.json`、`incremental.json` 里截止日以前有没有改动。
+- 改了代码、或每周 `--full` 之后：浏览器验收全部 7 组（约 20 分钟）。
+
+耗时（12-15 第一次真实增量，截止日 2026-12-14，新增 1 个交易日）：collect 290 秒（tushare 网络约 95 秒，其余是并入年份文件和校验），supp 590 秒（12-15 精简后 89 秒），iv 16 秒，build 73 秒，libextra 294 秒（去掉 sw_l1 后约 66 秒），lib 209 秒，run 33 秒；精简后合计约 13 分钟，加 pytest 和冒烟验收约 17 分钟。
 
 耗时（12-14 在作业目录实测，截止日 2026-12-11）：collect 全部模块约 5～6 分钟，build 增量 177 秒（整段 650 秒），lib 增量 540 秒（整段 1,212 秒），run 增量 123 秒（整段 671 秒）；supp、libextra 取决于补充来源的网站。对账：增量 build 与整段 build 489 个文件逐字节相同；把整段结果截到 12-07 再增量算到 12-11，与整段算到 12-11 的结果逐值相同（派生表 0 列不同，lib_eval 90,853 个数 0 差）（作业目录 `qe/_jobs/20261214-12-tushare-migrate/`）。
 

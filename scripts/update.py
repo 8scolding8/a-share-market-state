@@ -34,11 +34,22 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# 旧采集任务里 tushare 没有、仍要从原来源取的（P1 第二版结论 + 12-14 换源对账）
-SUPP_TASKS = ["csindex_indices", "tx_indices", "futures", "hsgt", "new_funds", "insider", "sse_options", "legulegu",
-              "csindex_value", "bond_yields"]
+# 旧采集任务里 tushare 没有、仍要从原来源取的（P1 第二版结论 + 12-14 换源对账）。
+# 12-15 提速只留看板读得到的（mstate 里 series_pit / series_raw / bars 的全部调用逐个对过）：
+#   csi_pe        中证全指滚动市盈率（MS-29-01 股债利差、PE_CSI）；同时更新旧任务交易日历用的 bars/000985，必须排第一
+#   hsgt_south    南向（MS-21-02）
+#   new_funds     新发权益基金（MS-20-01）      insider      增减持（MS-23-01）
+#   csindex_value 中证全指股息率（MS-32-01 的退路；接口只给最近 20 天，断几天就补不回来，所以每天取）
+#   bond_yields   10 年国债（MS-29-01、MS-32-01）
+# 不再每天跑：csindex_indices 的其余 17 个指数、tx_indices（腾讯日线）、futures（新浪期指）、sse_options（交易所期权统计）
+# ——看板这几样都改读 tushare 原始层或 scripts/fetch_lib.py，补充来源里的旧文件没人读；
+# hsgt 的北向（2024-08-16 停更）；legulegu（12-08 起报错，它的序列只是退路，看板读数不用）。
+SUPP_TASKS = ["csi_pe", "hsgt_south", "new_funds", "insider", "csindex_value", "bond_yields"]
 # scripts/fetch_lib.py 里 tushare 没有的（hs300、cffex 12-14 起由原始层的 index_weight、fut_daily 提供，不再跑）
-LIBEXTRA_STAGES = ["opt_sse", "opt_szse", "csi_style", "sw_style", "sw_l1", "sw_clf"]
+LIBEXTRA_STAGES = ["opt_sse", "opt_szse", "csi_style", "sw_style", "sw_clf"]
+# 申万一级日报（约 230 秒）只用来补 tushare sw_daily 的缺口，12-14 换源后一格都没补（lib_meta.json 的 sw_l1_fill）；
+# 平时不跑，--full（每周兜底）时跑
+LIBEXTRA_FULL_ONLY = ["sw_l1"]
 
 
 def _usage(p: subprocess.Popen) -> dict:
@@ -153,7 +164,19 @@ def main() -> int:
             return _finish(logdir, data, rec, t0, a.full, False, "--supp-tasks 需要截止日：给 --end，或先采集")
         cut = f"{end[:4]}-{end[4:6]}-{end[6:]}"
         if _step("supp", py + ["-I", str(REPO / "scripts" / "update_collect.py"), str(supp), v03, cut] + SUPP_TASKS, logdir, env, rec) != 0:
-            return _finish(logdir, data, rec, t0, a.full, False, "补充来源采集失败（看 supp.log；乐咕乐股报 KeyError 不影响读数）")
+            return _finish(logdir, data, rec, t0, a.full, False, "补充来源采集失败（看 supp.log）")
+        bad = []
+        for ln in (logdir / "supp.log").read_text(encoding="utf-8", errors="replace").splitlines():
+            if ln.startswith("JOB "):
+                _, name, js = ln.split(" ", 2)
+                try:
+                    if not json.loads(js).get("ok"):
+                        bad.append(name)
+                except ValueError:
+                    bad.append(name)
+        if bad:   # 单个任务失败 update_collect.py 不改退出码；这里不停，只记下来，对应序列停在旧日子
+            print("提醒：补充来源有任务失败：" + "、".join(bad) + "（看 supp.log）", flush=True)
+            rec[-1]["failed_jobs"] = bad
 
     # 期权 IV：用户的 iFinD 文件到哪天用到哪天，之后用 tushare 期权收盘价反推（用户 12-14 定；只读原始层，不联网）
     if (extra / "iv-user" / "user_contracts.parquet").is_file():
@@ -177,7 +200,7 @@ def main() -> int:
         if not end:
             return _finish(logdir, data, rec, t0, a.full, False, "libextra 需要截止日：给 --end，或先采集")
         cmd = py + ["-I", str(REPO / "scripts" / "fetch_lib.py"), "--data", str(data), "--out", str(extra / "lib-extra"),
-                    "--end", f"{end[:4]}-{end[4:6]}-{end[6:]}", "--stage"] + LIBEXTRA_STAGES
+                    "--end", f"{end[:4]}-{end[4:6]}-{end[6:]}", "--stage"] + LIBEXTRA_STAGES + (LIBEXTRA_FULL_ONLY if a.full else [])
         if _step("libextra", cmd, logdir, env, rec) != 0:
             return _finish(logdir, data, rec, t0, a.full, False, "补充数据采集失败（看 libextra.log）")
         bad = [ln for ln in (logdir / "libextra.log").read_text(encoding="utf-8", errors="replace").splitlines()
