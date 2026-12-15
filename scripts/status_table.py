@@ -51,10 +51,8 @@ def etf_section(extra: Path) -> list[str]:
          "tushare 的份额比它多一个每只固定的零头（不到 100 份），而这几只规模小，零头超过了相对容差。按 100 份容差逐日一致，不是差错，读数不动。"]
     if fixes:
         L.append(f"- tushare 在 {'、'.join(days)} 这天给出的深交所 ETF 份额全部等于前一天（同日上交所 ETF 份额照常变化）。"
-                 f"有深交所逐只规模的，按深交所订正了 {len(fixes)} 只（订正值 = 深交所当天规模 + 该只的固定零头），"
-                 "逐条记录在 `etf-ts/check.json` 的 `szse_fixes`；"
-                 f"没有深交所逐只规模的 {n_sz - int(sz.get('codes') or 0)} 只（含国家队 159919、159845、159915）没有订正，"
-                 "这一天的份额变化并进了下一个交易日。")
+                 "12-16 起不再按深交所逐只规模订正（用户 12-16 定「全部用 tushare」），深交所 ETF 这一天的份额变化并进了下一个交易日；"
+                 f"按深交所能订正的 {len(fixes)} 只逐条记在 `etf-ts/check.json` 的 `szse_fixes`，只作核对。")
     return L
 
 

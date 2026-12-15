@@ -1,8 +1,9 @@
-"""读 P0-1 最终版（择时指标体系搭建任务/P0-1/P0-1_最终版_12-15.xlsx），生成 config/p01_catalog.json。
+"""读 P0-1 最终版（择时指标体系搭建任务/P0-1/P0-1_最终版_12-16.xlsx），生成 config/p01_catalog.json。
 
 指标库页面的分类、顺序和每个指标的公式口径只从这份目录来（经理 12-08：分类严格照 P0-1 最终版）。
 12-15 起用用户 12-15 定稿的版本（删 MS-20-01/02、MS-21-03、MS-25-01/04、MS-26-01 及二级 MS-20、MS-25、MS-26；
 MS-35-02/11 的板块改由申万一级行业拼成；MS-23-01 成交均价缺失用公告日收盘价）。
+12-16 起用 12-16 版（再删 MS-21-01 北向、MS-21-02 南向资金净买入及二级 MS-21，用户 12-16 定）。
 目录逐格照抄表格原文，不改字；另外只加两样派生字段：
   reuse_of   该行写明「同 XX-xx-xx」复用时，被复用的三级编号
   order      在三级指标表里的行序（从 0 起）
@@ -19,7 +20,7 @@ from pathlib import Path
 import openpyxl
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_XLSX = ROOT.parent / "择时指标体系搭建任务" / "P0-1" / "P0-1_最终版_12-15.xlsx"
+DEFAULT_XLSX = ROOT.parent / "择时指标体系搭建任务" / "P0-1" / "P0-1_最终版_12-16.xlsx"
 OUT = ROOT / "config" / "p01_catalog.json"
 
 L2_COLS = {"二级编号": "code", "框架行": "frame_row", "维度": "dim", "一级": "l1", "二级": "l2",

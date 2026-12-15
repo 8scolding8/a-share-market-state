@@ -539,9 +539,8 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
         return s.fillna(0.0).where((cal >= a_) & (cal <= b_))
 
     # MS-20-01 新发基金、MS-21-03 北向成交额占比：P0-1 12-15 版删除（用户 12-15 定）
-    v["MS-21-01"] = _sum(fill0(pe_("northbound_net")), 20)
-    v["MS-21-02"] = _sum(fill0(pe_("southbound_net")), 20)
-    ins = data.series_raw("insider_net_amount")      # 12-15 起由 mstate build 从东方财富明细算（缺均价用公告日收盘，见 build_insider）
+    # MS-21-01 北向、MS-21-02 南向资金净买入：P0-1 12-16 版删除（用户 12-16 定）
+    ins = data.series_raw("insider_net_amount")      # 12-16 起由 mstate build 从 tushare stk_holdertrade 算（剔除规则、缺均价用公告日收盘，见 build_insider）
     # 序列每个交易日一行（无公告记 0），到明细截止日为止；截止日以后不当 0 算（我定 12-15）
     v["MS-23-01"] = release_sum(ins, cal, 20).where(cal <= pd.to_datetime(ins["period_end"]).max())
 

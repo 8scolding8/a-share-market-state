@@ -2,14 +2,16 @@
 
 目录（--extra 指到 qe/data）：
   p2-raw/tushare/  新原始层（mstate collect 每天增量更新；用户 12-14 要求采集换成 tushare）。有它时下面几项都从这里读：
-              fund_share、fund_daily（ETF 份额、收盘）、opt_daily + opt_basic（期权成交量 PCR；持仓量 PCR 仍用 lib-extra 的交易所统计）、fut_daily（期指）、
-              index_weight（沪深300 成分）；估值的每日指标和财报见 valuation.py。设 MSTATE_OLD_EXTRA=1 时退回旧目录（对账用）。
+              fund_share、fund_daily（ETF 份额、收盘）、opt_daily + opt_basic（期权成交量、持仓量 PCR；持仓量 12-16 起也用 tushare）、fut_daily（期指）、
+              index_weight（沪深300 成分）、index_member_all（申万 2021 版行业归属，12-16 起）；估值的每日指标和财报见 valuation.py。
+              设 MSTATE_OLD_EXTRA=1 时退回旧目录（对账用）。用户 12-16 定「全部用 tushare」。
   etf-ts/     shares.parquet、close.parquet、universe.csv（scripts/fetch_tushare.py，12-08 起优先用；12-14 起只用它的 universe.csv）
   tushare/    raw/fut_daily_cffex.parquet（期指逐合约日线，12-08 起优先用）、raw/opt_*（期权，见 iv.py）
-  etf-ms24/   shares.parquet、close.parquet、universe.csv（scripts/fetch_etf_ms24.py，没有 etf-ts 时用）；raw/szse_jjgm.parquet（深交所逐只规模，订正份额用）
+  etf-ms24/   shares.parquet、close.parquet、universe.csv（scripts/fetch_etf_ms24.py，没有 etf-ts 时用）；raw/szse_jjgm.parquet（深交所逐只规模，12-16 起不再用于订正）
   iv-sse/     raw/sse_risk_<年>.parquet（scripts/fetch_iv.py）
   lib-extra/  raw/opt_stats_sse_<年>.parquet、opt_stats_szse_<年>.parquet、cffex_<年>.parquet、csi_style.parquet、
-              sw_clf.parquet、sw_l1.parquet、hs300_members.parquet（scripts/fetch_lib.py）。
+              sw_clf.parquet、sw_l1.parquet、hs300_members.parquet（scripts/fetch_lib.py）。有 p2-raw 时只读 csi_style（中证风格指数，
+              tushare 没有）；其余只在没有 p2-raw 或对账时用。
               sw_style.parquet（申万大类风格）12-15 起不再读：MS-35-02/11 改由申万一级行业拼板块（compute.py 的 SW_BOARDS）
 """
 from __future__ import annotations
@@ -88,16 +90,18 @@ def szse_fix(shares: pd.DataFrame, extra: Path) -> tuple[pd.DataFrame, list]:
 
 
 def etf_frames(extra: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str, list]:
-    """ETF 份额（份）、收盘价宽表、名单、来源、订正记录。有 p2-raw 时份额和收盘从 p2-raw 读（份额按深交所订正），
-    名单仍用 etf-ts/universe.csv（scripts/fetch_tushare.py 选的，12-08 逐条核过）；否则同 12-08 起的 etf-ts / etf-ms24。"""
+    """ETF 份额（份）、收盘价宽表、名单、来源、订正记录。有 p2-raw 时份额和收盘从 p2-raw 读，名单仍用 etf-ts/universe.csv
+    （scripts/fetch_tushare.py 选的，12-08 逐条核过）；否则同 12-08 起的 etf-ts / etf-ms24。
+    12-16 起不再按深交所逐只规模订正（用户 12-16 定「全部用 tushare」）：tushare 2025-07-08 深交所 ETF 份额全部沿用 07-07 的值，
+    这一天的份额变化并入下一个交易日。"""
     d = etf_dir(extra)
     u = pd.read_csv(d / "universe.csv", dtype={"code": str})
     q = p2(extra)
     if q is not None and (q / "fund_share").is_dir() and (q / "fund_daily").is_dir():
-        sh, fixes = szse_fix(_p2_wide(q / "fund_share", "fd_share", 1e4), extra)
+        sh = _p2_wide(q / "fund_share", "fd_share", 1e4)
         px = _p2_wide(q / "fund_daily", "close")
         end = END
-        return sh[sh.index <= end], px[px.index <= end], u, "p2-raw（tushare fund_share / fund_daily）", fixes
+        return sh[sh.index <= end], px[px.index <= end], u, "p2-raw（tushare fund_share / fund_daily）", []
     return pd.read_parquet(d / "shares.parquet"), pd.read_parquet(d / "close.parquet"), u, d.name, []
 
 
@@ -189,19 +193,18 @@ def etf_universe(extra: Path) -> pd.DataFrame:
 # ---------------------------------------------------------------- 期权 PCR（MS-14）
 def option_pcr(extra: Path, cal: pd.DatetimeIndex) -> pd.DataFrame:
     """510050、510300（上交所）和 159919（深交所）的认沽 / 认购成交量与持仓量合计。
-    成交量 PCR（MS-14-01）：有 p2-raw 时由 tushare 逐合约日线（opt_daily 的 vol）按合约表（opt_basic 的标的、认购认沽）汇总，
-    与交易所每日统计逐日全同（12-14 对账）；否则用交易所每日统计（lib-extra）。
-    持仓量 PCR（MS-14-04）只用交易所每日统计：12-14 对账 tushare 逐合约 oi 汇总与交易所公布的未平仓数对不上——
-    上交所到期日 tushare 把当天到期的合约也算进去，去掉后 4,567 天里 4,021 天全同；深交所 1,690 天只有 36 天全同，
-    tushare 中位数高 7.6%。按「口径对得上才换」不换（我定）。"""
-    ex = _opt_stats_ex(extra)
+    有 p2-raw 时两个 PCR 都由 tushare 逐合约日线（opt_daily 的 vol、oi）按合约表（opt_basic 的标的、认购认沽、到期日）汇总
+    （用户 12-16 定「全部用 tushare」）；否则用交易所每日统计（lib-extra，旧目录对账用）。
+    - 成交量 PCR（MS-14-01）：与交易所每日统计逐日全同（12-14 对账）。
+    - 持仓量 PCR（MS-14-04）：P0-1 写「t 日收盘后未平仓合约张数」，当天到期的合约收盘后已行权了结，不计入（我定 12-16）；
+      这样上交所与交易所公布的未平仓数 4,567 天里 4,021 天全同。深交所 159919 的 tushare 持仓量比深交所公布的多，
+      中位数约 7.6%（成交量逐日全同），原因不明，照 tushare 原值用。"""
     q = p2(extra)
     if q is not None and (q / "opt_daily").is_dir():
         x = _opt_stats_p2(q)
         if len(x):
-            o = _pcr(x, cal)
-            o["MS-14-04"] = _pcr(ex, cal)["MS-14-04"] if len(ex) else np.nan
-            return o
+            return _pcr(x, cal)
+    ex = _opt_stats_ex(extra)
     if not len(ex):
         return pd.DataFrame(index=cal, columns=["MS-14-01", "MS-14-04", "n_under"], dtype=float)
     return _pcr(ex, cal)
@@ -230,18 +233,20 @@ PCR_UNDERS = {"SSE": ["510050", "510300"], "SZSE": ["159919"]}
 
 
 def _opt_stats_p2(q: Path) -> pd.DataFrame:
-    """tushare 逐合约日线按标的、认购认沽汇总：date、code（标的）、cv、pv（成交量，张）、co、po（持仓量，张）。"""
+    """tushare 逐合约日线按标的、认购认沽汇总：date、code（标的）、cv、pv（成交量，张）、co、po（持仓量，张）。
+    持仓量不计当天到期的合约（收盘后已了结，见 option_pcr）；成交量照计。"""
     rows = []
     for ex, unders in PCR_UNDERS.items():
         bp = q / "opt_basic" / f"opt_basic_{ex}.parquet"
         ps = sorted((q / "opt_daily").glob(f"opt_daily_{ex}_[0-9][0-9][0-9][0-9].parquet"))
         if not bp.exists() or not ps:
             continue
-        b = pd.read_parquet(bp, columns=["ts_code", "opt_code", "call_put"])
+        b = pd.read_parquet(bp, columns=["ts_code", "opt_code", "call_put", "maturity_date"])
         b["under"] = b["opt_code"].astype(str).str.extract(r"(\d{6})")[0]
         b = b[b["under"].isin(unders)]
         d = pd.concat([pd.read_parquet(p, columns=["ts_code", "trade_date", "vol", "oi"]) for p in ps], ignore_index=True)
-        d = d.merge(b[["ts_code", "under", "call_put"]], on="ts_code", how="inner")
+        d = d.merge(b[["ts_code", "under", "call_put", "maturity_date"]], on="ts_code", how="inner")
+        d["oi"] = d["oi"].where(d["maturity_date"].astype(str) != d["trade_date"].astype(str), 0.0)
         g = d.groupby(["trade_date", "under", "call_put"])[["vol", "oi"]].sum(min_count=1).unstack("call_put")
         if g.empty:
             continue
@@ -319,9 +324,10 @@ def csi_style(extra: Path) -> pd.DataFrame:
 
 
 def sw_l1_close(extra: Path) -> pd.DataFrame:
-    """申万一级行业日报（index_analysis_daily_sw「一级行业」）的收盘指数，日期 × 指数代码；用来补 bars/SW* 的缺口。"""
+    """申万一级行业日报（index_analysis_daily_sw「一级行业」）的收盘指数，日期 × 指数代码；用来补 bars/SW* 的缺口。
+    有 p2-raw 时不用（返回空表）：12-14 换 tushare 申万日线后它一格都没补过，用户 12-16 定「全部用 tushare」。"""
     p = extra / "lib-extra" / "raw" / "sw_l1.parquet"
-    if not p.exists():
+    if p2(extra) is not None or not p.exists():
         return pd.DataFrame()
     x = pd.read_parquet(p, columns=["指数代码", "发布日期", "收盘指数"])
     x = x.assign(date=pd.to_datetime(x["发布日期"]), code=x["指数代码"].astype(str), close=_num(x["收盘指数"]).to_numpy())
@@ -340,10 +346,18 @@ SW21_START = pd.Timestamp("2021-07-30")   # 行业归属历史里 2021 版代码
 def sw_membership(extra: Path, codes: pd.Index, dates: pd.DatetimeIndex) -> tuple[np.ndarray | None, dict]:
     """个股在每个交易日所属的申万一级行业（2021 版），返回 T×N 的行业指数代码数组（无则为空字符串）。
 
+    有 p2-raw 时用 tushare index_member_all（申万 2021 版成分，含已调出的历史记录和纳入、剔除日期；用户 12-16 定「全部用 tushare」）：
+    - 某天的行业 = 纳入日不晚于这天的最后一条记录的一级行业（申万按 2021 版回溯了 2021 年以前的归属，直接用）；
+    - 早于个股第一条记录的日子，沿用第一条记录的行业（我定 12-16，同旧做法「向前沿用」）。
+    没有 p2-raw 时用旧的申万官网行业归属历史（lib-extra/raw/sw_clf.parquet，对账用）：
     - 2021-07-30 起用当时的 2021 版归属；
     - 之前：有 2021 版归属的个股向前沿用它最早的 2021 版行业；2021 年前已退市的，按旧代码前两位，
       再按「旧版一级 → 2021 版一级」在两版都有归属的个股中的多数对应关系归入（我定，写进口径说明）。
     """
+    q = p2(extra)
+    mp = q / "index_member_all" / "index_member_all_SW2021.parquet" if q is not None else None
+    if mp is not None and mp.exists():
+        return _sw_membership_ts(mp, codes, dates)
     p = extra / "lib-extra" / "raw" / "sw_clf.parquet"
     if not p.exists():
         return None, {"error": "缺 sw_clf"}
@@ -370,13 +384,36 @@ def sw_membership(extra: Path, codes: pd.Index, dates: pd.DatetimeIndex) -> tupl
             o = g["p2"].iloc[-1]
             back = major.get(o, o)
         st = g["start"].to_numpy()
-        p2 = g["p2"].to_numpy()
+        pp = g["p2"].to_numpy()
         k = np.searchsorted(st, dv, side="right") - 1
-        lab = np.where(k >= 0, p2[np.clip(k, 0, None)], "")
+        lab = np.where(k >= 0, pp[np.clip(k, 0, None)], "")
         pre = dv < np.datetime64(SW21_START)
         lab = np.where(pre & (k >= 0), back, lab)
         out[:, j] = [SW21.get(v, "") for v in lab]
     info = {"major_old_to_new": {k: v for k, v in major.items()}, "n_codes_mapped": int((out != "").any(axis=0).sum())}
+    return out, info
+
+
+def _sw_membership_ts(mp: Path, codes: pd.Index, dates: pd.DatetimeIndex) -> tuple[np.ndarray, dict]:
+    """tushare index_member_all（申万 2021 版）→ T×N 一级行业指数代码（见 sw_membership）。"""
+    x = pd.read_parquet(mp, columns=["l1_code", "ts_code", "in_date", "out_date"])
+    x = x.assign(code=x["ts_code"].astype(str).str[:6], l1=x["l1_code"].astype(str).str[:6],
+                 start=pd.to_datetime(x["in_date"].astype(str), format="%Y%m%d", errors="coerce"))
+    x = x.dropna(subset=["start"]).sort_values(["code", "start"])
+    T, N = len(dates), len(codes)
+    out = np.full((T, N), "", dtype=object)
+    pos = {c: j for j, c in enumerate(codes)}
+    dv = dates.to_numpy()
+    for code, g in x.groupby("code"):
+        j = pos.get(code)
+        if j is None:
+            continue
+        st = g["start"].to_numpy()
+        lab = g["l1"].to_numpy()
+        k = np.searchsorted(st, dv, side="right") - 1
+        out[:, j] = lab[np.clip(k, 0, None)]          # k < 0（早于第一条记录）用第一条
+    info = {"source": "tushare index_member_all（申万 2021 版）", "n_records": int(len(x)),
+            "n_codes_mapped": int((out != "").any(axis=0).sum())}
     return out, info
 
 

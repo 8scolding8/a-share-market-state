@@ -83,8 +83,8 @@ metadata:
 - **财报接口**单次有行数上限，必须翻页到空；晚报、更正靠「每次重取最近 6 个报告期」补上。
 - **限额**：report_rc 每天 10 次、hk_daily 每天 5 次（12-14 实测），不在每日采集里。
 - **tushare 没有、只能用补充来源的**（P1 第二版结论 + 12-14 换源对账）：
-  - 旧采集任务更新（`scripts/update.py --supp-tasks`），`mstate build` 原样复制：中证全指 PE、10 年国债收益率（yc_cb 无权限）、南向资金、中证全指股息率。重要股东增减持（口径与 tushare 对不上）12-15 起改为东方财富明细逐条存 `raw/insider_em.parquet`（`update_collect.py` 的 insider，按公告日分段、每段不超过 500 行不翻页），金额由 `mstate build` 的 `build_insider` 算（缺均价用公告日收盘，P0-1 12-15 版）。12-15 起每天只跑这 5 样（`SUPP_TASKS`；中证指数只取 000985，沪深港通只取南向；新发基金随 MS-20-01 删除不再取），其余旧任务的文件看板不读，不再取；
-  - `scripts/fetch_lib.py`（`update.py` 的 libextra 步）：交易所期权分品种统计（持仓量 PCR 用：tushare 逐合约持仓量汇总与交易所公布数对不上，深交所多数日子高约 7%）、中证风格指数（中证全指低波动 932833 tushare 只有 2026-11-24 起）、申万行业归属历史；申万大类风格 801271～801276 12-15 起不取（MS-35-02/11 改由申万一级拼板块，用户 12-15 定）；申万一级日报 sw_l1 只在 `--full` 时取（只补 tushare 申万日线的缺口，换源后没补过）；
+  - 用户 12-16 定「全部用 tushare」，补充来源只剩 tushare 确实没有的。旧采集任务更新（`scripts/update.py --supp-tasks`），`mstate build` 原样复制：中证全指 PE、中证全指股息率、10 年国债收益率（东方财富，P1 定的替代源；yc_cb 要单独开通）。12-16 起每天只跑这 3 样（`SUPP_TASKS`；中证指数只取 000985）。南向资金随 MS-21-02 删除不再取；重要股东增减持 12-16 起用原始层的 `stk_holdertrade`（金额由 `mstate build` 的 `build_insider` 算，剔除不是二级市场买卖的变动，规则见该函数），不再取东方财富明细；新发基金随 MS-20-01 删除不再取；其余旧任务的文件看板不读，不再取；
+  - `scripts/fetch_lib.py`（`update.py` 的 libextra 步）12-16 起只取中证风格指数（中证全指低波动 932833 tushare 只有 2026-11-24 起）。交易所期权分品种统计（持仓量 PCR 改用 tushare `opt_daily` 的 oi，当天到期的合约不计）、申万官网行业归属（改用 tushare `index_member_all`）、申万一级日报 sw_l1 12-16 起不取；申万大类风格 801271～801276 12-15 起不取（MS-35-02/11 改由申万一级拼板块，用户 12-15 定）；
   - 要给补充来源加任务时，先在 `mstate/` 里查有没有代码读它（`series_pit`、`series_raw`、`bars`），没人读的不加进每日更新。
   - 期权 IV：用户的 iFinD 文件，接缝后用 tushare 期权收盘价反推（`scripts/build_iv_ts.py`，`update.py` 的 iv 步）。
 - 数据源被封、被限流时不要加大并发；baostock 6 个进程就被拉黑过（12-14 起不再用 baostock）。

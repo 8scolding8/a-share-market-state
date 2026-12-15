@@ -337,8 +337,7 @@ SW21 = {"11": "801010", "22": "801030", "23": "801040", "24": "801050", "27": "8
         "34": "801120", "35": "801130", "36": "801140", "37": "801150", "41": "801160", "42": "801170", "43": "801180",
         "45": "801200", "46": "801210", "48": "801780", "49": "801790", "51": "801230", "61": "801710", "62": "801720",
         "63": "801730", "64": "801890", "65": "801740", "71": "801750", "72": "801760", "73": "801770", "74": "801950",
-        "75": "801960", "76": "801970", "77": "801980"}   # 申万行业代码前两位 → 2021 版一级行业指数（申万 2021 版行业表）
-SW21_START = pd.Timestamp("2021-07-30")
+        "75": "801960", "76": "801970", "77": "801980"}   # 申万行业代码前两位 → 2021 版一级行业指数（申万 2021 版行业表）；这里只用它的 31 个指数代码
 
 
 def _cents(x):
@@ -445,52 +444,36 @@ def test_stock_level_on_three_dates(vals, stock_state, day):
     assert np.isclose(rho, vals.at[t, "MS-36-08"], rtol=1e-7, atol=1e-10), (day, rho, vals.at[t, "MS-36-08"])
 
 
+SW_MEMBERS = EXTRA / "p2-raw" / "tushare" / "index_member_all" / "index_member_all_SW2021.parquet"
+
+
 def _sw_members(codes: pd.Index, day: pd.Timestamp) -> np.ndarray:
-    """个股在 day 所属的申万一级（2021 版）：2021-07-30 起用当时的归属；之前沿用它最早的 2021 版归属，
-    2021 年前已退市的按旧代码，再按两版都有归属的个股里「旧版一级 → 2021 版一级」的多数对应关系归入。"""
-    x = pd.read_parquet(EXTRA / "lib-extra" / "raw" / "sw_clf.parquet")
-    x["code"] = x["symbol"].astype(str).str.zfill(6)
-    x["start"] = pd.to_datetime(x["start_date"])
-    x["p2"] = x["industry_code"].astype(str).str[:2]
-    x = x.sort_values(["code", "start"])
-    first21 = x[x["start"] >= SW21_START].groupby("code")["p2"].first()
-    old_last = x[x["start"] < SW21_START].groupby("code")["p2"].last()
-    both = pd.concat([old_last.rename("old"), first21.rename("new")], axis=1, join="inner")
-    major = both.groupby("old")["new"].agg(lambda s: s.value_counts().index[0])
+    """个股在 day 所属的申万一级（2021 版），12-16 起按 tushare index_member_all（用户 12-16 定「全部用 tushare」）：
+    纳入日不晚于 day 的最后一条记录的一级行业；day 早于个股第一条记录时用第一条（我定 12-16）。"""
+    x = pd.read_parquet(SW_MEMBERS, columns=["l1_code", "ts_code", "in_date"])
+    x["code"] = x["ts_code"].astype(str).str[:6]
+    x["start"] = pd.to_datetime(x["in_date"].astype(str), format="%Y%m%d", errors="coerce")
+    x = x.dropna(subset=["start"]).sort_values(["code", "start"])
     out = np.full(len(codes), "", dtype=object)
     pos = {c: j for j, c in enumerate(codes)}
     for code, g in x.groupby("code"):
         j = pos.get(code)
         if j is None:
             continue
-        g = g[g["start"] <= day]
-        if g.empty:
-            continue
-        lab = g["p2"].iloc[-1]
-        if day < SW21_START:
-            lab = first21.get(code)
-            if lab is None:
-                o = x.loc[x["code"] == code, "p2"].iloc[-1]
-                lab = major.get(o, o)
-        out[j] = SW21.get(lab, "")
+        h = g[g["start"] <= day]
+        out[j] = str((h if len(h) else g)["l1_code"].iloc[-1 if len(h) else 0])[:6]
     return out
 
 
 def _sw_close() -> pd.DataFrame:
-    """申万一级收盘：bars/SW*.parquet，缺的格子用申万一级日报补（同一机构公布的收盘指数）。"""
+    """申万一级收盘：bars/SW*.parquet（tushare 申万日线）。12-16 起不再用申万官网一级日报补缺口（以前也一格没补过）。"""
     inds = sorted(set(SW21.values()))
-    main = pd.DataFrame({j: _bars(f"SW{j}")["close"].astype(float) for j in inds if (ROOT / "bars" / f"SW{j}.parquet").exists()})
-    alt = pd.read_parquet(EXTRA / "lib-extra" / "raw" / "sw_l1.parquet", columns=["指数代码", "发布日期", "收盘指数"])
-    alt = pd.DataFrame({"date": pd.to_datetime(alt["发布日期"]), "code": alt["指数代码"].astype(str),
-                        "close": pd.to_numeric(alt["收盘指数"], errors="coerce")})
-    alt = alt.pivot_table(index="date", columns="code", values="close", aggfunc="last")
-    alt = alt.reindex(index=main.index, columns=main.columns)
-    return main.where(main.notna(), alt)
+    return pd.DataFrame({j: _bars(f"SW{j}")["close"].astype(float) for j in inds if (ROOT / "bars" / f"SW{j}.parquet").exists()})
 
 
 @needs_lib
 @needs_panel
-@pytest.mark.skipif(not (EXTRA / "lib-extra" / "raw" / "sw_clf.parquet").exists(), reason="本机没有申万行业归属")
+@pytest.mark.skipif(not SW_MEMBERS.exists(), reason="本机没有申万行业归属（tushare index_member_all）")
 @pytest.mark.parametrize("day", DATES)
 def test_industry_contribution_on_three_dates(vals, stock_state, day):
     """MS-35-06 / 07 / 08：20 日前各行业流通市值权重 × 行业 20 日涨幅；正贡献里涨幅前 3、前 5 的占比和 HHI。"""

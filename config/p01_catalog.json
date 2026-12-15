@@ -1,9 +1,9 @@
 {
- "source": "择时指标体系搭建任务/P0-1/P0-1_最终版_12-15.xlsx",
+ "source": "择时指标体系搭建任务/P0-1/P0-1_最终版_12-16.xlsx",
  "counts": {
-  "l3": 147,
+  "l3": 145,
   "reuse": 15,
-  "l2": 44,
+  "l2": 43,
   "l1": 9,
   "dim": 2
  },
@@ -310,17 +310,6 @@
    "note": "融资余额、融资买入额占成交额比重",
    "items_text": "MS-19-01 融资余额\nMS-19-02 融资余额20日变化\nMS-19-03 融资买入额占成交额（5日均）\nMS-19-04 融资余额占流通市值",
    "n_items": 4,
-   "n_reuse": 0
-  },
-  {
-   "code": "MS-21",
-   "frame_row": 22,
-   "dim": "市场状态",
-   "l1": "量能与流动性维度",
-   "l2": "海外资金",
-   "note": "北向/南向资金",
-   "items_text": "MS-21-01 北向资金净买入（20日累计）\nMS-21-02 南向资金净买入（20日累计）",
-   "n_items": 2,
    "n_reuse": 0
   },
   {
@@ -1604,40 +1593,6 @@
    "reuse_of": null
   },
   {
-   "code": "MS-21-01",
-   "l2_code": "MS-21",
-   "dim": "市场状态",
-   "l1": "量能与流动性维度",
-   "l2": "海外资金",
-   "name": "北向资金净买入（20日累计）",
-   "formula": "Σ_{k=0}^{19} NB_{t−k}，NB_t 为北向资金当日净买入额；交易所 2024-08-19 起不再公布每日净买入，数据只到 2024-08-16，作历史参考",
-   "formula_text": "近20个交易日北向资金每日净买入额之和；数据只到 2024-08-16（此后交易所不再公布每日净买入），作历史参考",
-   "params": "n = 20",
-   "freq": "日",
-   "pct_window": "近 756 个交易日（3 年）",
-   "direction": "越高越偏多（只有 2024-08-16 及以前的数据）",
-   "available": "t 日收盘后",
-   "order": 59,
-   "reuse_of": null
-  },
-  {
-   "code": "MS-21-02",
-   "l2_code": "MS-21",
-   "dim": "市场状态",
-   "l1": "量能与流动性维度",
-   "l2": "海外资金",
-   "name": "南向资金净买入（20日累计）",
-   "formula": "Σ_{k=0}^{19} SB_{t−k}，SB_t 为南向资金当日净买入额",
-   "formula_text": "近20个交易日南向资金每日净买入额之和",
-   "params": "n = 20",
-   "freq": "日",
-   "pct_window": "近 756 个交易日（3 年）",
-   "direction": "越高表示内地资金南下越多（作参考，不单独判断多空）",
-   "available": "t 日收盘后",
-   "order": 60,
-   "reuse_of": null
-  },
-  {
    "code": "MS-23-01",
    "l2_code": "MS-23",
    "dim": "市场状态",
@@ -1651,7 +1606,7 @@
    "pct_window": "近 756 个交易日（3 年）",
    "direction": "越高越偏多",
    "available": "按变动公告日",
-   "order": 61,
+   "order": 59,
    "reuse_of": null
   },
   {
@@ -1668,7 +1623,7 @@
    "pct_window": "近 756 个交易日（3 年）",
    "direction": "越高越偏多",
    "available": "ETF 份额以公布日为准（通常 t 日盘后或 t+1 日）",
-   "order": 62,
+   "order": 60,
    "reuse_of": null
   },
   {
@@ -1685,7 +1640,7 @@
    "pct_window": "近 756 个交易日（3 年）",
    "direction": "越高越偏多",
    "available": "ETF 份额以公布日为准（通常 t 日盘后或 t+1 日）",
-   "order": 63,
+   "order": 61,
    "reuse_of": null
   },
   {
@@ -1702,7 +1657,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏空",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 64,
+   "order": 62,
    "reuse_of": null
   },
   {
@@ -1719,7 +1674,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏空",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 65,
+   "order": 63,
    "reuse_of": null
   },
   {
@@ -1736,7 +1691,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏空",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 66,
+   "order": 64,
    "reuse_of": null
   },
   {
@@ -1753,7 +1708,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏空",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 67,
+   "order": 65,
    "reuse_of": null
   },
   {
@@ -1770,7 +1725,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏空",
    "available": "市值 t 日收盘后；GDP 按统计局发布日",
-   "order": 68,
+   "order": 66,
    "reuse_of": null
   },
   {
@@ -1787,7 +1742,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏多",
    "available": "t 日收盘后（中证指数公司发布）",
-   "order": 69,
+   "order": 67,
    "reuse_of": null
   },
   {
@@ -1804,7 +1759,7 @@
    "pct_window": "不做分位",
    "direction": "越高越偏多",
    "available": "同 MS-29-01",
-   "order": 70,
+   "order": 68,
    "reuse_of": null
   },
   {
@@ -1821,7 +1776,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏多",
    "available": "行情 t 日收盘后；一致预期取 t 日已有数据",
-   "order": 71,
+   "order": 69,
    "reuse_of": null
   },
   {
@@ -1838,7 +1793,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越偏多",
    "available": "行情 t 日收盘后；分红按除权除息日",
-   "order": 72,
+   "order": 70,
    "reuse_of": null
   },
   {
@@ -1855,7 +1810,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高大盘越强（风格指标，不单独判断多空）",
    "available": "t 日收盘后",
-   "order": 73,
+   "order": 71,
    "reuse_of": null
   },
   {
@@ -1872,7 +1827,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高大盘越强（风格指标，不单独判断多空）",
    "available": "t 日收盘后",
-   "order": 74,
+   "order": 72,
    "reuse_of": null
   },
   {
@@ -1889,7 +1844,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高成长越强（风格指标，不单独判断多空）",
    "available": "t 日收盘后",
-   "order": 75,
+   "order": 73,
    "reuse_of": null
   },
   {
@@ -1906,7 +1861,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高成长越强（风格指标，不单独判断多空）",
    "available": "t 日收盘后",
-   "order": 76,
+   "order": 74,
    "reuse_of": null
   },
   {
@@ -1923,7 +1878,7 @@
    "pct_window": "不做分位（只有 0、1/6…1 七档取值）",
    "direction": "越高越同步（上涨由多数板块支撑，偏多）",
    "available": "t 日收盘后",
-   "order": 77,
+   "order": 75,
    "reuse_of": null
   },
   {
@@ -1940,7 +1895,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越偏多（上涨参与越广）",
    "available": "t 日收盘后",
-   "order": 78,
+   "order": 76,
    "reuse_of": null
   },
   {
@@ -1957,7 +1912,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越偏多（上涨参与越广）",
    "available": "t 日收盘后",
-   "order": 79,
+   "order": 77,
    "reuse_of": null
   },
   {
@@ -1974,7 +1929,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越集中（上涨由少数支撑，趋势脆弱，偏空）",
    "available": "t 日收盘后",
-   "order": 80,
+   "order": 78,
    "reuse_of": null
   },
   {
@@ -1991,7 +1946,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越集中（上涨由少数支撑，趋势脆弱，偏空）",
    "available": "t 日收盘后",
-   "order": 81,
+   "order": 79,
    "reuse_of": null
   },
   {
@@ -2008,7 +1963,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越集中（上涨由少数支撑，趋势脆弱，偏空）",
    "available": "t 日收盘后",
-   "order": 82,
+   "order": 80,
    "reuse_of": null
   },
   {
@@ -2025,7 +1980,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高风格越同步（上涨时偏多；下跌时为齐跌，不单独判断多空）",
    "available": "t 日收盘后（8 个指数齐全从 2013-12-31 起（中证全指自由现金流基日）；质量、低波、现金流三只是 2024–2026 年新发布的指数，之前为回溯数据）",
-   "order": 83,
+   "order": 81,
    "reuse_of": null
   },
   {
@@ -2042,7 +1997,7 @@
    "pct_window": "不做分位（只有 0、1/8…1 九档取值）",
    "direction": "越高越同步（上涨由多数风格支撑，偏多）；补充看，以 MS-35-02 为主",
    "available": "t 日收盘后（8 个指数齐全从 2013-12-31 起（中证全指自由现金流基日）；质量、低波、现金流三只是 2024–2026 年新发布的指数，之前为回溯数据）",
-   "order": 84,
+   "order": 82,
    "reuse_of": null
   },
   {
@@ -2059,7 +2014,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高风格越同步（上涨时偏多；下跌时为齐跌，不单独判断多空）",
    "available": "t 日收盘后",
-   "order": 85,
+   "order": 83,
    "reuse_of": null
   },
   {
@@ -2076,7 +2031,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越拥挤（偏空）",
    "available": "t 日收盘后",
-   "order": 86,
+   "order": 84,
    "reuse_of": null
   },
   {
@@ -2093,7 +2048,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越拥挤（偏空）",
    "available": "t 日收盘后",
-   "order": 87,
+   "order": 85,
    "reuse_of": null
   },
   {
@@ -2110,7 +2065,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越趋同（越拥挤，偏空）",
    "available": "t 日收盘后",
-   "order": 88,
+   "order": 86,
    "reuse_of": null
   },
   {
@@ -2127,7 +2082,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越趋同（越拥挤，偏空）",
    "available": "t 日收盘后",
-   "order": 89,
+   "order": 87,
    "reuse_of": null
   },
   {
@@ -2144,7 +2099,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越趋同（越拥挤，偏空）",
    "available": "t 日收盘后",
-   "order": 90,
+   "order": 88,
    "reuse_of": null
   },
   {
@@ -2161,7 +2116,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越趋同（越拥挤，偏空）",
    "available": "t 日收盘后",
-   "order": 91,
+   "order": 89,
    "reuse_of": null
   },
   {
@@ -2178,7 +2133,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越拥挤（偏空）",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 92,
+   "order": 90,
    "reuse_of": null
   },
   {
@@ -2195,7 +2150,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越拥挤（偏空）",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 93,
+   "order": 91,
    "reuse_of": null
   },
   {
@@ -2212,7 +2167,7 @@
    "pct_window": "近 2520 个交易日（10 年）",
    "direction": "越高越拥挤（偏空）",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 94,
+   "order": 92,
    "reuse_of": null
   },
   {
@@ -2229,7 +2184,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越拥挤（偏空）",
    "available": "t 日收盘后",
-   "order": 95,
+   "order": 93,
    "reuse_of": null
   },
   {
@@ -2246,7 +2201,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 96,
+   "order": 94,
    "reuse_of": null
   },
   {
@@ -2263,7 +2218,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 97,
+   "order": 95,
    "reuse_of": null
   },
   {
@@ -2280,7 +2235,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌（< 0 为跌破下轨）",
    "available": "t 日收盘后",
-   "order": 98,
+   "order": 96,
    "reuse_of": null
   },
   {
@@ -2297,7 +2252,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌（< 0 为跌破下轨）",
    "available": "t 日收盘后",
-   "order": 99,
+   "order": 97,
    "reuse_of": null
   },
   {
@@ -2314,7 +2269,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 100,
+   "order": 98,
    "reuse_of": null
   },
   {
@@ -2331,7 +2286,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 101,
+   "order": 99,
    "reuse_of": null
   },
   {
@@ -2348,7 +2303,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 102,
+   "order": 100,
    "reuse_of": null
   },
   {
@@ -2365,7 +2320,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 103,
+   "order": 101,
    "reuse_of": null
   },
   {
@@ -2382,7 +2337,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 104,
+   "order": 102,
    "reuse_of": null
   },
   {
@@ -2399,7 +2354,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 105,
+   "order": 103,
    "reuse_of": null
   },
   {
@@ -2416,7 +2371,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 106,
+   "order": 104,
    "reuse_of": null
   },
   {
@@ -2433,7 +2388,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 107,
+   "order": 105,
    "reuse_of": null
   },
   {
@@ -2450,7 +2405,7 @@
    "pct_window": "同 MS-03-01",
    "direction": "越低越超跌",
    "available": "同 MS-03-01",
-   "order": 108,
+   "order": 106,
    "reuse_of": "MS-03-01"
   },
   {
@@ -2467,7 +2422,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 109,
+   "order": 107,
    "reuse_of": null
   },
   {
@@ -2484,7 +2439,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 110,
+   "order": 108,
    "reuse_of": null
   },
   {
@@ -2501,7 +2456,7 @@
    "pct_window": "同 MS-03-03",
    "direction": "越低越超跌",
    "available": "同 MS-03-03",
-   "order": 111,
+   "order": 109,
    "reuse_of": "MS-03-03"
   },
   {
@@ -2518,7 +2473,7 @@
    "pct_window": "同 MS-05-01",
    "direction": "越低越超跌",
    "available": "同 MS-05-01",
-   "order": 112,
+   "order": 110,
    "reuse_of": "MS-05-01"
   },
   {
@@ -2535,7 +2490,7 @@
    "pct_window": "同 MS-06-04",
    "direction": "越高越超跌",
    "available": "同 MS-06-04",
-   "order": 113,
+   "order": 111,
    "reuse_of": "MS-06-04"
   },
   {
@@ -2552,7 +2507,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越超跌",
    "available": "t 日收盘后",
-   "order": 114,
+   "order": 112,
    "reuse_of": null
   },
   {
@@ -2569,7 +2524,7 @@
    "pct_window": "不做分位（本身为 0–1 的区间位置）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 115,
+   "order": 113,
    "reuse_of": null
   },
   {
@@ -2586,7 +2541,7 @@
    "pct_window": "同 MS-08-02",
    "direction": "越低越超跌",
    "available": "同 MS-08-02",
-   "order": 116,
+   "order": 114,
    "reuse_of": "MS-08-02"
   },
   {
@@ -2603,7 +2558,7 @@
    "pct_window": "同 MS-10-01",
    "direction": "越高越超跌",
    "available": "同 MS-10-01",
-   "order": 117,
+   "order": 115,
    "reuse_of": "MS-10-01"
   },
   {
@@ -2620,7 +2575,7 @@
    "pct_window": "同 MS-15-02",
    "direction": "越高越超跌",
    "available": "同 MS-15-02",
-   "order": 118,
+   "order": 116,
    "reuse_of": "MS-15-02"
   },
   {
@@ -2637,7 +2592,7 @@
    "pct_window": "同 MS-11-01",
    "direction": "越高越超跌（恐慌齐跌时冲高）",
    "available": "同 MS-11-01",
-   "order": 119,
+   "order": 117,
    "reuse_of": "MS-11-01"
   },
   {
@@ -2654,7 +2609,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌（分化度骤降）",
    "available": "t 日收盘后",
-   "order": 120,
+   "order": 118,
    "reuse_of": null
   },
   {
@@ -2671,7 +2626,7 @@
    "pct_window": "不做分位",
    "direction": "越高越超跌",
    "available": "t 日收盘后",
-   "order": 121,
+   "order": 119,
    "reuse_of": null
   },
   {
@@ -2688,7 +2643,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越超跌",
    "available": "t 日收盘后",
-   "order": 122,
+   "order": 120,
    "reuse_of": null
   },
   {
@@ -2705,7 +2660,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越超跌",
    "available": "行情 t 日收盘后；财报按公告日",
-   "order": 123,
+   "order": 121,
    "reuse_of": null
   },
   {
@@ -2722,7 +2677,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越超跌（情绪弱）",
    "available": "t 日收盘后",
-   "order": 124,
+   "order": 122,
    "reuse_of": null
   },
   {
@@ -2739,7 +2694,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高放量越明显（不分涨跌；下跌日放量见 OS-04-06）",
    "available": "t 日收盘后",
-   "order": 125,
+   "order": 123,
    "reuse_of": null
   },
   {
@@ -2756,7 +2711,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越超跌（恐慌性放量）",
    "available": "t 日收盘后",
-   "order": 126,
+   "order": 124,
    "reuse_of": null
   },
   {
@@ -2773,7 +2728,7 @@
    "pct_window": "不做分位（本身为 0–1 的比例）",
    "direction": "越高越超跌",
    "available": "t 日收盘后",
-   "order": 127,
+   "order": 125,
    "reuse_of": null
   },
   {
@@ -2790,7 +2745,7 @@
    "pct_window": "不做分位",
    "direction": "> 0 净买入（托底，偏多）；< 0 净卖出",
    "available": "ETF 份额以公布日为准（通常 t 日盘后或 t+1 日）",
-   "order": 128,
+   "order": 126,
    "reuse_of": null
   },
   {
@@ -2807,7 +2762,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高托底力度越大（偏多）",
    "available": "ETF 份额以公布日为准（通常 t 日盘后或 t+1 日）",
-   "order": 129,
+   "order": 127,
    "reuse_of": null
   },
   {
@@ -2824,7 +2779,7 @@
    "pct_window": "不做分位",
    "direction": "1 = 出现右侧确认",
    "available": "t 日收盘后",
-   "order": 130,
+   "order": 128,
    "reuse_of": null
   },
   {
@@ -2841,7 +2796,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越低越超跌",
    "available": "t 日收盘后",
-   "order": 131,
+   "order": 129,
    "reuse_of": null
   },
   {
@@ -2858,7 +2813,7 @@
    "pct_window": "不做分位",
    "direction": "1 = 出现右侧确认",
    "available": "t 日收盘后",
-   "order": 132,
+   "order": 130,
    "reuse_of": null
   },
   {
@@ -2875,7 +2830,7 @@
    "pct_window": "同 MS-08-03",
    "direction": "+1 底背离（右侧确认）",
    "available": "同 MS-08-03",
-   "order": 133,
+   "order": 131,
    "reuse_of": "MS-08-03"
   },
   {
@@ -2892,7 +2847,7 @@
    "pct_window": "不做分位",
    "direction": "1 = 出现右侧确认",
    "available": "t 日收盘后",
-   "order": 134,
+   "order": 132,
    "reuse_of": null
   },
   {
@@ -2909,7 +2864,7 @@
    "pct_window": "同 OS-04-05",
    "direction": "越高放量越明显",
    "available": "同 OS-04-05",
-   "order": 135,
+   "order": 133,
    "reuse_of": "OS-04-05"
   },
   {
@@ -2926,7 +2881,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越偏多",
    "available": "t 日收盘后",
-   "order": 136,
+   "order": 134,
    "reuse_of": null
   },
   {
@@ -2943,7 +2898,7 @@
    "pct_window": "不做分位",
    "direction": "1 = 出现右侧确认",
    "available": "t 日收盘后",
-   "order": 137,
+   "order": 135,
    "reuse_of": null
   },
   {
@@ -2960,7 +2915,7 @@
    "pct_window": "同 MS-07-01",
    "direction": "越高越偏多",
    "available": "同 MS-07-01",
-   "order": 138,
+   "order": 136,
    "reuse_of": "MS-07-01"
   },
   {
@@ -2977,7 +2932,7 @@
    "pct_window": "不做分位",
    "direction": "越高越偏多",
    "available": "t 日收盘后",
-   "order": 139,
+   "order": 137,
    "reuse_of": null
   },
   {
@@ -2994,7 +2949,7 @@
    "pct_window": "近 1260 个交易日（5 年）",
    "direction": "越高越偏多",
    "available": "t 日收盘后",
-   "order": 140,
+   "order": 138,
    "reuse_of": null
   },
   {
@@ -3011,7 +2966,7 @@
    "pct_window": "不做分位",
    "direction": "1 = 出现右侧确认",
    "available": "t 日收盘后",
-   "order": 141,
+   "order": 139,
    "reuse_of": null
   },
   {
@@ -3028,7 +2983,7 @@
    "pct_window": "同 OS-04-02",
    "direction": "越高越超跌",
    "available": "同 OS-04-02",
-   "order": 142,
+   "order": 140,
    "reuse_of": "OS-04-02"
   },
   {
@@ -3045,7 +3000,7 @@
    "pct_window": "同 OS-04-04",
    "direction": "越高越超跌",
    "available": "同 OS-04-04",
-   "order": 143,
+   "order": 141,
    "reuse_of": "OS-04-04"
   },
   {
@@ -3062,7 +3017,7 @@
    "pct_window": "不做分位",
    "direction": "1 = 出现右侧确认",
    "available": "t 日收盘后",
-   "order": 144,
+   "order": 142,
    "reuse_of": null
   },
   {
@@ -3079,7 +3034,7 @@
    "pct_window": "同 MS-15-02",
    "direction": "越高越超跌",
    "available": "同 MS-15-02",
-   "order": 145,
+   "order": 143,
    "reuse_of": "MS-15-02"
   },
   {
@@ -3096,7 +3051,7 @@
    "pct_window": "同 MS-11-01",
    "direction": "越高越超跌",
    "available": "同 MS-11-01",
-   "order": 146,
+   "order": 144,
    "reuse_of": "MS-11-01"
   }
  ]
