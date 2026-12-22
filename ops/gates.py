@@ -26,7 +26,8 @@ def _r(name: str, ok: bool, text: str) -> dict:
 
 # ---------------------------------------------------------------- 数据
 def not_ready(report: dict, target: str) -> tuple[list[str], list[str]]:
-    """采集报告里目标日还没出齐的数据集：（核心的, 其余的）。整天没有、只出了一部分（行数比平时明显少）都算没出齐。"""
+    """采集报告里目标日还没出齐的数据集：（核心的, 其余的）。整天没有、核心数据只出了一部分都算没出齐。
+    平常就会发生的不算：期权合约到期后行数自然减少；个别 ETF 停牌、退市没有当天的数（两成以上的代码都没有才算）。"""
     from mstate.collect.specs import SPECS
     vital = {s.name for s in SPECS if s.core}
     core, rest = [], []
@@ -35,7 +36,10 @@ def not_ready(report: dict, target: str) -> tuple[list[str], list[str]]:
             continue
         days = c["detail"].get("days") or []
         late = c["what"] in ("有交易日没有数据", "没有数据") and (target in days or not days)
-        late = late or c["what"].startswith("最后一天早于") or (c["what"].startswith("行数比前") and target in days)
+        late = late or (c["what"].startswith("行数比前") and target in days and c["dataset"] in vital)
+        if c["what"].startswith("最后一天早于"):
+            n, total = c["detail"].get("n", 1), c["detail"].get("total", 1)
+            late = c["level"] == "FAIL" or c["dataset"] in vital or n >= 0.2 * total
         if late:
             (core if c["dataset"] in vital else rest).append(c["dataset"])
     return sorted(set(core)), sorted(set(rest))
@@ -90,7 +94,7 @@ def results(ref: dict, before: Path, after: Path, days: list[str], target: str, 
         odd.append(f"加权全A 单日涨跌 {r:.0%}")
     out.append(_r("数值合理", not odd and len(odd_lib) <= chk["max_lost_codes"], "没有离谱的数" if not odd + odd_lib else "远超历史范围：" + "、".join((odd + odd_lib)[:6])))
 
-    lost = [c for c in ref["codes"] if c not in lib or pd.isna(lib[c].iloc[-1])]
+    lost = [c for c in ref["codes"] if c not in chk.get("optional_codes", []) and (c not in lib or pd.isna(lib[c].iloc[-1]))]
     out.append(_r("三级指标", len(lost) <= chk["max_lost_codes"],
                   f"{int(lib.iloc[-1].notna().sum())} 列截止日有读数" + (f"；以前有、现在没有：{'、'.join(lost[:8])}" if lost else "")))
     cell = {str(d.date()): (None if pd.isna(v) else int(v)) for d, v in new["cell"].items()}
@@ -168,8 +172,9 @@ def privacy(stage: Path, files: list[str], cfg: Settings) -> dict:
         tok = []
     env = os.environ.get("TUSHARE_TOKEN", "").strip().encode()
     pats += [re.escape(t) for t in [*tok, env] if t]
-    rx = re.compile(b"|".join(pats))
-    hit = [f for f in files if rx.search((stage / f).read_bytes())]
+    rx, plain = re.compile(b"|".join(pats)), re.compile(b"|".join(pats[3:]) or b"(?!)")      # 图片、字体是随机字节，只查用户名和令牌原文
+    binary = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2")
+    hit = [f for f in files if (plain if f.lower().endswith(binary) else rx).search((stage / f).read_bytes())]
     return _r("隐私", not hit, "这些文件里有本机信息：" + "、".join(hit[:5]) if hit else f"{len(files)} 个改动文件都干净")
 
 

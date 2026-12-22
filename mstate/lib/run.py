@@ -90,7 +90,10 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
     pct = pd.DataFrame({it["code"]: rolling_pct(vals[it["code"]], it["pct_w"], snap_sig=12)   # 12-14：先取 12 位有效数字，见 pct.snap
                         for it in items if it["code"] in vals and it.get("pct_w")}, index=cal)
     ep = der / "lib_eval.json"
-    prev = json.loads(ep.read_text(encoding="utf-8")) if ep.exists() else None
+    try:
+        prev = json.loads(ep.read_text(encoding="utf-8")) if ep.exists() else None
+    except ValueError:              # 写到一半断电留下的半截文件：当没有，这次重做
+        prev = None
     prev_boot = (prev["meta"].get("boot_asof") or prev["meta"].get("asof")) if prev else None
     mode = boot or ("auto" if inc is not None else "always")
     do_boot = mode == "always" or prev is None or (mode == "auto" and (cal[-1] - pd.Timestamp(prev_boot)).days >= BOOT_DAYS)

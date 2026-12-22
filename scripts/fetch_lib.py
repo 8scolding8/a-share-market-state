@@ -168,7 +168,9 @@ def _append_only(p: Path, new: pd.DataFrame, code_col: str) -> None:
         keep = old.merge(new[[code_col, "日期"]], on=[code_col, "日期"], how="left", indicator=True)["_merge"].eq("left_only").to_numpy()
         log(p.stem, "旧文件保留", int(keep.sum()), "行（这次没取到）")
         new = pd.concat([old[keep], new], ignore_index=True)
-    new.sort_values([code_col, "日期"]).to_parquet(p, index=False)
+    tmp = p.with_name(p.name + ".tmp")
+    new.sort_values([code_col, "日期"]).to_parquet(tmp, index=False)
+    tmp.replace(p)
 
 
 def stage_sw_l1(data, out):

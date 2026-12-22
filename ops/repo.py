@@ -222,13 +222,22 @@ def _json(p: Path, default):
         return default
 
 
+def write_safe(p: Path, txt: str) -> None:
+    """先写临时文件、落盘、再替换：断电后要么是旧的要么是新的，不会是半截或全零。"""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    with tmp.open("w", encoding="utf-8") as fh:
+        fh.write(txt)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, p)
+
+
 def mark_ready(cfg: Settings, sha: str, end: str) -> None:
     """记下检查通过、可以推送的提交（只留最近 50 个）。"""
     p = cfg.runtime / "ready.json"
     r = [x for x in _json(p, []) if x["commit"] != sha][-49:] + [{"commit": sha, "end": end}]
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(r, ensure_ascii=False, indent=1), "utf-8")
-    os.replace(tmp, p)
+    write_safe(p, json.dumps(r, ensure_ascii=False, indent=1))
 
 
 def sync(cfg: Settings) -> str:

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import hashlib
 import json
 import os
 import shutil
@@ -89,10 +90,7 @@ def _held(p: Path) -> bool:
 
 
 def _write(p: Path, txt: str) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(txt, "utf-8")
-    os.replace(tmp, p)
+    repo.write_safe(p, txt)
 
 
 class Run:
@@ -163,26 +161,78 @@ def _undo_file(cfg: Settings) -> Path:
     return cfg.runtime / "undo.txt"
 
 
-def restore(cfg: Settings) -> bool:
-    """上一次没有做完（断电、崩溃、检查没过）时，把计算结果和小的补充数据退回那次运行之前的样子。
-    undo.txt 记着那次运行的编号，备份齐了才写，提交以后才删；退到一半又断电，下次从头再退。"""
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def _places(cfg: Settings) -> dict[str, tuple[Path, str]]:
+    """每次运行前要备份的地方。计算结果只备份最上层的文件：里面的 lowfreq/ 是别的程序写的，不归这里管。"""
+    return {"derived": (cfg.work / "derived", "*"), **{d: (cfg.data / d, "**/*") for d in SMALL}}
+
+
+def backup(cfg: Settings, old: Path) -> None:
+    """备份计算结果和小的补充数据，每个文件记 SHA-256；清单最后写，有清单才算备份齐了。"""
+    book = {}
+    for name, (src, pat) in _places(cfg).items():
+        for p in sorted(src.glob(pat)) if src.is_dir() else []:
+            if p.is_file() and not p.name.endswith(".tmp"):
+                rel = f"{name}/{p.relative_to(src).as_posix()}"
+                (old / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, old / rel)
+                book[rel] = _sha(old / rel)
+    _write(old / "清单.json", json.dumps(book, ensure_ascii=False, indent=0))
+
+
+def restore(cfg: Settings) -> str | None:
+    """上一次没有做完（断电、崩溃、检查没过）时，把那次备份过的文件退回原样。返回 None（没有要退的）、done、lost（备份不全）。
+    undo.txt 记着那次运行的编号，备份齐了才写，提交以后才删。逐个文件先写临时文件再替换：退到一半又断电，下次从头再退；
+    备份以外的文件一律不动。备份对不上清单时不退，由调用的地方改成整段重算。"""
     u = _undo_file(cfg)
     if not u.is_file():
-        return False
-    old = cfg.runtime / "runs" / u.read_text("utf-8").strip() / "before"
-    pairs = [(old / "derived", cfg.work / "derived")] + [(old / d, cfg.data / d) for d in SMALL]
-    for src, dst in pairs:
-        if src.is_dir():               # 先备好新的一份，再换名字；换好以前旧的不删，任何时候断电都至少有一份完整的
-            tmp, bak = dst.with_name(dst.name + ".restore"), dst.with_name(dst.name + ".old")
-            shutil.rmtree(tmp, ignore_errors=True)
-            shutil.copytree(src, tmp)
-            if dst.is_dir():
-                shutil.rmtree(bak, ignore_errors=True)
-                os.replace(dst, bak)
-            os.replace(tmp, dst)
-            shutil.rmtree(bak, ignore_errors=True)
+        return None
+    run_id = u.read_bytes().decode("utf-8", "replace").strip("\0 \r\n")
+    old = cfg.runtime / "runs" / run_id / "before"
+    book = _json(old / "清单.json") if run_id else {}
+    if not book or any(not (old / rel).is_file() or _sha(old / rel) != h for rel, h in book.items()):
+        u.unlink()
+        return "lost"
+    for name, (dst, _) in _places(cfg).items():
+        for rel, h in book.items():
+            if rel.startswith(name + "/"):
+                p = dst / rel[len(name) + 1:]
+                if not p.is_file() or _sha(p) != h:
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = p.with_name(p.name + ".restore.tmp")
+                    shutil.copy2(old / rel, tmp)
+                    os.replace(tmp, p)
     u.unlink()
-    return True
+    return "done"
+
+
+def tie_children() -> None:
+    """Windows：主进程被直接结束（任务管理器、计划任务到时限）时，让它起的子进程一起结束，免得还在后台写数据、又和下一档撞上。
+    做法是把自己放进一个「句柄关闭就全部结束」的作业对象；句柄留着不关，进程没了系统会替它关。Linux 上 systemd 会按服务整组结束。"""
+    if os.name != "nt" or getattr(tie_children, "job", None):
+        return
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("t1", ctypes.c_int64), ("t2", ctypes.c_int64), ("LimitFlags", w.DWORD), ("a", ctypes.c_size_t), ("b", ctypes.c_size_t),
+                    ("c", w.DWORD), ("d", ctypes.c_size_t), ("e", w.DWORD), ("f", w.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("Basic", Basic), ("Io", ctypes.c_uint64 * 6), ("m", ctypes.c_size_t * 4)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = w.HANDLE
+    k.GetCurrentProcess.restype = w.HANDLE
+    k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+    k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    job, x = k.CreateJobObjectW(None, None), Extended()
+    x.Basic.LimitFlags = 0x2000                # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if job and k.SetInformationJobObject(job, 9, ctypes.byref(x), ctypes.sizeof(x)) and k.AssignProcessToJobObject(job, k.GetCurrentProcess()):
+        tie_children.job = job                 # type: ignore[attr-defined]
 
 
 def _failures(cfg: Settings, target: str, base: str) -> int:
@@ -227,7 +277,9 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     except OSError as e:
         raise (Wait if not clock.is_last_slot(now, cfg["schedule"]["slots"]) else Human)(f"上一次没做完的计算结果退不回去，文件可能正被别的程序用着：{e}") from None
     if undone:
-        print(f"{clock.now():%H:%M:%S} 上一次没有做完，计算结果已退回那次运行之前", flush=True)
+        run.rep["undone"] = undone
+        full = full or undone == "lost"
+        print(f"{clock.now():%H:%M:%S} 上一次没有做完，" + ("计算结果已退回那次运行之前" if undone == "done" else "备份又对不上，这次改成整段重算"), flush=True)
     if here:
         try:
             run.rep["sync"] = repo.sync(cfg)
@@ -288,10 +340,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
 
     # 备份：计算结果和小的补充数据整份备份（原始层改动的文件由采集自己备份在 collect/backup）
     old = run.dir / "before"
-    shutil.copytree(cfg.work / "derived", old / "derived")
-    for d in SMALL:
-        if (cfg.data / d).is_dir():
-            shutil.copytree(cfg.data / d, old / d)
+    backup(cfg, old)
     _write(_undo_file(cfg), run.id)
     # 旧日子和「第一次发布时」的结果比，不和「上次跑完时」比：否则每次改一点点，累计起来谁也不知道
     book = cfg.runtime / "published.json"
@@ -386,6 +435,7 @@ def main(cfg: Settings, end: str | None = None, full: bool = False, force: bool 
     now = clock.now()
     run = Run(cfg, now)
     kind, code = "OK", 0
+    tie_children()
     try:
         with lock(cfg):
             try:
@@ -433,4 +483,6 @@ def summary(rep: dict) -> str:
     t = clock.dash(rep["target"]) if rep.get("target") else "—"
     nums = (f"目标 {t}；{'整段重算' if rep.get('full') else '增量'}；用时 {rep.get('secs', 0) / 60:.0f} 分钟；"
             f"接口调用 {c.get('calls', '—')} 次，修订 {c.get('revisions', '—')} 格；检查 {sum(x['ok'] for x in rep.get('checks', []))}/{len(rep.get('checks', []))} 项通过")
+    if rep.get("undone"):
+        nums += "；开始前先退回了上一次没做完的计算结果" if rep["undone"] == "done" else "；上一次没做完又退不回去，这次整段重算"
     return f"{rep.get('text', '')}\n{nums}\nFLOW {rep.get('result')} {rep.get('text', '')}\n"

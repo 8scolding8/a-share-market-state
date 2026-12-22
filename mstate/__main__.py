@@ -76,7 +76,10 @@ def cmd_run(a):
     out = run(ind, pct, p)
     _log("评估…")
     cp = der / "eval_cache.json"
-    cache = json.loads(cp.read_text(encoding="utf-8")) if cp.exists() else {}
+    try:
+        cache = json.loads(cp.read_text(encoding="utf-8")) if cp.exists() else {}
+    except ValueError:              # 半截文件：缓存没了重算就是
+        cache = {}
     ev = evaluate(ind, pct, out, p, _log, grid=not a.no_grid, cache=cache)
     cp.write_text(json.dumps(cache, ensure_ascii=False, default=_json_default), encoding="utf-8")
     info = {k: (str(v.date()) if hasattr(v, "date") else v) for k, v in info.items()}

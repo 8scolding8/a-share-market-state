@@ -1,6 +1,6 @@
 """完整性校验（任务书 P2-4）：每条结果 {dataset, level: OK/WARN/FAIL, what, detail}。
 
-- 逐日数据：截止日往前 10 个交易日，每天都有数；行数不比前 20 天中位数少太多（个股日线、每日指标、复权因子 3%，其余 10%）；
+- 逐日数据：截止日往前 10 个交易日，每天都有数；行数不比前 20 天中位数少太多（个股日线、每日指标、复权因子 3%，ST 名单 50%，其余 10%）；
 - 个股日线：同一只股票与前一天开高低收量额完全相同的比例（整天照抄，如 2025-07-08 深交所 ETF 份额那种）；
 - 数值范围：收盘价 > 0、成交额 ≥ 0、换手率 0～100；
 - 按代码 / 按区间：最后一天是否到截止日（按发布滞后 lag 放宽）；
@@ -15,7 +15,9 @@ import pandas as pd
 from .specs import Spec
 
 
-FULL_MARKET = ("daily", "daily_basic", "adj_factor")      # 每天全市场都有的：2025–26 年 457 天里，行数最低是前 20 天中位数的 99.4%
+# 当天行数低于前 20 天中位数的这个比例，就当作只出了一部分。全市场每天都有的三张最严（2025–26 年 457 天里最低也有 99.4%）；
+# ST 名单会成批摘帽，放宽；其余 0.9，只提醒（期权合约每月到期后自然少一两成）
+LOW = {"daily": 0.97, "daily_basic": 0.97, "adj_factor": 0.97, "stock_st": 0.5}
 
 
 def _r(ds, level, what, **detail):
@@ -47,10 +49,10 @@ def check_by_day(root: Path, cal: list[str], end: str, spec: Spec) -> list[dict]
         if late:
             out.append(_r(spec.name, "OK", "发布滞后以内尚未发布", days=late, lag=spec.lag))
         med = float(n.iloc[-21:-1].median()) if len(n) > 5 else 0
-        thr = 0.97 if spec.api in FULL_MARKET else 0.9
+        thr = LOW.get(spec.api, 0.9)
         low = [d for d in look[-10:] if med and 0 < n[d] < thr * med]
         if low:
-            out.append(_r(spec.name, "FAIL" if spec.core and min(n[d] for d in low) < 0.8 * med else "WARN",
+            out.append(_r(spec.name, "FAIL" if spec.core and min(n[d] for d in low) < min(0.8, thr) * med else "WARN",
                           f"行数比前 20 天中位数少 {1 - thr:.0%} 以上", days={d: int(n[d]) for d in low}, median=med))
     if spec.api == "daily":
         cols = ["open", "high", "low", "close", "vol", "amount"]
@@ -93,7 +95,7 @@ def check_last(root: Path, cal: list[str], end: str, spec: Spec) -> list[dict]:
         return [_r(spec.name, "OK", "不定期数据，只看有没有取到", files=len(files))]
     if behind:
         core_bad = spec.core and any(k.startswith("000985") for k in behind)
-        return [_r(spec.name, "FAIL" if core_bad else "WARN", f"最后一天早于 {need}", files=dict(list(behind.items())[:20]), n=len(behind))]
+        return [_r(spec.name, "FAIL" if core_bad else "WARN", f"最后一天早于 {need}", files=dict(list(behind.items())[:20]), n=len(behind), total=len(files))]
     return [_r(spec.name, "OK", f"都到 {need} 或以后", files=len(files))]
 
 

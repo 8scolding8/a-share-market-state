@@ -239,11 +239,12 @@ def low(name, level, day="20261222"):
 
 def test_not_ready_splits_core_and_rest():
     miss = lambda ds, lv: {"dataset": ds, "level": lv, "what": "有交易日没有数据", "detail": {"days": ["20261222"]}}
+    behind = lambda ds, n, total, lv="WARN": {"dataset": ds, "level": lv, "what": "最后一天早于 20261222", "detail": {"n": n, "total": total}}
     rep = {"checks": [
-        miss("daily", "FAIL"), miss("opt_daily_SSE", "WARN"), low("adj_factor", "WARN"), low("stk_limit", "WARN"),      # 只出了 85% 也算没出齐
-        {"dataset": "sw_daily", "level": "WARN", "what": "最后一天早于 20261222", "detail": {}},
+        miss("daily", "FAIL"), miss("opt_daily_SSE", "WARN"), low("adj_factor", "WARN"), low("opt_daily_SZSE", "WARN"),      # 核心数据只出了一部分才算；期权合约到期后自然减少
+        behind("sw_daily", 31, 31), behind("fund_daily", 1, 162), behind("index_daily", 1, 16),                              # 个别 ETF 停牌不算；指数缺一个也算
         {"dataset": "margin_SSE", "level": "OK", "what": "都到 20261221 或以后", "detail": {}}]}
-    assert gates.not_ready(rep, "20261222") == (["adj_factor", "daily"], ["opt_daily_SSE", "stk_limit", "sw_daily"])
+    assert gates.not_ready(rep, "20261222") == (["adj_factor", "daily", "index_daily"], ["opt_daily_SSE", "sw_daily"])
     assert gates.not_ready({"checks": rep["checks"][:4]}, "20261221") == ([], [])        # 缺的不是目标日
 
 
@@ -281,6 +282,7 @@ def test_results_gate(tmp_path):
         got, more = failed(b, tmp_path / k)
         assert got == want, k
     assert more["note"].startswith("旧日子的市场状态改了 4 天")
+    assert failed(b, tmp_path / "lost", chk={**CHK, "optional_codes": ["MS-02-05"]})[0] == []      # 本来就时有时无的不算少
     frames(tmp_path / "short", NEW[:-1])                                       # 没算到目标日
     assert "截止日" in failed(b, tmp_path / "short")[0]
     frames(tmp_path / "b0", NEW[:-1], cell=[nan] * 4 + [5])                    # 早年没有状态：两边都是空值，不算改
@@ -359,6 +361,9 @@ def test_privacy_gate(cfg, tmp_path, monkeypatch):
         (tmp_path / name).write_text(txt, "utf-8")
         r = gates.privacy(tmp_path, [name], cfg)
         assert r["ok"] is ok and tok not in r["text"]
+    for body, ok in ((b"\x89PNG a@b.cn D:/x", True), (b"\x89PNG " + tok.encode(), False)):          # 图片是随机字节，只查令牌和用户名原文
+        (tmp_path / "图.png").write_bytes(body)
+        assert gates.privacy(tmp_path, ["图.png"], cfg)["ok"] is ok
 
 
 def test_every_test_file_runs_in_exactly_one_group():
@@ -553,37 +558,44 @@ def test_power_cut_during_calculation_is_undone_next_time(cfg, monkeypatch, caps
         real(run, name, *a) if name == "采集" else None
         if name != "采集":
             (cfg.work / "derived" / "lib_values.parquet").write_bytes(b"half")        # 写到一半断电
-            (cfg.work / "derived" / "多出来的").write_bytes(b"x")
             raise KeyboardInterrupt
         return 0
     monkeypatch.setattr(daily.Run, "step", cut)
-    monkeypatch.setattr(daily, "restore", lambda c: False)                            # 断电：来不及收尾
+    monkeypatch.setattr(daily, "restore", lambda c: None)                             # 断电：来不及收尾
     with pytest.raises(KeyboardInterrupt):
         daily.main(cfg)
     assert (cfg.work / "derived" / "lib_values.parquet").read_bytes() == b"half"
     monkeypatch.setattr(daily, "restore", undo)
-    assert undo(cfg) is True and {p.name: p.read_bytes() for p in (cfg.work / "derived").iterdir()} == good
-    assert undo(cfg) is False
+    assert undo(cfg) == "done" and {p.name: p.read_bytes() for p in (cfg.work / "derived").iterdir()} == good
+    assert undo(cfg) is None
     monkeypatch.setattr(daily.Run, "step", real)
     monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 19:30"))
     assert daily.main(cfg) == 0 and "已提交" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("at", range(1, 9))
-def test_restore_can_be_cut_anywhere(cfg, monkeypatch, at):
-    """退回的过程自己也可能断电：在每一次改名、复制、删除之前各断一次，再退一次都要完整；期间至少有一份完整的数据。"""
-    work = cfg.work / "derived"
-    work.mkdir(parents=True)
-    before = cfg.runtime / "runs" / "r" / "before"
-    for d in (before / "derived", before / "iv-ts"):
+def broken_state(cfg):
+    """一次没做完的运行：备份齐了，数据目录里的文件已经写坏。返回（两个数据目录, 原来的内容）。"""
+    der, iv = cfg.work / "derived", cfg.data / "iv-ts"
+    for d in (der, iv, der / "lowfreq"):
         d.mkdir(parents=True)
-        for f in "abc":
-            (d / f).write_text(f"good {f}", "utf-8")
-    (cfg.data / "iv-ts").mkdir()
-    for d in (work, cfg.data / "iv-ts"):
-        (d / "a").write_text("half", "utf-8")
-        (d / "多的").write_text("x", "utf-8")
+    want = {f: f"good {f}" for f in "abc"}
+    for d in (der, iv):
+        for f, t in want.items():
+            (d / f).write_text(t, "utf-8")
+    old = cfg.runtime / "runs" / "r" / "before"
+    daily.backup(cfg, old)
     (cfg.runtime / "undo.txt").write_text("r", "utf-8")
+    for d in (der, iv):
+        (d / "a").write_text("half", "utf-8")
+        (d / "b").unlink()
+    (der / "lowfreq" / "别的程序刚写的").write_text("x", "utf-8")
+    return (der, iv), want, old
+
+
+@pytest.mark.parametrize("at", range(1, 10))
+def test_restore_can_be_cut_anywhere(cfg, monkeypatch, at):
+    """退回的过程自己也可能断电：在每一次复制、改名之前各断一次，再退一次都要完整。"""
+    dirs, want, _ = broken_state(cfg)
     n = {"i": 0}
 
     def cutting(real):
@@ -594,21 +606,59 @@ def test_restore_can_be_cut_anywhere(cfg, monkeypatch, at):
             return real(*a, **k)
         return f
     with monkeypatch.context() as m:
-        m.setattr(daily.shutil, "copytree", cutting(shutil.copytree))
-        m.setattr(daily.shutil, "rmtree", cutting(shutil.rmtree))
+        m.setattr(daily.shutil, "copy2", cutting(shutil.copy2))
         m.setattr(daily.os, "replace", cutting(os.replace))
         try:
             daily.restore(cfg)
         except KeyboardInterrupt:
             assert (cfg.runtime / "undo.txt").exists()
-            for d in (work, cfg.data / "iv-ts"):                                         # 没换完时，旧的那份或新的那份总有一份在
-                assert any((d.parent / (d.name + x)).is_dir() for x in ("", ".old", ".restore"))
     daily.restore(cfg)
-    want = {f: f"good {f}" for f in "abc"}
-    for d in (work, cfg.data / "iv-ts"):
-        assert {p.name: p.read_text("utf-8") for p in d.iterdir()} == want
-        assert {p.name for p in d.parent.iterdir() if p.name.startswith(d.name)} == {d.name}
-    assert not (cfg.runtime / "undo.txt").exists()
+    for d in dirs:
+        assert {p.name: p.read_text("utf-8") for p in d.iterdir() if p.is_file() and not p.name.endswith(".tmp")} == want
+    assert (dirs[0] / "lowfreq" / "别的程序刚写的").exists() and not (cfg.runtime / "undo.txt").exists()      # 别的程序写的不动
+
+
+@pytest.mark.parametrize("what", ["备份没了", "undo 是空的", "undo 全是零", "备份坏了", "没有清单"])
+def test_restore_without_a_good_backup_says_so(cfg, what):
+    dirs, _, old = broken_state(cfg)
+    if what == "备份没了":
+        shutil.rmtree(old)
+    elif what == "备份坏了":
+        (old / "derived" / "c").write_bytes(b"\0" * 6)
+    elif what == "没有清单":
+        (old / "清单.json").unlink()
+    else:
+        (cfg.runtime / "undo.txt").write_bytes(b"" if "空" in what else b"\0" * 15)
+    assert daily.restore(cfg) == "lost" and (dirs[0] / "a").read_text("utf-8") == "half"      # 不假装退好了，也不拿坏备份去盖
+    assert daily.restore(cfg) is None
+
+
+def test_lost_backup_means_full_recalculation(cfg, monkeypatch, capsys):
+    f = Fake(cfg, monkeypatch, [{}])
+    (cfg.runtime / "undo.txt").write_text("20261218-183000", "utf-8")
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0 and f.steps == ["采集", "整段重算"]
+    assert "退不回去，这次整段重算" in (cfg.runtime / "today.txt").read_text("utf-8")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Linux 上由 systemd 按服务整组结束")
+def test_children_die_with_the_main_process(cfg, tmp_path):
+    """Windows：主进程被直接结束时，计算子进程不能还在后台写。"""
+    beat = tmp_path / "beat"
+    inner = f"import time,pathlib\nwhile True:\n    pathlib.Path({str(beat)!r}).write_text('x'); time.sleep(0.2)"
+    code = f"import subprocess,sys; sys.path.insert(0, {str(settings.ROOT)!r}); from ops import daily; daily.tie_children(); subprocess.run([sys.executable, '-c', {inner!r}])"
+    p = subprocess.Popen([daily.python(), "-c", code])
+    for _ in range(100):
+        if beat.exists():
+            break
+        time.sleep(0.2)
+    assert beat.exists()
+    p.kill()
+    p.wait()
+    time.sleep(1)
+    beat.unlink(missing_ok=True)
+    time.sleep(1.5)
+    assert not beat.exists()
 
 
 def test_step_has_a_time_limit(cfg, monkeypatch, tmp_path):

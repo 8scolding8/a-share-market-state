@@ -141,3 +141,16 @@ def test_partly_published_day_is_noticed(tmp_path, n, level):
     rows.to_parquet(tmp_path / "daily" / "daily_2026.parquet")
     got = check_by_day(tmp_path, days, days[-1], next(x for x in SPECS if x.name == "daily"))
     assert [c["level"] for c in got] == [level] and (level == "OK" or days[-1] in got[0]["detail"]["days"])
+
+
+def test_st_list_may_shrink_without_blocking(tmp_path):
+    """ST 名单成批摘帽，一次少一成多是正常的；少一半以上才算不对。"""
+    from mstate.collect.checks import check_by_day
+    from mstate.collect.specs import SPECS
+    days = [d.strftime("%Y%m%d") for d in pd.bdate_range("2026-11-02", "2026-12-21")]
+    (tmp_path / "stock_st").mkdir()
+    spec = next(x for x in SPECS if x.name == "stock_st")
+    for n, level in ((176, "OK"), (90, "FAIL")):
+        pd.concat([pd.DataFrame({"ts_code": range(k), "trade_date": d}) for d, k in zip(days, [200] * (len(days) - 1) + [n])]).to_parquet(
+            tmp_path / "stock_st" / "stock_st_2026.parquet")
+        assert [c["level"] for c in check_by_day(tmp_path, days, days[-1], spec)] == [level]
