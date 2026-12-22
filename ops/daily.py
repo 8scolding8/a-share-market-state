@@ -18,6 +18,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -108,16 +109,10 @@ class Run:
         with (self.dir / log).open("w", encoding="utf-8") as fh:
             p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"},
                                  stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT, creationflags=NO_WINDOW, start_new_session=os.name != "nt")
-            try:
-                code = p.wait(timeout=LIMIT)
-            except BaseException as e:             # 超时、被中断：连它起的子进程一起结束，免得还在后台写数据
-                repo.kill_tree(p)
-                if not isinstance(e, subprocess.TimeoutExpired):
-                    raise
-                code = -9
+            code = repo.wait(p, LIMIT)
         self.rep["steps"].append({"step": name, "exit": code, "secs": round(time.time() - t, 1)})
         self.save()
-        print(f"{clock.now():%H:%M:%S} {name}：{'超过时限，已结束' if code == -9 else f'退出码 {code}'}，{time.time() - t:.0f} 秒", flush=True)
+        print(f"{clock.now():%H:%M:%S} {name}：{'超过时限，已结束' if code == repo.TIMED_OUT else f'退出码 {code}'}，{time.time() - t:.0f} 秒", flush=True)
         return code
 
     def check(self, items: list[dict]) -> bool:
@@ -315,6 +310,10 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     repo.stale_lock(root)
     if n := repo.dirty_docs(root):
         raise Human(f"docs/ 里有 {n} 处没提交的改动，会挡住自动提交：先提交或还原")
+    book = cfg.runtime / "published.json"          # 发布过的底子。读不出来时不能悄悄拿现在的结果顶上，否则累计的改动就看不出来了
+    kept = _json(book)
+    if book.is_file() and not kept:
+        raise Human("runtime/published.json 读不出来，没法和发布过的结果比。确认现在的网站没问题后把它改名，下一次会按现在的结果重新留底")
 
     today = target == now.strftime("%Y%m%d")
     early = today and not clock.is_last_slot(now, cfg["schedule"]["slots"])      # 今晚后面还有机会再试
@@ -355,8 +354,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     backup(cfg, old)
     _write(_undo_file(cfg), run.id)
     # 旧日子和「第一次发布时」的结果比，不和「上次跑完时」比：否则每次改一点点，累计起来谁也不知道
-    book = cfg.runtime / "published.json"
-    ref = _json(book) or gates.baseline(old / "derived")
+    ref = kept or gates.baseline(old / "derived")
     sizes = {f: (run.stage / f).stat().st_size for f in repo.tree(root, base) if f.startswith("docs/") and f.endswith((".html", ".js"))}
 
     def compute(whole: bool, again: bool) -> bool:
@@ -371,7 +369,11 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
             at = next((s["step"] for s in u.get("steps", []) if s.get("exit")), "")
             if at in ("supp", "iv", "libextra"):          # 还没算到指标，整段重算帮不上忙
                 raise (Wait if early else Human)(f"{ {'supp': '补充来源', 'iv': '期权 IV', 'libextra': '中证风格指数'}[at] }这一步没做完，看 {name}.log")
+            log = run.dir / ("整段重算" if again else "计算") / f"{at}.log" if at else run.dir / f"{name}.log"
+            what = {"build": "工作数据", "lib": "指标库", "run": "市场状态和网站"}.get(at, name)
+            run.check([{"name": "计算", "ok": False, "text": f"{what}这一步出错：{'超过时限' if rc == repo.TIMED_OUT else _last_line(log)}"}])
             return False
+        run.check([{"name": "计算", "ok": True, "text": "每一步都做完了"}])
         run.rep.setdefault("update", []).append(u)
         limits = {**cfg["checks"], **({"max_changed_states": 10 ** 9} if accept else {})}
         ok, more = gates.results(ref, old / "derived", cfg.work / "derived", days, target, limits)
@@ -442,6 +444,15 @@ def publish(cfg: Settings, rep: dict | None = None) -> str:
     if not live:
         raise Human(f"{r['commit'][:7]} 已在 GitHub 上，但线上网站还不是这一版，去 GitHub 的 Actions 看 Pages 发布")
     return f"数据到 {asof}，已推送 {r['commit'][:7]}，线上网站已更新"
+
+
+def _last_line(p: Path) -> str:
+    """日志的最后一行（出错时就是错误那一行）。去掉里面的本机路径：这句话会显示在状态里。"""
+    try:
+        s = [x.strip() for x in p.read_text("utf-8", "replace").splitlines() if x.strip()][-1]
+    except (OSError, IndexError):
+        return "没有日志"
+    return re.sub(r"""(?:[A-Za-z]:)?[\\/][^\s'"]*""", "…", s)[:160]
 
 
 def _failed(run: Run) -> str:

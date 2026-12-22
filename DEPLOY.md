@@ -84,6 +84,8 @@ push = "other"
 
 计算的机器装 `timers install`；能推送的那台（要能看到同一个仓库文件夹）装 `timers install --role push`，每 10 分钟检查一次，有检查通过的提交就推。
 
+把每日更新搬到 Linux、只把整段重算留在 Windows 的做法还没写进代码，试跑结论和设计见 [DEPLOY-LINUX.md](DEPLOY-LINUX.md)。
+
 ## 数据库建好以后换哪里
 
 现在第 2 步直接从 tushare 抓到 `data/p2-raw/tushare/`。以后改由数据库供数，只换这一步，后面的计算、检查、发布都不动：

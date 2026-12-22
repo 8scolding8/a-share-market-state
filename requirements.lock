@@ -1,4 +1,5 @@
-# Linux + Python 3.13 上实测跑通的全部依赖（含间接依赖），2026-12-22。新机器用这一份装：python -m pip install -r requirements.lock
+# Linux + Python 3.13 的全部依赖（含间接依赖），2026-12-22。新机器用这一份装：python -m pip install -r requirements.lock
+# 除 statsmodels、patsy 外都在 Linux 上装过、跑过测试；这两个写的是 Windows 上正在用的版本，只确认了有 Linux 安装包
 akshare==1.20.74
 beautifulsoup4==4.15.0
 certifi==2026.11.20
@@ -15,7 +16,7 @@ numpy==2.3.5
 openpyxl==3.1.5
 packaging==26.4
 pandas==2.3.3
-patsy==1.0.3
+patsy==1.0.1
 pluggy==1.7.0
 pyarrow==21.0.0
 pycparser==3.12
@@ -28,7 +29,7 @@ requests==2.32.5
 scipy==1.16.3
 six==1.17.0
 soupsieve==4.1.6
-statsmodels==0.15.0
+statsmodels==0.14.5
 tqdm==4.70.2
 typing_extensions==4.16.0
 tzdata==2026.6

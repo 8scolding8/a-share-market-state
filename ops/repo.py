@@ -35,6 +35,7 @@ NET_WORDS = ("could not resolve host", "failed to connect", "connection timed ou
              "unexpected disconnect", "remote end hung up", "ssl_error_syscall", "ssl_read", "handshake", "tls connection", "recv failure",
              "network is unreachable", "operation too slow", "couldn't connect", "early eof", "http 5", "error: 5")
 NET_TRIES, NET_WAIT = 4, 20
+TIMED_OUT = 124         # 和 timeout 命令的退出码一样；不用 -9，那是 Linux 上被系统结束（例如内存不够）时的
 
 
 def git(repo: Path, *args: str, env: dict | None = None, data: bytes | None = None, check: bool = True, timeout: int = 600) -> bytes:
@@ -63,6 +64,17 @@ def kill_tree(p: subprocess.Popen) -> None:
         except ProcessLookupError:
             pass
     p.communicate()
+
+
+def wait(p: subprocess.Popen, limit: float) -> int:
+    """等子进程结束，返回退出码。超过时限、或自己被中断时，连它起的子进程一起结束，免得还在后台写数据；超时返回 TIMED_OUT。"""
+    try:
+        return p.wait(timeout=limit)
+    except BaseException as e:
+        kill_tree(p)
+        if not isinstance(e, subprocess.TimeoutExpired):
+            raise
+        return TIMED_OUT
 
 
 def net(repo: Path, *args: str, timeout: int = 240) -> bytes:

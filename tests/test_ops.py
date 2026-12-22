@@ -351,6 +351,19 @@ def test_all_skipped_is_not_a_pass(cfg, tmp_path, body, ok):
         assert not all(c["ok"] for c in gates.tests(st, cfg, tmp_path / "log2", least=5))       # 比上次少跑很多也不行
 
 
+def test_stuck_test_is_ended(cfg, tmp_path, monkeypatch):
+    """测试卡住不结束时到时限就结束它，不挡后面几档。"""
+    st = tmp_path / "st"
+    (st / "tests").mkdir(parents=True)
+    (st / "scripts").mkdir()
+    (st / "scripts" / "status_table.py").write_text("", "utf-8")
+    (st / "tests" / "test_x.py").write_text("import time\ndef test_a(): time.sleep(300)\n", "utf-8")
+    monkeypatch.setattr(gates, "LIMIT", 4)
+    t = time.time()
+    bad = [c for c in gates.tests(st, cfg, tmp_path / "log") if not c["ok"]]
+    assert time.time() - t < 60 and any("没跑完" in c["text"] for c in bad)
+
+
 def test_privacy_gate(cfg, tmp_path, monkeypatch):
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     tok = "a1" * 20
@@ -461,6 +474,7 @@ class Fake:
                 d = Path(cmd[cmd.index("--log") + 1])
                 d.mkdir(parents=True)
                 (d / "update.json").write_text(json.dumps({"steps": [{"step": kw["stuck"], "exit": -6}]}), "utf-8")
+                (d / f"{kw['stuck']}.log").write_text("开始\nModuleNotFoundError: No module named 'x' (/home/someone/y.py)\n\n", "utf-8")
                 return 1
             for f in (cfg.work / "derived").glob("*.parquet"):
                 f.unlink()
@@ -557,6 +571,24 @@ def test_only_calculation_failures_trigger_full(cfg, monkeypatch, step, code, st
     f = Fake(cfg, monkeypatch, [{"stuck": step}, {}])
     monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
     assert daily.main(cfg) == code and f.steps == steps
+
+
+def test_crash_is_reported_with_its_last_line(cfg, monkeypatch, capsys):
+    """算的程序自己出错时，结论里直接写哪一步、什么错，不带本机路径。"""
+    f = Fake(cfg, monkeypatch, [{"stuck": "lib"}, {"stuck": "lib"}])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 1 and f.steps == ["采集", "增量计算", "整段重算"]
+    out = capsys.readouterr().out.splitlines()[-1]
+    assert out.startswith("FLOW HUMAN 整段重算后检查仍没过：计算（指标库这一步出错：ModuleNotFoundError: No module named 'x'") and "someone" not in out
+
+
+@pytest.mark.parametrize("body", ["", "\0\0\0", '{"cells": '])
+def test_broken_baseline_stops_before_the_long_calculation(cfg, monkeypatch, capsys, body):
+    """发布过的底子读不出来时停下找人，不悄悄拿现在的结果顶上。"""
+    f = Fake(cfg, monkeypatch, [{}])
+    (cfg.runtime / "published.json").write_text(body, "utf-8")
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 1 and f.steps == [] and "published.json 读不出来" in capsys.readouterr().out
 
 
 def test_small_machine_skips_full(cfg, monkeypatch, capsys):
@@ -713,7 +745,7 @@ def test_step_has_a_time_limit(cfg, monkeypatch, tmp_path):
     beat = tmp_path / "beat"
     inner = f"import time,pathlib\nwhile True:\n    pathlib.Path({str(beat)!r}).write_text('x'); time.sleep(0.2)"
     outer = f"import subprocess,sys; subprocess.run([sys.executable, '-c', {inner!r}])"
-    assert run.step("采集", [daily.python(), "-c", outer], tmp_path, "采集.log") == -9
+    assert run.step("采集", [daily.python(), "-c", outer], tmp_path, "采集.log") == repo.TIMED_OUT
     beat.unlink(missing_ok=True)
     time.sleep(1.5)
     assert not beat.exists()                                                             # 子进程也结束了，没有还在后台写

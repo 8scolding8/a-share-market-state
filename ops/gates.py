@@ -11,6 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import repo
 from .clock import dash
 from .settings import Settings
 
@@ -18,6 +19,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # 慢的几组测试各跑一份，其余（包括以后新加的）都在最后一份
 GROUPS = [["test_lib_recompute.py"], ["test_mainchart.py", "test_oversold.py", "test_site.py"]]
 SKIP = {"test_ops.py"}          # 流程自己的测试只查代码，和当天的数据无关，改代码时跑
+LIMIT = 3600                    # 每一份测试、每张表最多跑这么久（正常几分钟）：卡住不结束的话，后面几档都跑不了
 
 
 def _r(name: str, ok: bool, text: str) -> dict:
@@ -181,7 +183,8 @@ def privacy(stage: Path, files: list[str], cfg: Settings) -> dict:
 # ---------------------------------------------------------------- 测试
 def _run(cmd: list[str], cwd: Path, env: dict, log: Path) -> int:
     with log.open("w", encoding="utf-8") as fh:
-        return subprocess.run(cmd, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW).returncode
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, start_new_session=os.name != "nt")
+        return repo.wait(p, LIMIT)
 
 
 def tests(stage: Path, cfg: Settings, logdir: Path, least: int = 1) -> list[dict]:
@@ -211,6 +214,8 @@ def tests(stage: Path, cfg: Settings, logdir: Path, least: int = 1) -> list[dict
         name, cmd = kv
         log = logdir / f"{name}.log"
         rc = _run(cmd, stage, env, log)
+        if rc == repo.TIMED_OUT:
+            return _r(name, False, f"超过 {LIMIT / 60:.0f} 分钟没跑完，已结束")
         tail = [x for x in log.read_text("utf-8", "replace").splitlines() if x.strip()][-1:]
         return _r(name, rc == 0, (tail[0][:160] if tail else "没有输出") if name.startswith("测试") else ("已更新" if rc == 0 else f"退出码 {rc}"))
 
