@@ -56,7 +56,7 @@ def results(before: Path, after: Path, target: str, chk: dict) -> tuple[list[dic
     out.append(_r("三级指标", len(lost) <= chk["max_lost_codes"] and not drop,
                   f"{int(lib.iloc[-1].notna().sum())} 列截止日有读数" + (f"；上次有、这次没有：{'、'.join((lost + drop)[:8])}" if lost or drop else "")))
     idx = old.index.intersection(new.index)
-    n = int((old.loc[idx, "cell"] != new.loc[idx, "cell"]).sum())
+    n = int((old.loc[idx, "cell"].fillna(0) != new.loc[idx, "cell"].fillna(0)).sum())     # 早年没有状态的日子是空值，两边都空算没变
     out.append(_r("旧日子的市场状态", n <= chk["max_changed_states"] and len(idx) == len(old),
                   f"{len(idx)} 天里改了 {n} 天" + ("" if len(idx) == len(old) else f"，还少了 {len(old) - len(idx)} 天")))
     i2, cols = olib.index.intersection(lib.index), [c for c in olib.columns if c in lib]

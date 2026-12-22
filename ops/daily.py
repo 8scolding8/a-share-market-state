@@ -27,6 +27,7 @@ from . import clock, gates, repo
 from .settings import Settings
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PUBLISHED = ("daily.parquet", "lib_values.parquet")     # 每次发布后留一份，下次拿来比旧日子变没变
 SMALL = ("a-share-market-state/series", "a-share-market-state/bars", "lib-extra", "iv-ts")     # 跑之前整份备份的小目录
 
 
@@ -230,6 +231,9 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     for d in SMALL:
         if (cfg.data / d).is_dir():
             shutil.copytree(cfg.data / d, old / d)
+    # 旧日子和「上次发布时」的结果比，不和「上次跑完时」比：上次没过检查的结果留在数据目录里，不能拿它当基准
+    pub = cfg.runtime / "published"
+    ref = pub if all((pub / f).is_file() for f in PUBLISHED) else old / "derived"
     sizes = {f: (run.stage / f).stat().st_size for f in repo.tree(root, base) if f.startswith("docs/") and f.endswith((".html", ".js"))}
 
     def compute(whole: bool, again: bool) -> bool:
@@ -242,7 +246,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
             return False
         u = _json(run.dir / ("整段重算" if again else "计算") / "update.json")
         run.rep.setdefault("update", []).append(u)
-        ok, note = gates.results(old / "derived", cfg.work / "derived", target, cfg["checks"])
+        ok, note = gates.results(ref, cfg.work / "derived", target, cfg["checks"])
         run.rep["note"] = note
         run.rep["late_sources"] = sorted({x for s in u.get("steps", []) for x in (*s.get("failed_jobs", []), *s.get("failed_stages", []))})
         if not run.check(ok):
@@ -253,9 +257,9 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
         return run.check(gates.site(run.stage, sizes, target, cfg["checks"])) and good
 
     if not compute(full, False):
-        lack = [c for c in run.rep["checks"] if c["name"] == "方案用到的指标" and not c["ok"]]
-        if lack and today and not clock.is_last_slot(now, cfg["schedule"]["slots"]):
-            raise Wait(lack[0]["text"])
+        lack = [c["text"] for c in run.rep["checks"] if c["name"] in ("截止日", "方案用到的指标") and not c["ok"]]
+        if lack:                       # 当天的输入不齐，整段重算也补不出来
+            raise (Wait if today else Human)("算出来的结果缺当天的数：" + "；".join(lack))
         if full:
             raise Human("整段重算后检查没过：" + _failed(run))
         print(f"{clock.now():%H:%M:%S} 增量结果没过检查（{_failed(run)}），整段重算再查一遍", flush=True)
@@ -277,11 +281,16 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
            f"测试：{'；'.join(passed)}\n")
     sha, files = repo.commit_docs(cfg, base, run.stage, msg)
     repo.mark_ready(cfg, sha, target)
+    pub.mkdir(exist_ok=True)
+    for f in PUBLISHED:
+        shutil.copy2(cfg.work / "derived" / f, pub / (f + ".tmp"))
+        os.replace(pub / (f + ".tmp"), pub / f)
     run.rep.update({"commit": sha, "files": len(files), "full": full})
     shutil.rmtree(run.stage, ignore_errors=True)
+    late = f"；这次没取到的补充来源：{'、'.join(run.rep['late_sources'])}" if run.rep.get("late_sources") else ""
     if not here:
-        return f"数据到 {clock.dash(target)}，检查全过，已提交 {sha[:7]}，等另一台机器推送"
-    return publish(cfg, run.rep)
+        return f"数据到 {clock.dash(target)}，检查全过，已提交 {sha[:7]}，等另一台机器推送{late}"
+    return publish(cfg, run.rep) + late
 
 
 def publish(cfg: Settings, rep: dict | None = None) -> str:
@@ -348,6 +357,4 @@ def summary(rep: dict) -> str:
     t = clock.dash(rep["target"]) if rep.get("target") else "—"
     nums = (f"目标 {t}；{'整段重算' if rep.get('full') else '增量'}；用时 {rep.get('secs', 0) / 60:.0f} 分钟；"
             f"接口调用 {c.get('calls', '—')} 次，修订 {c.get('revisions', '—')} 格；检查 {sum(x['ok'] for x in rep.get('checks', []))}/{len(rep.get('checks', []))} 项通过")
-    if rep.get("late_sources"):
-        nums += "；没取到的补充来源：" + "、".join(rep["late_sources"])
     return f"{rep.get('text', '')}\n{nums}\nFLOW {rep.get('result')} {rep.get('text', '')}\n"

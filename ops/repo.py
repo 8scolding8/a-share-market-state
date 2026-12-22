@@ -168,8 +168,11 @@ def sync(cfg: Settings) -> str:
 def push(cfg: Settings) -> dict:
     """推送检查通过的提交。返回 {pushed, commit, behind}；要人处理的情况抛 RepoError。"""
     repo, b, r = cfg.root, cfg["publish"]["branch"], cfg["publish"]["remote"]
+    lo = rev(repo, f"refs/heads/{b}")
+    if lo == rev(repo, f"refs/remotes/{r}/{b}"):        # 没有新提交：不用联网
+        return {"pushed": False, "commit": lo}
     git(repo, "fetch", "-q", r, b)
-    lo, up = rev(repo, f"refs/heads/{b}"), rev(repo, f"refs/remotes/{r}/{b}")
+    up = rev(repo, f"refs/remotes/{r}/{b}")
     if lo == up:
         return {"pushed": False, "commit": lo}
     if not is_ancestor(repo, up, lo):

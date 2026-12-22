@@ -1,4 +1,4 @@
-# 每日流程的直接依赖（版本是 2026-12-22 实测跑通的）。装：python -m pip install -r requirements.txt
+# 每日流程的直接依赖（版本是 2026-12-22 实测跑通的），体检按这份核对。装新机器用 requirements.lock（连间接依赖的版本也固定）
 # Windows 上如果用 PyPI 的 pyarrow 21.0.0，fill_null 会算错（本流程没用到这个函数；Anaconda 版没有这个问题）
 pandas==2.3.3
 numpy==2.3.5

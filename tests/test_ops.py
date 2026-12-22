@@ -193,7 +193,7 @@ CHK = {"max_changed_states": 3, "max_lost_codes": 0, "min_size_ratio": 0.8}
 
 
 def frames(d, days, cell=5, ind=1.0, lib=1.0):
-    d.mkdir()
+    d.mkdir(exist_ok=True)
     ix = pd.DatetimeIndex(days)
     pd.DataFrame({"cell": cell, "trend": 0.1}, index=ix).to_parquet(d / "daily.parquet")
     pd.DataFrame({"WA": 1.0, "MS-15-01": ind}, index=ix).to_parquet(d / "indicators.parquet")
@@ -208,6 +208,9 @@ def test_results_gate(tmp_path):
     r, note = gates.results(tmp_path / "b", tmp_path / "ok", "20261221", CHK)
     assert all(c["ok"] for c in r) and "改了 0 天" in note
     nan = float("nan")
+    frames(tmp_path / "b0", old, cell=[nan] * 4 + [5])               # 早年没有状态：两边都是空值，不算改
+    frames(tmp_path / "ok0", new, cell=[nan] * 4 + [5, 5])
+    assert all(c["ok"] for c in gates.results(tmp_path / "b0", tmp_path / "ok0", "20261221", {**CHK, "max_changed_states": 0})[0])
     frames(tmp_path / "iv", new, ind=[1.0] * 5 + [nan])              # 方案用到的 IV 当天没有
     frames(tmp_path / "lost", new, lib=[1.0] * 5 + [nan])            # 三级指标当天少了一个
     frames(tmp_path / "flip", new, cell=[1, 1, 1, 1, 5, 5])          # 旧日子的状态改了 4 天
@@ -278,6 +281,90 @@ def test_daily_stops_retrying_after_two_failures(cfg, monkeypatch, capsys):
     row = json.dumps({"result": "HUMAN", "target": "20261221", "base": base, "ran": True})
     (cfg.runtime / "history.jsonl").write_text(f"{row}\n{row}\n", "utf-8")
     assert daily.main(cfg) == 1 and "已经失败过两次" in capsys.readouterr().out
+
+
+class Fake:
+    """假的采集和计算：按给定的几次结果写数据和网站，看主流程怎么走。"""
+
+    def __init__(self, cfg, monkeypatch, tries, checks=()):
+        self.cfg, self.tries, self.steps = cfg, list(tries), []
+        monkeypatch.setitem(cfg.raw["publish"], "push", "other")
+        monkeypatch.setitem(cfg.raw["disk"], "stop_gb", 0)
+        monkeypatch.setattr(clock, "trade_days", lambda d: CAL)
+        cfg.work.mkdir(parents=True)
+        frames(cfg.work / "derived", DAYS)
+        (cfg.work / "derived" / "update_log.jsonl").write_text('{"date":"2026-12-20","full":true,"ok":true}\n', "utf-8")
+        monkeypatch.setattr(gates, "site", lambda *a: [])
+        monkeypatch.setattr(gates, "tests", self.tests)
+        fake = self
+
+        def step(run, name, cmd, cwd, log):
+            fake.steps.append(name)
+            run.rep["steps"].append({"step": name})
+            if name == "采集":
+                (run.dir / "collect").mkdir()
+                (run.dir / "collect" / "report.json").write_text(json.dumps({"checks": list(checks), "calls": 1, "revisions": 0}), "utf-8")
+                return 0
+            for f in (cfg.work / "derived").glob("*.parquet"):
+                f.unlink()
+            kw = dict(fake.tries.pop(0))
+            fake.ok = kw.pop("tests", True)
+            frames(cfg.work / "derived", [*DAYS, "2026-12-21"], **kw)
+            (run.stage / "docs" / "lib-index.js").write_text(lib_index("2026-12-21"), "utf-8", newline="\n")
+            return 0
+        monkeypatch.setattr(daily.Run, "step", step)
+
+    def tests(self, stage, cfg, logdir):
+        return [{"name": "测试 1", "ok": self.ok, "text": "1 passed" if self.ok else "1 failed"}]
+
+
+DAYS = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
+
+
+def test_daily_commits_when_checks_pass(cfg, monkeypatch, capsys):
+    f = Fake(cfg, monkeypatch, [{}])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0
+    assert "检查全过，已提交" in capsys.readouterr().out and f.steps == ["采集", "增量计算"]
+    sha = repo.rev(cfg.root, "main")
+    assert repo.site_asof(cfg.root, sha) == "20261221" and json.loads((cfg.runtime / "ready.json").read_text("utf-8"))[-1]["commit"] == sha
+    msg = g(cfg.root, "log", "-1", "--format=%B")
+    assert msg.startswith("数据更新到 2026-12-21（自动）") and "新增交易日：2026-12-21。增量计算。" in msg
+    assert (cfg.runtime / "today.txt").read_text("utf-8").splitlines()[-1].startswith("FLOW OK 数据到 2026-12-21")
+    assert daily.main(cfg) == 0 and "没有新的交易日" in capsys.readouterr().out
+
+
+def test_daily_falls_back_to_full_when_tests_fail(cfg, monkeypatch, capsys):
+    f = Fake(cfg, monkeypatch, [{"tests": False}, {}])                # 12-21 那次：增量后测试不过，整段重算后过
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0 and f.steps == ["采集", "增量计算", "整段重算"]
+    assert "整段重算。" in g(cfg.root, "log", "-1", "--format=%B")
+
+
+def test_rejected_result_never_becomes_the_baseline(cfg, monkeypatch, capsys):
+    flip = {"cell": [1, 1, 1, 1, 1, 5]}                               # 旧日子的状态改了 5 天
+    f = Fake(cfg, monkeypatch, [{}, flip, flip, flip, flip])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0
+    f.steps.clear()
+    base = repo.rev(cfg.root, "main")
+    for i in (1, 2):                                                  # 第二次跑时，数据目录里已经是没过检查的结果
+        monkeypatch.setattr(clock, "now", lambda i=i: bj(f"2026-12-21 19:0{i}"))
+        assert daily.main(cfg, force=True) == 1
+        assert "旧日子的市场状态" in capsys.readouterr().out
+    assert repo.rev(cfg.root, "main") == base and f.steps == ["采集", "增量计算", "整段重算"] * 2
+
+
+def test_daily_waits_when_today_is_incomplete(cfg, monkeypatch, capsys):
+    late = [{"dataset": "opt_daily_SSE", "level": "WARN", "what": "有交易日没有数据", "detail": {"days": ["20261221"]}}]
+    nan = float("nan")
+    f = Fake(cfg, monkeypatch, [{"ind": [1.0] * 5 + [nan]}], late)
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 3 and f.steps == ["采集"]               # 前几档：等下一档
+    assert "opt_daily_SSE" in capsys.readouterr().out
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 22:30"))
+    assert daily.main(cfg) == 3 and f.steps == ["采集", "采集", "增量计算"]      # 最后一档：算了发现 IV 缺，不发布也不白跑整段重算
+    assert repo.site_asof(cfg.root, "main") == "20261218"
 
 
 def test_prune_only_touches_run_folders(cfg):

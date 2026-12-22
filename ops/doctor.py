@@ -37,7 +37,7 @@ def doctor(cfg: Settings, online: bool = False) -> int:
 
     say(sys.version_info >= (3, 11), f"Python {sys.version.split()[0]}", "Python 要 3.11 以上")
     p = packages(cfg.root)
-    say(not p, "依赖版本和 requirements.txt 一致", "依赖不对：" + "；".join(p[:6]) + "。运行 pip install -r requirements.txt")
+    say(not p, "依赖版本和 requirements.txt 一致", "依赖不对：" + "；".join(p[:6]) + "。运行 pip install -r requirements.lock")
     miss = [d for d in NEED if not (cfg.data / d).is_dir()]
     say(not miss, "数据目录齐全", "数据目录缺：" + "、".join(miss))
     try:
