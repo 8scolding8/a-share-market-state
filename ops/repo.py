@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import signal
 import subprocess
 import tarfile
 import time
@@ -26,14 +27,59 @@ class RepoError(RuntimeError):
     """要人处理的仓库问题。"""
 
 
+class NetError(RuntimeError):
+    """连不上 GitHub：不用人处理，下一次自动再试。"""
+
+
+NET_WORDS = ("could not resolve host", "failed to connect", "connection timed out", "connection reset", "connection was reset", "timed out", "rpc failed",
+             "unexpected disconnect", "remote end hung up", "ssl", "gnutls", "network is unreachable", "operation too slow", "couldn't connect",
+             "early eof", "http 5", "error: 5")
+NET_TRIES, NET_WAIT = 4, 20
+
+
 def git(repo: Path, *args: str, env: dict | None = None, data: bytes | None = None, check: bool = True, timeout: int = 600) -> bytes:
     cmd = ["git", "-C", str(repo), "-c", "core.autocrlf=false", "-c", "core.quotepath=false", *args]
     e = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})}     # 没有凭据时直接失败，不停下来等输入
-    kw = {"input": data} if data is not None else {"stdin": subprocess.DEVNULL}
-    p = subprocess.run(cmd, capture_output=True, env=e, timeout=timeout, creationflags=NO_WINDOW, **kw)
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if data is None else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         env=e, creationflags=NO_WINDOW, start_new_session=os.name != "nt")
+    try:
+        out, err = p.communicate(data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(p)
+        raise
     if check and p.returncode:
-        raise RepoError(f"git {args[0]} 失败：{p.stderr.decode('utf-8', 'replace').strip()[:400]}")
-    return p.stdout
+        what = next((a for a in args if a != "-c" and "=" not in a), "")
+        raise RepoError(f"git {what} 失败：{err.decode('utf-8', 'replace').strip()[:400]}")
+    return out
+
+
+def _kill_tree(p: subprocess.Popen) -> None:
+    """连 git 自己起的子进程一起结束：只结束 git 本身，传输进程会留在后台接着占资源（12-22 遇到过）。"""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=NO_WINDOW)
+    else:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    p.communicate()
+
+
+def net(repo: Path, *args: str, timeout: int = 240) -> bytes:
+    """要联网的 git 命令：一分钟传不动就断开，断了隔一会儿再试几次；一直不行抛 NetError。权限、冲突一类的错误不重试。"""
+    why = ""
+    for i in range(NET_TRIES):
+        if i:
+            time.sleep(NET_WAIT * i)
+        try:
+            return git(repo, "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", *args, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            why = f"{timeout} 秒没有做完"
+        except RepoError as e:
+            if not any(w in str(e).lower() for w in NET_WORDS):
+                raise
+            why = str(e).splitlines()[0][:160]
+    raise NetError(f"连不上 GitHub，试了 {NET_TRIES} 次：{why}")
 
 
 def rev(repo: Path, ref: str) -> str:
@@ -135,6 +181,18 @@ def _advance(repo: Path, branch: str, base: str, new: str) -> None:
         git(repo, "update-ref", f"refs/heads/{branch}", new, base)
 
 
+def tidy(repo: Path, limit: int = 300) -> bool:
+    """零散对象多了就并成一个包。推送的机器经共享文件夹读仓库时，逐个读零散文件极慢（12-22 一次推送读了 6 分钟还没读完）。"""
+    n = int(git(repo, "count-objects").split()[0])
+    if n <= limit:
+        return False
+    try:
+        git(repo, "repack", "-a", "-d", "-q", timeout=1800)
+    except (RepoError, subprocess.TimeoutExpired):
+        return False                    # 整理不成不影响发布
+    return True
+
+
 # ---------------------------------------------------------------- 推送
 def _json(p: Path, default):
     try:
@@ -155,7 +213,7 @@ def mark_ready(cfg: Settings, sha: str, end: str) -> None:
 def sync(cfg: Settings) -> str:
     """取远端，把别处推上去的提交（例如改了代码）快进到本地。返回一句话。"""
     repo, b, r = cfg.root, cfg["publish"]["branch"], cfg["publish"]["remote"]
-    git(repo, "fetch", "-q", r, b)
+    net(repo, "fetch", "-q", r, b)
     lo, up = rev(repo, f"refs/heads/{b}"), rev(repo, f"refs/remotes/{r}/{b}")
     if lo == up or is_ancestor(repo, up, lo):
         return "本地不落后"
@@ -171,7 +229,7 @@ def push(cfg: Settings) -> dict:
     lo = rev(repo, f"refs/heads/{b}")
     if lo == rev(repo, f"refs/remotes/{r}/{b}"):        # 没有新提交：不用联网
         return {"pushed": False, "commit": lo}
-    git(repo, "fetch", "-q", r, b)
+    net(repo, "fetch", "-q", r, b)
     up = rev(repo, f"refs/remotes/{r}/{b}")
     if lo == up:
         return {"pushed": False, "commit": lo}
@@ -182,8 +240,8 @@ def push(cfg: Settings) -> dict:
     odd = [c[:7] for c in todo if c not in ok]
     if odd:
         raise RepoError(f"有 {len(odd)} 个提交不是每日流程检查通过的（{'、'.join(odd[:5])}），不自动推送，请人推")
-    git(repo, "push", "-q", r, f"{lo}:refs/heads/{b}")
-    git(repo, "fetch", "-q", r, b)
+    net(repo, "push", "-q", r, f"{lo}:refs/heads/{b}", timeout=900)
+    net(repo, "fetch", "-q", r, b)
     if rev(repo, f"refs/remotes/{r}/{b}") != lo:
         raise RepoError("推送后 GitHub 上的提交号对不上")
     return {"pushed": True, "commit": lo, "count": len(todo)}

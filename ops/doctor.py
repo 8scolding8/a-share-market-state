@@ -75,8 +75,7 @@ def doctor(cfg: Settings, online: bool = False) -> int:
             say(code == 0 and len(df) == 1, "tushare 接口能用", f"tushare 接口不能用：{msg[:100]}")
         if cfg["publish"]["push"] == "here":
             try:
-                repo.git(cfg.root, "ls-remote", "--heads", cfg["publish"]["remote"], b, timeout=60)
-                repo.git(cfg.root, "push", "--dry-run", "-q", cfg["publish"]["remote"], f"{b}:{b}", timeout=120)
+                repo.net(cfg.root, "push", "--dry-run", "-q", cfg["publish"]["remote"], f"{b}:{b}")
                 say(True, "GitHub 能连，也有推送权限", "")
             except Exception as e:  # noqa: BLE001
                 say(False, "", f"GitHub 推送不了：{str(e)[:150]}")

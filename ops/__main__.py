@@ -31,6 +31,9 @@ def push(cfg) -> int:
     try:
         print("FLOW OK " + daily.publish(cfg))
         return 0
+    except repo.NetError as e:
+        print(f"FLOW WAIT {e}，下一次自动再推")
+        return 3
     except (daily.Human, repo.RepoError) as e:
         print(f"FLOW HUMAN {e}")
         return 1

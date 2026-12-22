@@ -40,7 +40,7 @@ def units(cfg: Settings, role: str, python: str | None = None, root: str | None 
         what, when = "A股择时看板每日更新", [f"OnCalendar=Mon..Fri *-*-* {s}:00 Asia/Shanghai" for s in cfg["schedule"]["slots"]]
         limit = "5h"
     else:
-        what, when, limit = "A股择时看板推送到 GitHub", ["OnCalendar=*:0/10"], "30min"
+        what, when, limit = "A股择时看板推送到 GitHub", ["OnCalendar=*:0/10"], "2h"
     svc = ["[Unit]", f"Description={what}", "", "[Service]", "Type=oneshot", f"WorkingDirectory={root.replace('%', '%%')}",
            "Environment=PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1",
            f"ExecStart={_q(python or sys.executable)} -m ops {role}",

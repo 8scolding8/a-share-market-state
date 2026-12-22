@@ -178,7 +178,10 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     root, branch = cfg.root, cfg["publish"]["branch"]
     here = cfg["publish"]["push"] == "here"
     if here:
-        run.rep["sync"] = repo.sync(cfg)
+        try:
+            run.rep["sync"] = repo.sync(cfg)
+        except repo.NetError as e:                     # GitHub 暂时连不上不耽误计算，推送时再试
+            run.rep["sync"] = str(e)
     base = repo.rev(root, f"refs/heads/{branch}")
     have = repo.site_asof(root, base)
     target = end or clock.target_day(now, clock.trade_days(cfg.data), cfg["schedule"]["ready"])
@@ -287,6 +290,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
         os.replace(pub / (f + ".tmp"), pub / f)
     run.rep.update({"commit": sha, "files": len(files), "full": full})
     shutil.rmtree(run.stage, ignore_errors=True)
+    repo.tidy(root)
     late = f"；这次没取到的补充来源：{'、'.join(run.rep['late_sources'])}" if run.rep.get("late_sources") else ""
     if not here:
         return f"数据到 {clock.dash(target)}，检查全过，已提交 {sha[:7]}，等另一台机器推送{late}"
@@ -328,6 +332,9 @@ def main(cfg: Settings, end: str | None = None, full: bool = False, force: bool 
                     _prune(cfg, cfg["disk"]["keep_runs"], run.dir)
     except Wait as e:
         kind, code, text = "WAIT", 3, str(e)
+    except repo.NetError as e:
+        done = f"数据到 {clock.dash(run.rep['target'])}，已提交 {run.rep['commit'][:7]}；" if run.rep.get("commit") else ""
+        kind, code, text = "WAIT", 3, f"{done}{e}，下一次自动再推"
     except (Human, repo.RepoError) as e:
         kind, code, text = "HUMAN", 1, str(e)
     except SystemExit as e:

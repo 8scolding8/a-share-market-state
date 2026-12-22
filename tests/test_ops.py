@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import shutil
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -157,6 +158,51 @@ def test_push_only_checked_commits(cfg):
     g(cfg.root, "commit", "-qam", "代码")
     with pytest.raises(repo.RepoError, match="检查通过"):
         repo.push(cfg)
+
+
+def test_tidy_packs_loose_objects(cfg):
+    assert repo.tidy(cfg.root) is False                                                    # 零散对象少：不动
+    before = repo.rev(cfg.root, "main")
+    assert repo.tidy(cfg.root, limit=1) is True
+    assert repo.git(cfg.root, "count-objects").split()[0] == b"0" and repo.rev(cfg.root, "main") == before
+    assert repo.show(cfg.root, "main", "code.py") == b"x = 1\n"
+
+
+def test_timeout_kills_the_whole_process_tree(cfg, tmp_path):
+    """git 起的子进程（这里用别名起一个会一直写文件的 shell）在超时后也要一起结束。"""
+    f = tmp_path / "beat"
+    with pytest.raises(subprocess.TimeoutExpired):
+        repo.git(cfg.root, "-c", f"alias.slow=!while true; do date > '{f.as_posix()}'; sleep 0.2; done", "slow", timeout=3)
+    f.unlink(missing_ok=True)
+    time.sleep(1.5)
+    assert not f.exists()
+
+
+def test_network_trouble_retries_then_waits(cfg, monkeypatch, capsys):
+    from ops import __main__ as cli
+    monkeypatch.setattr(repo, "NET_WAIT", 0)
+    base, s = repo.rev(cfg.root, "main"), stage_of(cfg)
+    (s / "docs" / "说明.md").write_text("新\n", "utf-8")
+    sha, _ = repo.commit_docs(cfg, base, s, "m")
+    repo.mark_ready(cfg, sha, "20261221")
+    real, n = repo.git, []
+
+    def flaky(fails, why):
+        def f(r, *a, **k):
+            if "fetch" in a or "push" in a:
+                n.append(1)
+                if len(n) <= fails:
+                    raise repo.RepoError(why)
+            return real(r, *a, **k)
+        return f
+    monkeypatch.setattr(repo, "git", flaky(99, "fatal: unable to access: Could not resolve host: github.com"))
+    assert cli.push(cfg) == 3 and len(n) == repo.NET_TRIES and "FLOW WAIT" in capsys.readouterr().out
+    n.clear()
+    monkeypatch.setattr(repo, "git", flaky(99, "remote: Permission denied"))                # 权限问题不重试，直接找人
+    assert cli.push(cfg) == 1 and len(n) == 1 and "FLOW HUMAN" in capsys.readouterr().out
+    n.clear()
+    monkeypatch.setattr(repo, "git", flaky(2, "error: RPC failed; curl 6"))                 # 断两次后恢复
+    assert repo.push(cfg)["pushed"] is True
 
 
 def test_sync_takes_code_from_remote_and_reports_fork(cfg, tmp_path):
