@@ -1,6 +1,7 @@
 """每日流程（ops/）：目标交易日、配置、发布前检查、提交和推送、定时器、搬迁打包。不联网，不碰真实数据和真实仓库。"""
 import datetime as dt
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -185,6 +186,8 @@ def test_network_trouble_retries_then_waits(cfg, monkeypatch, capsys):
     (s / "docs" / "说明.md").write_text("新\n", "utf-8")
     sha, _ = repo.commit_docs(cfg, base, s, "m")
     repo.mark_ready(cfg, sha, "20261221")
+    (cfg.runtime / "today.txt").write_text("x\ny\nFLOW OK z\n", "utf-8")
+    monkeypatch.setattr(clock, "trade_days", lambda d: CAL)
     real, n = repo.git, []
 
     def flaky(fails, why):
@@ -200,6 +203,12 @@ def test_network_trouble_retries_then_waits(cfg, monkeypatch, capsys):
     n.clear()
     monkeypatch.setattr(repo, "git", flaky(99, "remote: Permission denied"))                # 权限问题不重试，直接找人
     assert cli.push(cfg) == 1 and len(n) == 1 and "FLOW HUMAN" in capsys.readouterr().out
+    n.clear()
+    assert cli.status(cfg) == 1                                                             # 推送失败在 status 里看得到
+    capsys.readouterr()
+    n.clear()
+    monkeypatch.setattr(repo, "git", flaky(99, "SSL certificate problem: certificate has expired"))      # 证书问题不会自己好
+    assert cli.push(cfg) == 1 and len(n) == 1
     n.clear()
     monkeypatch.setattr(repo, "git", flaky(2, "error: RPC failed; curl 6"))                 # 断两次后恢复
     assert repo.push(cfg)["pushed"] is True
@@ -224,18 +233,22 @@ def test_sync_takes_code_from_remote_and_reports_fork(cfg, tmp_path):
 
 
 # ---------------------------------------------------------------- 检查
+def low(name, level, day="20261222"):
+    return {"dataset": name, "level": level, "what": "行数比前 20 天中位数少 10% 以上", "detail": {"days": {day: 1}, "median": 2.0}}
+
+
 def test_not_ready_splits_core_and_rest():
+    miss = lambda ds, lv: {"dataset": ds, "level": lv, "what": "有交易日没有数据", "detail": {"days": ["20261222"]}}
     rep = {"checks": [
-        {"dataset": "daily", "level": "FAIL", "what": "有交易日没有数据", "detail": {"days": ["20261222"]}},
-        {"dataset": "opt_daily_SSE", "level": "WARN", "what": "有交易日没有数据", "detail": {"days": ["20261222"]}},
+        miss("daily", "FAIL"), miss("opt_daily_SSE", "WARN"), low("adj_factor", "WARN"), low("stk_limit", "WARN"),      # 只出了 85% 也算没出齐
         {"dataset": "sw_daily", "level": "WARN", "what": "最后一天早于 20261222", "detail": {}},
-        {"dataset": "stk_limit", "level": "WARN", "what": "行数比前 20 天中位数少 10% 以上", "detail": {"days": {"20261222": 1}}},
         {"dataset": "margin_SSE", "level": "OK", "what": "都到 20261221 或以后", "detail": {}}]}
-    assert gates.not_ready(rep, "20261222") == (["daily"], ["opt_daily_SSE", "sw_daily"])
-    assert gates.not_ready({"checks": rep["checks"][1:2]}, "20261221") == ([], [])      # 缺的不是目标日
+    assert gates.not_ready(rep, "20261222") == (["adj_factor", "daily"], ["opt_daily_SSE", "stk_limit", "sw_daily"])
+    assert gates.not_ready({"checks": rep["checks"][:4]}, "20261221") == ([], [])        # 缺的不是目标日
 
 
-CHK = {"max_changed_states": 3, "max_lost_codes": 0, "min_size_ratio": 0.8}
+CHK = {"max_changed_states": 3, "max_lost_codes": 0, "min_size_ratio": 0.8, "min_history": 3}
+NEW = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21"]
 
 
 def frames(d, days, cell=5, ind=1.0, lib=1.0):
@@ -246,45 +259,94 @@ def frames(d, days, cell=5, ind=1.0, lib=1.0):
     pd.DataFrame({"MS-01-01": 1.0, "MS-02-05": lib}, index=ix).to_parquet(d / "lib_values.parquet")
 
 
+def failed(b, k, days=("20261221",), chk=CHK, ref=None):
+    r, more = gates.results(ref or gates.baseline(b), b, k, list(days), "20261221", chk)
+    return [c["name"] for c in r if not c["ok"]], more
+
+
 def test_results_gate(tmp_path):
-    old, new = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"], None
-    new = [*old, "2026-12-21"]
-    frames(tmp_path / "b", old)
-    frames(tmp_path / "ok", new)
-    r, note = gates.results(tmp_path / "b", tmp_path / "ok", "20261221", CHK)
-    assert all(c["ok"] for c in r) and "改了 0 天" in note
-    nan = float("nan")
-    frames(tmp_path / "b0", old, cell=[nan] * 4 + [5])               # 早年没有状态：两边都是空值，不算改
-    frames(tmp_path / "ok0", new, cell=[nan] * 4 + [5, 5])
-    assert all(c["ok"] for c in gates.results(tmp_path / "b0", tmp_path / "ok0", "20261221", {**CHK, "max_changed_states": 0})[0])
-    frames(tmp_path / "iv", new, ind=[1.0] * 5 + [nan])              # 方案用到的 IV 当天没有
-    frames(tmp_path / "lost", new, lib=[1.0] * 5 + [nan])            # 三级指标当天少了一个
-    frames(tmp_path / "flip", new, cell=[1, 1, 1, 1, 5, 5])          # 旧日子的状态改了 4 天
-    frames(tmp_path / "short", old)                                  # 没算到目标日
-    for k, name in (("iv", "方案用到的指标"), ("lost", "三级指标"), ("flip", "旧日子的市场状态"), ("short", "截止日")):
-        r, _ = gates.results(tmp_path / "b", tmp_path / k, "20261221", CHK)
-        assert [c["name"] for c in r if not c["ok"]] == [name], k
+    nan, inf, b = float("nan"), float("inf"), tmp_path / "b"
+    wave = [1.0, 2.0, 1.0, 2.0, 1.0]
+    frames(b, NEW[:-1], ind=wave, lib=wave)
+    cases = {
+        "ok": ({}, []),
+        "iv": ({"ind": [*wave, nan]}, ["方案用到的指标"]),                     # 方案用到的 IV 当天没有
+        "inf": ({"ind": [*wave, inf]}, ["方案用到的指标"]),
+        "nocell": ({"cell": [5] * 5 + [nan]}, ["方案用到的指标"]),              # 当天没有市场状态
+        "x1000": ({"ind": [*wave, 1500.0]}, ["数值合理"]),                     # 单位错、放大千倍
+        "lost": ({"lib": [*wave, nan]}, ["三级指标"]),                         # 三级指标当天少了一个
+        "flip": ({"cell": [1, 1, 1, 1, 5, 5]}, ["旧日子的市场状态"])}           # 旧日子的状态改了 4 天
+    for k, (kw, want) in cases.items():
+        frames(tmp_path / k, NEW, **{"ind": [*wave, 1.5], "lib": [*wave, 1.5], **kw})
+        got, more = failed(b, tmp_path / k)
+        assert got == want, k
+    assert more["note"].startswith("旧日子的市场状态改了 4 天")
+    frames(tmp_path / "short", NEW[:-1])                                       # 没算到目标日
+    assert "截止日" in failed(b, tmp_path / "short")[0]
+    frames(tmp_path / "b0", NEW[:-1], cell=[nan] * 4 + [5])                    # 早年没有状态：两边都是空值，不算改
+    frames(tmp_path / "ok0", NEW, cell=[nan] * 4 + [5, 5])
+    assert failed(tmp_path / "b0", tmp_path / "ok0", chk={**CHK, "max_changed_states": 0})[0] == []
 
 
-def pages(stage, hover='{"date":["2026-12-18","2026-12-21"]}', data='{"a":[1,null]}', asof="2026-12-21"):
+def test_results_gate_checks_every_new_day(tmp_path):
+    """停了几天后一次补齐：中间的日子整天没有，或者是空的，也要拦住。"""
+    nan, b = float("nan"), tmp_path / "b"
+    frames(b, NEW[:3])
+    frames(tmp_path / "hole", [*NEW[:3], *NEW[4:]])
+    frames(tmp_path / "nan", NEW, ind=[1.0] * 3 + [nan, 1.0, 1.0])
+    days = ["20261217", "20261218", "20261221"]
+    assert failed(b, tmp_path / "hole", days)[0] == ["新增的交易日"] and failed(b, tmp_path / "nan", days)[0] == ["方案用到的指标"]
+
+
+def test_small_changes_add_up(tmp_path):
+    """每次都只改一两天，累计起来超过门槛要拦住：底子里旧日子一直是第一次发布时的状态。"""
+    frames(tmp_path / "v0", NEW[:4], cell=1)
+    ref = gates.baseline(tmp_path / "v0")
+    frames(tmp_path / "v1", NEW[:5], cell=[9, 9, 1, 1, 1])
+    ref = gates.extend(ref, gates.baseline(tmp_path / "v1"))
+    assert ref["cells"]["2026-12-14"] == 1 and ref["cells"]["2026-12-18"] == 1
+    frames(tmp_path / "v2", NEW, cell=[9, 9, 9, 9, 1, 1])
+    assert failed(tmp_path / "v1", tmp_path / "v2", ref=ref)[0] == ["旧日子的市场状态"]
+
+
+HOVER = '{"date":["2026-12-18","2026-12-21"]}'
+
+
+def pages(stage, hover=HOVER, data='{"tl":{"c":[1,2]},"a":[1,null]}', asof="2026-12-21", idx="2026-12-21", ovs="2026-12-21", cal="2026-12-21"):
     d = stage / "docs"
     (d / "lib").mkdir(parents=True)
-    (d / "index.html").write_text(f'<p>截至 {asof}</p><script id="hover-data" type="application/json">{hover}</script>' + "x" * 3000, "utf-8")
+    box = f'<script id="hover-data" type="application/json">{hover}</script>' if hover else ""
+    (d / "index.html").write_text(f"<p>截至 {asof}</p>{box}" + "x" * 3000, "utf-8")
     (d / "chart-data.js").write_text(f"window.__MS={data};\n", "utf-8")
-    (d / "lib-index.js").write_text('window.MSLibIdx={"asof":"2026-12-21"};\n', "utf-8")
-    (d / "oversold-data.js").write_text('window.MS_OVS={"x":1};\n', "utf-8")
+    (d / "lib-index.js").write_text(f'window.MSLibIdx={{"asof":"{idx}"}};\n', "utf-8")
+    (d / "oversold-data.js").write_text(f'window.MS_OVS={{"dates":["{ovs}"]}};\n', "utf-8")
+    (d / "lib" / "_base.js").write_text(f'window.MSLibBase={{"cal":["{cal}"]}};\n', "utf-8")
     (d / "lib" / "MS-01.js").write_text('window.MSLibD=window.MSLibD||{};MSLibD["MS-01"]={"v":"a;}"};\n', "utf-8")
 
 
-def test_site_gate_rejects_nan_wrong_day_and_shrunk(tmp_path):
-    size = {"docs/index.html": 3100}
-    pages(tmp_path / "ok")
-    assert all(c["ok"] for c in gates.site(tmp_path / "ok", size, "20261221", CHK))
-    pages(tmp_path / "nan", data='{"a":[1.0,NaN]}')                  # 旧看板云端 14 次失败就是这个
-    pages(tmp_path / "day", hover='{"date":["2026-12-18"]}', asof="2026-12-18")
-    for k, name in (("nan", ["网站数据格式"]), ("day", ["网站数据格式", "网站截止日"])):
-        assert [c["name"] for c in gates.site(tmp_path / k, size, "20261221", CHK) if not c["ok"]] == name
-    assert [c["name"] for c in gates.site(tmp_path / "ok", {"docs/index.html": 9000}, "20261221", CHK) if not c["ok"]] == ["网站文件大小"]
+@pytest.mark.parametrize("kw, want", [
+    ({}, []), ({"data": '{"tl":{"c":[1,2]},"a":[1.0,NaN]}'}, ["网站数据格式", "网站截止日"]),                    # 旧看板云端 14 次失败就是 NaN
+    ({"asof": "2026-12-18"}, ["网站截止日"]), ({"hover": '{"date":["2026-12-18"]}'}, ["网站截止日"]), ({"hover": ""}, ["网站截止日"]),
+    ({"idx": "2026-12-18"}, ["网站截止日"]), ({"ovs": "2026-12-18"}, ["网站截止日"]), ({"cal": "2026-12-18"}, ["网站截止日"]),
+    ({"data": '{"tl":{"c":[1]}}'}, ["网站截止日"])])                                                              # 每一份数据都要到截止日
+def test_site_gate(tmp_path, kw, want):
+    pages(tmp_path, **kw)
+    assert [c["name"] for c in gates.site(tmp_path, {"docs/index.html": 3100}, "20261221", CHK) if not c["ok"]] == want
+    if not kw:
+        assert [c["name"] for c in gates.site(tmp_path, {"docs/index.html": 9000}, "20261221", CHK) if not c["ok"]] == ["网站文件大小"]
+
+
+@pytest.mark.parametrize("body, ok", [("def test_a(): pass\n", True), ("def test_a(): assert 0\n", False),
+                                      ("import pytest\n@pytest.mark.skip(reason='没有计算结果')\ndef test_a(): pass\n", False)])
+def test_all_skipped_is_not_a_pass(cfg, tmp_path, body, ok):
+    st = tmp_path / "st"
+    (st / "tests").mkdir(parents=True)
+    (st / "scripts").mkdir()
+    (st / "scripts" / "status_table.py").write_text("", "utf-8")
+    (st / "tests" / "test_x.py").write_text(body, "utf-8")
+    assert all(c["ok"] for c in gates.tests(st, cfg, tmp_path / "log")) is ok
+    if ok:
+        assert not all(c["ok"] for c in gates.tests(st, cfg, tmp_path / "log2", least=5))       # 比上次少跑很多也不行
 
 
 def test_privacy_gate(cfg, tmp_path, monkeypatch):
@@ -292,7 +354,8 @@ def test_privacy_gate(cfg, tmp_path, monkeypatch):
     tok = "a1" * 20
     (cfg.root / "secrets").mkdir()
     cfg.token.write_text(f"token: {tok}\n", "utf-8")
-    for name, txt, ok in (("a", "干净", True), ("b", r"C:\Users\someone\x", False), ("c", "/home/someone/x", False), ("d", f"k={tok}", False)):
+    for name, txt, ok in (("a", "干净 https://a.b/c 12:30 MA:\\\"x", True), ("b", r"C:\Users\someone\x", False), ("c", "/home/someone/x", False), ("d", f"k={tok}", False),
+                          ("e", r"c:\users\x", False), ("f", r"D:\\work\\x", False), ("g", "/root/x", False), ("h", "someone@example.com", False)):
         (tmp_path / name).write_text(txt, "utf-8")
         r = gates.privacy(tmp_path, [name], cfg)
         assert r["ok"] is ok and tok not in r["text"]
@@ -301,7 +364,7 @@ def test_privacy_gate(cfg, tmp_path, monkeypatch):
 def test_every_test_file_runs_in_exactly_one_group():
     names = sorted(p.name for p in Path(__file__).parent.glob("test_*.py"))
     fixed = [f for g_ in gates.GROUPS for f in g_]
-    assert len(fixed) == len(set(fixed)) and set(fixed) <= set(names)
+    assert len(fixed) == len(set(fixed)) and set(fixed) <= set(names) and gates.SKIP <= set(names) - set(fixed)
 
 
 # ---------------------------------------------------------------- 主流程
@@ -315,8 +378,24 @@ def test_daily_idle_wait_and_lock(cfg, monkeypatch, capsys):
     with daily.lock(cfg):
         assert daily.main(cfg) == 3
         assert "上一次还在跑" in capsys.readouterr().out
-    (cfg.runtime / "daily.lock").write_text("999999999", "utf-8")    # 上次中断留下的锁
+        assert (cfg.runtime / "daily.lock").is_file() and daily.main(cfg) == 3      # 没拿到锁的那次不能把锁文件删掉
+    assert not (cfg.runtime / "daily.lock").exists()
+    (cfg.runtime / "daily.lock").write_text(str(os.getpid()), "utf-8")               # 断电留下的锁文件，进程号还碰巧被别的程序用着
     assert daily.main(cfg) == 0
+
+
+def test_power_cut_between_commit_and_branch_does_not_block_push(cfg, monkeypatch):
+    base, s = repo.rev(cfg.root, "main"), stage_of(cfg)
+    (s / "docs" / "说明.md").write_text("新\n", "utf-8")
+    real = repo._advance
+
+    def cut(*a):
+        real(*a)
+        raise KeyboardInterrupt                                                       # 分支刚动完就断电
+    monkeypatch.setattr(repo, "_advance", cut)
+    with pytest.raises(KeyboardInterrupt):
+        repo.commit_docs(cfg, base, s, "m", approve="20261221")
+    assert repo.rev(cfg.root, "main") != base and repo.push(cfg)["pushed"] is True
 
 
 def test_daily_stops_retrying_after_two_failures(cfg, monkeypatch, capsys):
@@ -324,7 +403,7 @@ def test_daily_stops_retrying_after_two_failures(cfg, monkeypatch, capsys):
     monkeypatch.setattr(clock, "trade_days", lambda d: CAL)
     monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 20:30"))
     base = repo.rev(cfg.root, "main")
-    row = json.dumps({"result": "HUMAN", "target": "20261221", "base": base, "ran": True})
+    row = json.dumps({"result": "HUMAN", "target": "20261221", "base": base, "calculated": True})
     (cfg.runtime / "history.jsonl").write_text(f"{row}\n{row}\n", "utf-8")
     assert daily.main(cfg) == 1 and "已经失败过两次" in capsys.readouterr().out
 
@@ -333,7 +412,7 @@ class Fake:
     """假的采集和计算：按给定的几次结果写数据和网站，看主流程怎么走。"""
 
     def __init__(self, cfg, monkeypatch, tries, checks=()):
-        self.cfg, self.tries, self.steps = cfg, list(tries), []
+        self.cfg, self.tries, self.steps, self.checks, self.report = cfg, list(tries), [], checks, True
         monkeypatch.setitem(cfg.raw["publish"], "push", "other")
         monkeypatch.setitem(cfg.raw["disk"], "stop_gb", 0)
         monkeypatch.setattr(clock, "trade_days", lambda d: CAL)
@@ -349,7 +428,8 @@ class Fake:
             run.rep["steps"].append({"step": name})
             if name == "采集":
                 (run.dir / "collect").mkdir()
-                (run.dir / "collect" / "report.json").write_text(json.dumps({"checks": list(checks), "calls": 1, "revisions": 0}), "utf-8")
+                if fake.report:
+                    (run.dir / "collect" / "report.json").write_text(json.dumps({"checks": list(fake.checks), "calls": 1, "revisions": 0}), "utf-8")
                 return 0
             for f in (cfg.work / "derived").glob("*.parquet"):
                 f.unlink()
@@ -360,8 +440,8 @@ class Fake:
             return 0
         monkeypatch.setattr(daily.Run, "step", step)
 
-    def tests(self, stage, cfg, logdir):
-        return [{"name": "测试 1", "ok": self.ok, "text": "1 passed" if self.ok else "1 failed"}]
+    def tests(self, stage, cfg, logdir, least=1):
+        return [{"name": "测试 1", "ok": self.ok, "text": "1 passed" if self.ok else "1 failed", "passed": 1}]
 
 
 DAYS = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
@@ -380,6 +460,60 @@ def test_daily_commits_when_checks_pass(cfg, monkeypatch, capsys):
     assert daily.main(cfg) == 0 and "没有新的交易日" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("bad, first", [([low("daily", "WARN", "20261221")], 3), ([low("daily", "FAIL", "20261221")], 3), (None, 3)])
+def test_half_published_day_waits_and_does_not_use_up_retries(cfg, monkeypatch, capsys, bad, first):
+    """当天只出了一部分、采集程序崩了：都等下一档，数据齐了照常发布。"""
+    f = Fake(cfg, monkeypatch, [{}], bad or [])
+    f.report = bad is not None
+    for h in (18, 19, 20):
+        monkeypatch.setattr(clock, "now", lambda h=h: bj(f"2026-12-21 {h}:30"))
+        assert daily.main(cfg) == first and f.steps[-1] == "采集"
+    f.checks, f.report = [], True
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 21:30"))
+    assert daily.main(cfg) == 0
+
+
+def test_old_day_with_partial_core_data_needs_a_person(cfg, monkeypatch, capsys):
+    f = Fake(cfg, monkeypatch, [{}], [low("daily", "WARN", "20261221")])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-22 09:00"))             # 第二天补昨天，日线还是只有 85%
+    assert daily.main(cfg) == 1 and f.steps == ["采集"] and "核心数据还没出齐：daily" in capsys.readouterr().out
+
+
+def test_published_result_says_what_was_missing(cfg, monkeypatch, capsys):
+    late = [{"dataset": "sw_daily", "level": "WARN", "what": "最后一天早于 20261221", "detail": {}}]
+    Fake(cfg, monkeypatch, [{"lib": [1.0] * 5 + [float("nan")]}], late)
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 22:30"))
+    assert daily.main(cfg) == 0
+    msg, txt = g(cfg.root, "log", "-1", "--format=%B"), (cfg.runtime / "today.txt").read_text("utf-8")
+    assert all("sw_daily" in x and "MS-02-05" in x for x in (msg, txt))
+
+
+def test_waiting_for_days_becomes_a_person_problem(cfg, monkeypatch, capsys):
+    late = [{"dataset": "daily", "level": "FAIL", "what": "有交易日没有数据", "detail": {"days": ["20261222"]}}]
+    Fake(cfg, monkeypatch, [], late)
+    got = []
+    for h in (18, 22):
+        monkeypatch.setattr(clock, "now", lambda h=h: bj(f"2026-12-22 {h}:30"))
+        got.append(daily.main(cfg))
+    assert got == [3, 1] and "已经 2 个交易日没更新，网站停在 2026-12-18" in capsys.readouterr().out
+
+
+def test_uncommitted_docs_stop_before_the_long_calculation(cfg, monkeypatch, capsys):
+    f = Fake(cfg, monkeypatch, [{}])
+    (cfg.root / "docs" / "说明.md").write_text("我在改\n", "utf-8")
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 1 and f.steps == [] and "没提交的改动" in capsys.readouterr().out
+
+
+def test_stale_index_lock_is_moved_aside(cfg, monkeypatch):
+    Fake(cfg, monkeypatch, [{}])
+    p = cfg.root / ".git" / "index.lock"
+    p.write_bytes(b"half")
+    os.utime(p, (time.time() - 9000,) * 2)
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0 and not p.exists() and p.with_name("index.lock.stale").exists()
+
+
 def test_daily_falls_back_to_full_when_tests_fail(cfg, monkeypatch, capsys):
     f = Fake(cfg, monkeypatch, [{"tests": False}, {}])                # 12-21 那次：增量后测试不过，整段重算后过
     monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
@@ -394,15 +528,79 @@ def test_rejected_result_never_becomes_the_baseline(cfg, monkeypatch, capsys):
     assert daily.main(cfg) == 0
     f.steps.clear()
     base = repo.rev(cfg.root, "main")
-    for i in (1, 2):                                                  # 第二次跑时，数据目录里已经是没过检查的结果
+    good = (cfg.work / "derived" / "daily.parquet").read_bytes()
+    for i in (1, 2):
         monkeypatch.setattr(clock, "now", lambda i=i: bj(f"2026-12-21 19:0{i}"))
         assert daily.main(cfg, force=True) == 1
         assert "旧日子的市场状态" in capsys.readouterr().out
+        assert (cfg.work / "derived" / "daily.parquet").read_bytes() == good      # 没过检查的结果不留在数据目录里
     assert repo.rev(cfg.root, "main") == base and f.steps == ["采集", "增量计算", "整段重算"] * 2
+
+
+def test_accept_history_lets_a_deliberate_change_through(cfg, monkeypatch, capsys):
+    Fake(cfg, monkeypatch, [{"cell": [1, 1, 1, 1, 1, 5]}])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg, accept=True) == 0 and "旧日子的市场状态改了 5 天" in g(cfg.root, "log", "-1", "--format=%B")
+
+
+def test_power_cut_during_calculation_is_undone_next_time(cfg, monkeypatch, capsys):
+    f = Fake(cfg, monkeypatch, [{}])
+    good = {p.name: p.read_bytes() for p in (cfg.work / "derived").iterdir()}
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    real, undo = daily.Run.step, daily.restore
+
+    def cut(run, name, *a):
+        real(run, name, *a) if name == "采集" else None
+        if name != "采集":
+            (cfg.work / "derived" / "lib_values.parquet").write_bytes(b"half")        # 写到一半断电
+            (cfg.work / "derived" / "多出来的").write_bytes(b"x")
+            raise KeyboardInterrupt
+        return 0
+    monkeypatch.setattr(daily.Run, "step", cut)
+    monkeypatch.setattr(daily, "restore", lambda c: False)                            # 断电：来不及收尾
+    with pytest.raises(KeyboardInterrupt):
+        daily.main(cfg)
+    assert (cfg.work / "derived" / "lib_values.parquet").read_bytes() == b"half"
+    monkeypatch.setattr(daily, "restore", undo)
+    assert undo(cfg) is True and {p.name: p.read_bytes() for p in (cfg.work / "derived").iterdir()} == good
+    assert undo(cfg) is False
+    monkeypatch.setattr(daily.Run, "step", real)
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 19:30"))
+    assert daily.main(cfg) == 0 and "已提交" in capsys.readouterr().out
+
+
+def test_status_notices_a_flow_that_stopped(cfg, monkeypatch, capsys):
+    from ops import __main__ as cli
+    monkeypatch.setattr(clock, "trade_days", lambda d: CAL)
+    (cfg.runtime / "today.txt").write_text("数据到 2026-12-18\n数字\nFLOW OK 数据到 2026-12-18\n", "utf-8")
+    for now, code in (("2026-12-21 23:00", 0), ("2026-12-22 09:00", 1)):              # 当天还没到半夜不算晚；第二天还停在 12-18 就报
+        monkeypatch.setattr(clock, "now", lambda now=now: bj(now))
+        assert cli.status(cfg) == code
+    assert "应该到 2026-12-21" in capsys.readouterr().out.splitlines()[-1]
+    base, s = repo.rev(cfg.root, "main"), stage_of(cfg)
+    (s / "docs" / "lib-index.js").write_text(lib_index("2026-12-21"), "utf-8", newline="\n")
+    repo.commit_docs(cfg, base, s, "m", approve="20261221")
+    assert cli.status(cfg) == 1 and "还没推送" in capsys.readouterr().out.splitlines()[-1]
+    repo.push(cfg)
+    assert cli.status(cfg) == 0
+
+
+def test_live_check_is_retried_until_it_matches(cfg, monkeypatch, capsys):
+    base, s = repo.rev(cfg.root, "main"), stage_of(cfg)
+    (s / "docs" / "说明.md").write_text("新\n", "utf-8")
+    repo.commit_docs(cfg, base, s, "m", approve="20261221")
+    seen = iter([False, False, True])
+    monkeypatch.setattr(repo, "live_ok", lambda *a, **k: next(seen))
+    for _ in range(2):
+        with pytest.raises(daily.Human, match="线上网站还不是这一版"):
+            daily.publish(cfg)
+    assert "线上网站已更新" in daily.publish(cfg)
+    assert "没有要推送的" in daily.publish(cfg)                                          # 核对过了，不再联网
 
 
 def test_daily_waits_when_today_is_incomplete(cfg, monkeypatch, capsys):
     late = [{"dataset": "opt_daily_SSE", "level": "WARN", "what": "有交易日没有数据", "detail": {"days": ["20261221"]}}]
+    monkeypatch.setitem(cfg.raw["schedule"], "slots", ["18:30", "22:30"])
     nan = float("nan")
     f = Fake(cfg, monkeypatch, [{"ind": [1.0] * 5 + [nan]}], late)
     monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
@@ -420,6 +618,10 @@ def test_prune_only_touches_run_folders(cfg):
     daily._prune(cfg, 2, runs / "20261204-183000")
     assert sorted(p.name for p in runs.iterdir()) == ["20261203-183000", "20261204-183000", "我的笔记"]
     assert not (runs / "20261203-183000" / "repo").exists() and (runs / "我的笔记" / "repo").exists()
+    (runs / "20261205-183000").mkdir()
+    (cfg.runtime / "history.jsonl").write_text('{"run":"20261203-183000","commit":"abc"}\n{"run":"20261205-183000"}\n', "utf-8")
+    daily._prune(cfg, 1, runs / "20261205-183000")                   # 最近一次成功的那份备份总留着
+    assert sorted(p.name for p in runs.iterdir()) == ["20261203-183000", "20261205-183000", "我的笔记"]
 
 
 # ---------------------------------------------------------------- 定时器、搬迁

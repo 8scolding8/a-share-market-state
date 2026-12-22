@@ -20,8 +20,8 @@ site = "https://8scolding8.github.io/a-share-market-state/"
 mirror_branches = []                   # 提交后一起快进的本地分支（原来指向同一个提交的才动）
 
 [checks]
-max_changed_states = 3                 # 旧日子的市场状态改了超过这么多天，不发布，转人看
-max_lost_codes = 3                     # 最后一天有读数的指标比上次少超过这么多个，不发布
+max_changed_states = 3                 # 旧日子的市场状态和第一次发布时比，累计改了超过这么多天，不发布，转人看
+max_lost_codes = 3                     # 以前有读数、现在没有的三级指标超过这么多个，不发布
 min_size_ratio = 0.8                   # 网站文件缩小到原来的这个比例以下，不发布
 test_jobs = 3                          # 测试分几份同时跑（一份约占 4 GB 内存，内存小的机器改成 1）
 

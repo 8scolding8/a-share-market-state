@@ -11,6 +11,27 @@ from . import __doc__ as DOC
 from .settings import load
 
 
+def behind(cfg) -> str | None:
+    """该更新却没更新、该推送却没推送：流程自己停了的时候，today.txt 不会变，要主动比一比。没有 pandas 的机器跳过日期检查。"""
+    from . import clock, repo
+    try:
+        b, r = cfg["publish"]["branch"], cfg["publish"]["remote"]
+        lo = repo.rev(cfg.root, f"refs/heads/{b}")
+        have = repo.site_asof(cfg.root, lo)
+        cal, now = clock.trade_days(cfg.data), clock.now()
+        want = clock.target_day(now, cal, "23:59")           # 当天的给到半夜，只看上一个交易日
+        if have < want:
+            return f"网站只到 {clock.dash(have)}，应该到 {clock.dash(want)}：看定时器还在不在（python -m ops timers status）、机器是不是一直没开"
+        up = repo.rev(cfg.root, f"refs/remotes/{r}/{b}")
+        if repo.site_asof(cfg.root, up) < want:
+            return f"数据到 {clock.dash(have)} 的结果已经提交，但还没推送到 GitHub：看推送的定时器（python -m ops timers status --role push）"
+    except ImportError:
+        pass
+    except repo.RepoError as e:
+        return str(e)
+    return None
+
+
 def status(cfg) -> int:
     t = cfg.runtime / "today.txt"
     if not t.is_file():
@@ -22,19 +43,27 @@ def status(cfg) -> int:
     if push.is_file():
         p = json.loads(push.read_text("utf-8"))
         print(f"推送：{p.get('at_bj', '')} {p['commit'][:7]}，线上{'已更新到 ' + p['asof'] if p.get('live') else '没有核对成功' if p.get('live') is False else '没有变化'}")
+    err = cfg.runtime / "push_error.txt"
+    late = None if lines[-1].startswith("FLOW HUMAN") else f"推送没成功：{err.read_text('utf-8').strip()}" if err.is_file() else behind(cfg)
+    if late:
+        lines[-1] = f"FLOW HUMAN {late}"
     print(lines[-1])
     return 0 if lines[-1].startswith("FLOW OK") else 3 if lines[-1].startswith("FLOW WAIT") else 1
 
 
 def push(cfg) -> int:
     from . import daily, repo
+    err = cfg.runtime / "push_error.txt"                      # 推送在另一台机器上失败时，status 靠它知道
     try:
         print("FLOW OK " + daily.publish(cfg))
+        err.unlink(missing_ok=True)
         return 0
     except repo.NetError as e:
         print(f"FLOW WAIT {e}，下一次自动再推")
         return 3
     except (daily.Human, repo.RepoError) as e:
+        cfg.runtime.mkdir(parents=True, exist_ok=True)
+        err.write_text(str(e), "utf-8")
         print(f"FLOW HUMAN {e}")
         return 1
 
@@ -46,6 +75,7 @@ def main(argv=None) -> int:
     d.add_argument("--end", help="更新到这个交易日 YYYYMMDD（默认按北京时间自动定）")
     d.add_argument("--full", action="store_true", help="整段重算")
     d.add_argument("--force", action="store_true", help="没有新交易日、或同一天失败过也照跑")
+    d.add_argument("--accept-history", action="store_true", help="改了公式、参数等，历史上的市场状态本来就该变：这一次放行")
     sub.add_parser("push", help="推送检查通过的提交并核对线上")
     sub.add_parser("status", help="最近一次的结果")
     o = sub.add_parser("doctor", help="体检")
@@ -60,7 +90,7 @@ def main(argv=None) -> int:
     cfg = load()
     if a.cmd == "daily":
         from .daily import main as f
-        return f(cfg, a.end, a.full, a.force)
+        return f(cfg, a.end, a.full, a.force, a.accept_history)
     if a.cmd == "push":
         return push(cfg)
     if a.cmd == "status":

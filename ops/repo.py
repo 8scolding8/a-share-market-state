@@ -32,8 +32,8 @@ class NetError(RuntimeError):
 
 
 NET_WORDS = ("could not resolve host", "failed to connect", "connection timed out", "connection reset", "connection was reset", "timed out", "rpc failed",
-             "unexpected disconnect", "remote end hung up", "ssl", "gnutls", "network is unreachable", "operation too slow", "couldn't connect",
-             "early eof", "http 5", "error: 5")
+             "unexpected disconnect", "remote end hung up", "ssl_error_syscall", "ssl_read", "handshake", "tls connection", "recv failure",
+             "network is unreachable", "operation too slow", "couldn't connect", "early eof", "http 5", "error: 5")
 NET_TRIES, NET_WAIT = 4, 20
 
 
@@ -76,7 +76,7 @@ def net(repo: Path, *args: str, timeout: int = 240) -> bytes:
         except subprocess.TimeoutExpired:
             why = f"{timeout} 秒没有做完"
         except RepoError as e:
-            if not any(w in str(e).lower() for w in NET_WORDS):
+            if "certificate" in str(e).lower() or not any(w in str(e).lower() for w in NET_WORDS):      # 证书问题不会自己好，找人
                 raise
             why = str(e).splitlines()[0][:160]
     raise NetError(f"连不上 GitHub，试了 {NET_TRIES} 次：{why}")
@@ -135,8 +135,9 @@ def changes(repo: Path, ref: str, stage: Path) -> dict[str, list[str]]:
             "missing": sorted(t.keys() - have), "new": sorted(have - t.keys())}
 
 
-def commit_docs(cfg: Settings, base: str, stage: Path, message: str, when: int | None = None) -> tuple[str, list[str]]:
-    """把临时副本里改过的 docs/ 文件写成 base 之上的一个提交，并把分支快进过去。返回（提交号, 改动的文件）。"""
+def commit_docs(cfg: Settings, base: str, stage: Path, message: str, when: int | None = None, approve: str | None = None) -> tuple[str, list[str]]:
+    """把临时副本里改过的 docs/ 文件写成 base 之上的一个提交，并把分支快进过去。返回（提交号, 改动的文件）。
+    approve 给截止日时，先把提交登记成可推送，再动分支：反过来的话，两步之间断电会留下一个永远推不出去的提交。"""
     repo, branch = cfg.root, cfg["publish"]["branch"]
     ch = changes(repo, base, stage)
     odd = [f for f in ch["changed"] if not f.startswith("docs/")] + ch["missing"] + ch["new"]
@@ -162,6 +163,8 @@ def commit_docs(cfg: Settings, base: str, stage: Path, message: str, when: int |
     finally:
         idx.unlink(missing_ok=True)
         idx.with_name(idx.name + ".lock").unlink(missing_ok=True)
+    if approve:
+        mark_ready(cfg, new, approve)
     _advance(repo, branch, base, new)
     for b in cfg["publish"]["mirror_branches"]:
         if git(repo, "rev-parse", "-q", "--verify", f"refs/heads/{b}", check=False).decode().strip() == base:
@@ -171,14 +174,32 @@ def commit_docs(cfg: Settings, base: str, stage: Path, message: str, when: int |
 
 def _advance(repo: Path, branch: str, base: str, new: str) -> None:
     """分支从 base 快进到 new；工作区正停在这个分支上时连文件一起更新（本地有没提交的同名改动时 git 会拒绝，不会丢）。"""
-    lock = repo / ".git" / "index.lock"
-    if lock.is_file() and lock.stat().st_size == 0 and time.time() - lock.stat().st_mtime > 1800:
-        lock.unlink()          # 半小时以上的空锁文件是中断留下的，会挡住快进（12-21 遇到过）
+    stale_lock(repo)
     head = git(repo, "symbolic-ref", "-q", "--short", "HEAD", check=False).decode().strip()
-    if head == branch:
-        git(repo, "merge", "--ff-only", "-q", new)
-    else:
+    if head != branch:
         git(repo, "update-ref", f"refs/heads/{branch}", new, base)
+        return
+    for i in range(6):                # 别的 git 命令正在用工作区时等一会儿
+        try:
+            git(repo, "merge", "--ff-only", "-q", new)
+            return
+        except RepoError as e:
+            if "index.lock" not in str(e) or i == 5:
+                raise
+            time.sleep(5)
+
+
+def stale_lock(repo: Path, age: int = 1800) -> None:
+    """git 中断会留下 index.lock，挡住以后所有改工作区的操作（12-21 遇到过）。超过半小时的挪到一边。"""
+    p = repo / ".git" / "index.lock"
+    if p.is_file() and time.time() - p.stat().st_mtime > age:
+        os.replace(p, p.with_name("index.lock.stale"))
+
+
+def dirty_docs(repo: Path) -> int:
+    """docs/ 里没提交的改动有几处。有的话最后提交时一定会被 git 拒绝，不如一开始就停。"""
+    b = git(repo, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no", "--", "docs")
+    return len([x for x in b.decode("utf-8", "replace").splitlines() if x.strip()])
 
 
 def tidy(repo: Path, limit: int = 300) -> bool:

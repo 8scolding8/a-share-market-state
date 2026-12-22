@@ -43,3 +43,24 @@ def test_bars_replace_same_day_and_drop_empty_volume(m, tmp_path):
     assert s.bars("000985", b(["2026-12-18", "2026-12-20", "2026-12-21"], [2.2, 2.2, 3.0], [5.0, 0.0, 6.0]), "csindex") == 3
     d = pd.read_parquet(tmp_path / "bars" / "000985.parquet")
     assert [str(x.date()) for x in d["date"]] == ["2026-12-17", "2026-12-18", "2026-12-21"] and d["close"].tolist() == [1.0, 2.2, 3.0]
+
+
+@pytest.mark.parametrize("day, ok", [("2026-12-18", True), ("2026-11-30", False), (None, False)])
+def test_stale_or_empty_source_is_reported(m, tmp_path, monkeypatch, capsys, day, ok):
+    """接口不报错但给空表、或只给到三周前：要报成没取到。"""
+    import sys
+    import types
+    c = ["日期", "开盘", "最高", "最低", "收盘", "成交量", "成交金额", "滚动市盈率"]
+    ak = types.SimpleNamespace(index_hist_csindex=lambda **k: pd.DataFrame([[day, 1, 1, 1, 1, 5, 1, 15.0]] if day else [], columns=c))
+    monkeypatch.setitem(sys.modules, "akshare", ak)
+    monkeypatch.setattr(m, "default_timeout", lambda *a: None)
+    assert m.main(["--supp", str(tmp_path), "--end", "2026-12-21", "--tasks", "csi_pe"]) == 0
+    assert f'"ok": {str(ok).lower()}' in capsys.readouterr().out
+
+
+def test_two_revisions_on_one_day_do_not_pile_up(m, tmp_path):
+    s = m.Supp(tmp_path, "2026-12-22", pd.Timestamp("2026-12-22 20:00"))
+    ds = list(pd.bdate_range("2026-06-01", "2026-12-22"))
+    for add in (1.0, 1.1, 1.2):
+        s.series("s", ds, [i + add for i in range(len(ds))], ds, "x")
+    assert [s.series("s", ds, [i + 1.2 for i in range(len(ds))], ds, "x") for _ in range(3)] == [0, 0, 0]

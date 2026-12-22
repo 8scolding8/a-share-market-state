@@ -123,5 +123,5 @@ def check_all(root: Path, cal: list[str], end: str, specs: list[Spec]) -> list[d
             if s.name == "fund_share":
                 out += check_fund_share(root, cal, end)
         except Exception as e:  # noqa: BLE001
-            out.append(_r(s.name, "WARN", "校验本身出错", err=f"{type(e).__name__}: {e}"[:200]))
+            out.append(_r(s.name, "FAIL" if s.core else "WARN", "校验本身出错", err=f"{type(e).__name__}: {e}"[:200]))
     return out

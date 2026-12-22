@@ -100,11 +100,12 @@ class Supp:
         if old is None or old.empty:
             add = new
         else:
-            latest = old.sort_values("release_date").groupby("period_end")["value"].last()
+            latest = old.sort_values("release_date", kind="stable").groupby("period_end")["value"].last()     # 同一天修订两次时取后写的那次
             was = new["period_end"].map(latest)
             fresh = was.isna().to_numpy()
             revised = ~fresh & ~np.isclose(new["value"], was, rtol=1e-9, atol=1e-12)
-            add = pd.concat([new[fresh], new[revised].assign(release_date=self.now.normalize())])
+            new.loc[revised, "release_date"] = self.now.normalize()
+            add = new[fresh | revised]
         out = add if old is None or old.empty else pd.concat([old, add]) if len(add) else old
         self._save(out.sort_values(["period_end", "release_date"]).reset_index(drop=True), p)
         return len(add)
@@ -153,6 +154,8 @@ def bond_yields(s: Supp, ak) -> int:
 
 
 TASKS = {"csi_pe": csi_pe, "csindex_value": csindex_value, "bond_yields": bond_yields}
+MAIN = {"csi_pe": "pe_ttm_csi_all", "csindex_value": "dividend_yield_csi_all", "bond_yields": "cn_bond_10y"}
+STALE_DAYS = 7          # 看板取序列时，超过 7 个自然日没有新数就不用了（mstate/data.py 的 series_pit）
 
 
 def main(argv=None) -> int:
@@ -168,6 +171,9 @@ def main(argv=None) -> int:
         t0 = time.time()
         try:
             r = {"ok": True, "result": TASKS[name](s, ak)}
+            last = s.last("series", MAIN[name])
+            if last is None or (s.cut - last).days > STALE_DAYS:        # 接口没报错，但给的是空表或很久以前的数
+                r.update({"ok": False, "error": f"只到 {last.date() if last is not None else '（没有数据）'}"})
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             r = {"ok": False, "error": f"{type(e).__name__}: {e}"[:400]}

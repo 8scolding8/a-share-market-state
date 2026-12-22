@@ -33,7 +33,10 @@ class Collector:
         self.fails: list[dict] = []
         self.cal: list[str] = []
         sp = self.raw / "_log" / "state.json"
-        self.state: dict[str, str] = json.loads(sp.read_text("utf-8")) if sp.is_file() else {}
+        try:
+            self.state: dict[str, str] = json.loads(sp.read_text("utf-8")) if sp.is_file() else {}
+        except ValueError:                 # 写到一半断电留下的半截文件：当没有，按各文件里的最后一天重新接
+            self.state = {}
 
     # ---------------------------------------------------------------- 日历
     def load_cal(self):
@@ -278,7 +281,9 @@ class Collector:
         nrev = self.store.flush_revisions()
         sp = self.raw / "_log" / "state.json"
         sp.parent.mkdir(parents=True, exist_ok=True)
-        sp.write_text(json.dumps(dict(sorted(self.state.items())), ensure_ascii=False, indent=1), "utf-8")
+        tmp = sp.with_name(sp.name + ".tmp")
+        tmp.write_text(json.dumps(dict(sorted(self.state.items())), ensure_ascii=False, indent=1), "utf-8")
+        tmp.replace(sp)
         from .checks import check_all
         chk = check_all(self.root, self.cal, end, [s for s in SPECS if s.module in modules])
         rep = {"utc": utc(), "end": end, "modules": modules, "refetch": self.refetch, "secs": round(time.time() - t0, 1),

@@ -95,5 +95,8 @@ def test_post_terms_after_exdiv():
 
 def test_exdiv_days_from_previous_close():
     m = _build_module()
-    f = pd.DataFrame({"close": [4.0, 4.1, 4.0], "pre_close": [3.9, 4.0, 4.05]}, index=pd.to_datetime(["2027-01-15", "2027-01-18", "2027-01-19"]))
-    assert [str(x.date()) for x in m.exdiv_days(f)] == ["2027-01-19"]
+    cal = pd.to_datetime(["2027-01-14", "2027-01-15", "2027-01-18", "2027-01-19", "2027-01-20"])
+    f = pd.DataFrame({"close": [3.9, 4.0, 4.1, 4.0, 4.0], "pre_close": [3.8, 3.9, 4.0, 4.05, 4.0]}, index=cal)
+    days = lambda x: [str(d.date()) for d in m.exdiv_days(x, cal)]
+    assert days(f) == ["2027-01-19"]
+    assert days(f.drop(cal[1])) == ["2027-01-19"]          # 日线缺了 1-15 一天：1-18 的前收盘对不上手里最后一个收盘价，不是除息

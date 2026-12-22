@@ -107,3 +107,21 @@ def test_specs_names_unique_and_modules_known():
     names = [s.name for s in SPECS]
     assert len(names) == len(set(names))
     assert {s.module for s in SPECS} <= set(MODULES)
+
+
+def test_half_written_state_file_does_not_stop_collection(tmp_path):
+    """_log/state.json 写到一半断电：当没有这份记录，照常采集。"""
+    from mstate.collect.runner import Collector
+    (tmp_path / "raw" / "_log").mkdir(parents=True)
+    (tmp_path / "raw" / "_log" / "state.json").write_text('{"daily": "2026', "utf-8")
+    assert Collector(tmp_path / "raw", tmp_path / "log", None).state == {}
+
+
+def test_core_check_that_crashes_is_a_failure(tmp_path):
+    """核心数据的校验自己出错（例如缺了一列），按不通过算，不能只提醒。"""
+    from mstate.collect.checks import check_all
+    from mstate.collect.specs import SPECS
+    days = [d.strftime("%Y%m%d") for d in pd.bdate_range("2026-11-02", "2026-12-21")]
+    (tmp_path / "daily").mkdir()
+    pd.DataFrame({"ts_code": "1", "trade_date": days, "close": 1.0}).to_parquet(tmp_path / "daily" / "daily_2026.parquet")
+    assert [c["level"] for c in check_all(tmp_path, days, days[-1], [x for x in SPECS if x.name == "daily"])] == ["FAIL"]

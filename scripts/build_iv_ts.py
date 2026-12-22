@@ -69,9 +69,11 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def exdiv_days(fund: pd.DataFrame) -> pd.DatetimeIndex:
-    """除息日：前收盘 ≠ 上一日收盘的交易日。fund 以日期为索引（升序），含 close、pre_close。"""
-    gap = (fund["pre_close"] - fund["close"].shift(1)).abs()
+def exdiv_days(fund: pd.DataFrame, cal: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """除息日：前收盘 ≠ 上一交易日收盘的日子。fund 以日期为索引（升序），含 close、pre_close；cal 是交易日（三只 ETF 日期的并集）。
+    日线中间缺了一天时，缺口后第一天的前收盘本来就对不上手里最后一个收盘价，不能当成除息（否则老合约会被全部停用）。"""
+    prev = fund["close"].reindex(cal).shift(1).reindex(fund.index)
+    gap = (fund["pre_close"] - prev).abs()
     return pd.DatetimeIndex(gap.index[gap > 1e-6])
 
 
@@ -131,16 +133,22 @@ def contracts(src: Path, since: pd.Timestamp, end: pd.Timestamp, terms: pd.DataF
     d["list_date"] = pd.to_datetime(d["list_date"].astype(str), errors="coerce")
     d["std"] = d["per_unit"].eq(10000) & ~d["name"].astype(str).str.endswith("A")
     # 标的收盘价和接缝以后的除息日
-    spot, ex, tinfo = {}, {}, {}
+    spot, ex, tinfo, funds = {}, {}, {}, {}
     for u in UNDERS:
         p = src / "fund_daily" / f"{u}_SH.parquet"
         used.append(p)
         x = pd.read_parquet(p, columns=["trade_date", "close", "pre_close"])
         x = x.set_index(pd.to_datetime(x["trade_date"].astype(str))).sort_index()
+        funds[u] = x[x.index <= end]
         spot[u] = x["close"].astype("float64")
-        days = exdiv_days(x[x.index <= end])
+    cal = pd.DatetimeIndex(sorted(set().union(*(f.index for f in funds.values()))))
+    for u, x in funds.items():
+        days = exdiv_days(x, cal)
         ex[u] = days[days > seam]
         tinfo.setdefault("exdiv_after_seam", {})[u] = [str(k.date()) for k in ex[u]]
+        gap = cal[(cal > seam) & (cal > x.index[0]) & ~cal.isin(x.index)]
+        if len(gap):
+            tinfo.setdefault("fund_daily_missing", {})[u] = [str(k.date()) for k in gap]
     # 合约条款：接缝以前用 iFinD 同一天的；接缝以后见 post_terms
     t = terms.rename(columns={"code": "ts_code", "strike": "k_if", "std": "std_if", "name": "name_if"})
     pre = d[d["date"] <= seam].merge(t, on=["ts_code", "date"], how="left")
@@ -227,7 +235,9 @@ def main(argv=None):
     info.update({"rows": int(len(w)), "iv_missing_rows": int((~(w["iv"] > 0)).sum()),
                  "first": str(w["date"].min().date()) if len(w) else None, "last": str(w["date"].max().date()) if len(w) else None})
     out.mkdir(parents=True, exist_ok=True)
-    w.to_parquet(out / "ts_contracts.parquet", index=False)
+    tmp = out / "ts_contracts.parquet.tmp"          # 先写临时文件再替换：里面存着除息前的合约条款，写坏了补不回来
+    w.to_parquet(tmp, index=False)
+    tmp.replace(out / "ts_contracts.parquet")
     (out / "ts_contracts_info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
     print(json.dumps(info, ensure_ascii=False, indent=1))
 
