@@ -15,6 +15,7 @@ numpy==2.3.5
 openpyxl==3.1.5
 packaging==26.4
 pandas==2.3.3
+patsy==1.0.3
 pluggy==1.7.0
 pyarrow==21.0.0
 pycparser==3.12
@@ -27,6 +28,7 @@ requests==2.32.5
 scipy==1.16.3
 six==1.17.0
 soupsieve==4.1.6
+statsmodels==0.15.0
 tqdm==4.70.2
 typing_extensions==4.16.0
 tzdata==2026.6

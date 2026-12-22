@@ -366,6 +366,25 @@ def test_privacy_gate(cfg, tmp_path, monkeypatch):
         assert gates.privacy(tmp_path, ["图.png"], cfg)["ok"] is ok
 
 
+def test_every_import_is_in_requirements():
+    """流程用到的第三方包都要写进 requirements.txt。Anaconda 自带很多包，漏写了在那台机器上看不出来，换台机器才会断（12-22 漏过 statsmodels）。"""
+    import ast
+    import sys
+    root, scripts = settings.ROOT, ("update.py", "fetch_supp.py", "build_iv_ts.py", "fetch_lib.py", "status_table.py", "compare_v03.py")
+    files = [*(root / "mstate").rglob("*.py"), *(root / "ops").rglob("*.py"), *(root / "tests").glob("*.py"), *(root / "scripts" / s for s in scripts)]
+    have = {ln.split("==")[0].lower() for ln in (root / "requirements.txt").read_text("utf-8").splitlines() if "==" in ln}
+    own = {p.stem for d in ("mstate", "ops", "scripts", "tests") for p in (root / d).rglob("*.py")} | {"mstate", "ops", "scripts"}
+    lack = {}
+    for f in files:
+        for n in ast.walk(ast.parse(f.read_text("utf-8"))):
+            names = [x.name for x in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and not n.level else []
+            for x in (y.split(".")[0] for y in names):
+                if x not in sys.stdlib_module_names and x not in own and {"yaml": "pyyaml"}.get(x, x).lower() not in have:
+                    lack.setdefault(x, set()).add(f.name)
+    lack.pop("baostock", None)             # fetch_lib.py 里已经停用的阶段才用，流程只跑 csi_style
+    assert not lack
+
+
 def test_every_test_file_runs_in_exactly_one_group():
     names = sorted(p.name for p in Path(__file__).parent.glob("test_*.py"))
     fixed = [f for g_ in gates.GROUPS for f in g_]
