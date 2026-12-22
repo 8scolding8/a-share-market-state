@@ -392,7 +392,7 @@ def test_windows_task_uses_utc(cfg):
     st = [e.text for e in r.findall(".//t:StartBoundary", ns)]
     assert st[0] == "2026-12-22T10:30:00Z" and st[-1] == "2026-12-22T14:30:00Z" and len(st) == 5     # 北京 18:30～22:30
     assert r.find(".//t:StartWhenAvailable", ns).text == "true" and r.find(".//t:MultipleInstancesPolicy", ns).text == "IgnoreNew"
-    assert r.find(".//t:WorkingDirectory", ns).text == str(cfg.root)
+    assert r.find(".//t:WorkingDirectory", ns).text == str(cfg.root) and r.find(".//t:Priority", ns).text == "5"
 
 
 def test_pack_and_verify(cfg, tmp_path, capsys):

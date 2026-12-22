@@ -46,7 +46,7 @@ def is_ancestor(repo: Path, a: str, b: str) -> bool:
 
 
 def show(repo: Path, ref: str, path: str) -> bytes:
-    return git(repo, "show", f"{ref}:{path}")
+    return git(repo, "cat-file", "blob", f"{ref}:{path}")     # 不用 git show：它会先把「提交:路径」当文件名查，Linux 挂载的 Windows 文件夹会报错
 
 
 def site_asof(repo: Path, ref: str) -> str:
@@ -177,7 +177,7 @@ def push(cfg: Settings) -> dict:
         return {"pushed": False, "commit": lo}
     if not is_ancestor(repo, up, lo):
         raise RepoError(f"GitHub 上的 {b} 有本地没有的提交，先合并再推")
-    todo = git(repo, "rev-list", f"{up}..{lo}").decode().split()
+    todo = git(repo, "rev-list", f"{up}..{lo}", "--").decode().split()
     ok = {x["commit"] for x in _json(cfg.runtime / "ready.json", [])}
     odd = [c[:7] for c in todo if c not in ok]
     if odd:

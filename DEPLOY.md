@@ -85,7 +85,7 @@ push = "other"
 
 现在第 2 步直接从 tushare 抓到 `data/p2-raw/tushare/`。以后改由数据库供数，只换这一步，后面的计算、检查、发布都不动：
 
-- 要供的表和字段见 `mstate/collect/specs.py` 的 `SPECS` 和 `F`；文件怎么放见 `skills/ashare-timing-collect/SKILL.md` 的「原始层」。
+- 看板用到的 27 张表，自建数据库 EAQS-db 的登记里都有（2026-12-22 核对过）。表和字段见 `mstate/collect/specs.py` 的 `SPECS` 和 `F`；文件怎么放见 `skills/ashare-timing-collect/SKILL.md` 的「原始层」。
 - 从数据库按同样的格式写出这些文件，再运行 `mstate collect` 里的同一套校验。
 - 切换前用同一个截止日各算一遍，全部指标逐值相同才换。
 

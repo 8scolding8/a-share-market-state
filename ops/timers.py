@@ -83,7 +83,8 @@ def task_xml(cfg: Settings, python: str | None = None, today: dt.date | None = N
             '<Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>'
             "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
             "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable>"
-            "<ExecutionTimeLimit>PT5H</ExecutionTimeLimit><Enabled>true</Enabled></Settings>"
+            "<ExecutionTimeLimit>PT5H</ExecutionTimeLimit><Enabled>true</Enabled>"
+            "<Priority>5</Priority></Settings>"            # 默认是 7（低优先级），12-22 实测采集慢一倍；5 是正常优先级
             f'<Actions Context="Author"><Exec><Command>{escape(str(exe))}</Command><Arguments>-X utf8 -B -m ops daily</Arguments>'
             f"<WorkingDirectory>{escape(str(cfg.root))}</WorkingDirectory></Exec></Actions></Task>\n")
 

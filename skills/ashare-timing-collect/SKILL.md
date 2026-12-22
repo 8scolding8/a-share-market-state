@@ -34,7 +34,7 @@ metadata:
 |---|---|---|
 | 逐交易日 | `<接口>[_<变体>]_<年>.parquet` | daily、adj_factor、daily_basic、stk_limit、stock_st、opt_daily_SSE |
 | 一个代码一个文件 | `<代码，点换下划线>.parquet` | index_daily/000985_CSI、sw_daily、fund_daily、fund_share |
-| 一个文件按区间 | `<名>.parquet` | margin_SSE、moneyflow_hsgt、fut_daily_CFFEX、shibor、stk_holdertrade |
+| 一个文件按区间 | `<名>.parquet` | margin_SSE、fut_daily_CFFEX、shibor、stk_holdertrade |
 | 整表快照 | `<名>.parquet` | stock_basic_L/D/P、namechange_all、fund_basic_E、opt_basic、cn_gdp |
 | 按报告期 | `<名>.parquet` | income_vip、balancesheet_vip（每次重取最近 6 期） |
 
@@ -51,7 +51,7 @@ metadata:
    python -m mstate collect --raw "$ASHARE_DATA_DIR/p2-raw" --log <本次日志目录> [--end YYYYMMDD] [--modules stock,index]
    ```
 
-   模块：`cal`（交易日历）、`meta`（股票 / 基金 / 期权 / 期货合约表、改名、GDP、申万成分）、`stock`、`index`、`fund`、`deriv`（期权、期货、shibor）、`flow`（两融、沪深港通、股东增减持）、`fin`（财报）。每个模块可以单独运行、单独重跑。
+   模块：`cal`（交易日历）、`meta`（股票 / 基金 / 期权 / 期货合约表、改名、GDP、申万成分）、`stock`、`index`、`fund`、`deriv`（期权、期货、shibor）、`flow`（两融、股东增减持）、`fin`（财报）。每个模块可以单独运行、单独重跑。
 3. 看结果：退出码 0 = 全部通过；2 = 有失败或校验不通过，**停下，不要往下算**。
    本次日志目录里有 `report.json`（逐数据集的新增 / 修订 / 校验）、`calls.jsonl`（每次调用）、改动文件的备份。
 
@@ -66,7 +66,7 @@ metadata:
 
 截止日往前 10 个交易日：
 
-- 每个交易日都有数（发布滞后以内的只记提醒：两融、沪深港通、ETF 份额是 T+1）；
+- 每个交易日都有数（发布滞后以内的只记提醒：两融、ETF 份额是 T+1）；
 - 行数不比前 20 天中位数少 10% 以上；
 - 个股日线没有整天照抄前一天（开高低收量额全同的比例 > 50% 记失败）；
 - 深交所 ETF 份额没有整天照抄（tushare 2025-07-08 出过）；

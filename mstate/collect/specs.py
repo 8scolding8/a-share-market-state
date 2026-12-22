@@ -3,7 +3,7 @@
 文件名与 12-14 的全量（p2_fetch.py）一致，增量直接并进去：
 - by_day：逐交易日取，按年一个文件 <api>[_<变体>]_<年>.parquet；
 - by_code：一个代码一个文件（<代码，点换下划线>.parquet），按日期区间取；
-- by_range：一个文件，按日期区间取（两融、沪深港通、期货、shibor、股东增减持、指数权重）；
+- by_range：一个文件，按日期区间取（两融、期货、shibor、股东增减持、指数权重）；
 - snapshot：小表整表重取（股票列表、改名、基金 / 期权 / 期货合约表、GDP、申万成分）；
 - by_period：财报按报告期取最近几期（补晚报、更正）。
 lag：数据通常比交易日晚几个交易日才发布（两融 T+1 早上才有）；截止日没有数时，lag 以内只记提醒，超过才算缺。
@@ -40,8 +40,6 @@ F = {  # 字段（与 p2_fetch.py 相同）
     "fut_basic": "ts_code,symbol,exchange,name,fut_code,multiplier,trade_unit,per_unit,quote_unit,list_date,delist_date,d_month,last_ddate",
     "fut_daily": "ts_code,trade_date,pre_close,pre_settle,open,high,low,close,settle,change1,change2,vol,amount,oi,oi_chg",
     "margin": "trade_date,exchange_id,rzye,rzmre,rzche,rqye,rqmcl,rzrqye,rqyl",
-    "moneyflow_hsgt": "trade_date,ggt_ss,ggt_sz,hgt,sgt,north_money,south_money",
-    "ggt_daily": "trade_date,buy_amount,buy_volume,sell_amount,sell_volume",
     "fund_basic": "ts_code,name,management,custodian,fund_type,found_date,due_date,list_date,issue_date,delist_date,issue_amount,"
                   "m_fee,c_fee,duration_year,p_value,min_amount,exp_return,benchmark,status,invest_type,type,trustee,"
                   "purc_startdate,redm_startdate,market",
@@ -113,8 +111,6 @@ SPECS: list[Spec] = [
     Spec("margin_SSE", "margin", "by_range", ["trade_date", "exchange_id"], "flow", files=["margin_SSE"], base={"exchange_id": "SSE"}, lag=1),
     Spec("margin_SZSE", "margin", "by_range", ["trade_date", "exchange_id"], "flow", files=["margin_SZSE"], base={"exchange_id": "SZSE"}, lag=1),
     Spec("margin_BSE", "margin", "by_range", ["trade_date", "exchange_id"], "flow", files=["margin_BSE"], base={"exchange_id": "BSE"}, lag=1),
-    Spec("moneyflow_hsgt", "moneyflow_hsgt", "by_range", ["trade_date"], "flow", files=["moneyflow_hsgt"], lag=1),
-    Spec("ggt_daily", "ggt_daily", "by_range", ["trade_date"], "flow", files=["ggt_daily"], lag=1),
     Spec("stk_holdertrade", "stk_holdertrade", "by_range",
          ["ts_code", "ann_date", "holder_name", "in_de", "change_vol", "begin_date", "close_date"], "flow",
          files=["stk_holdertrade"], dkey="ann_date", daily=False),
