@@ -22,8 +22,7 @@ metadata:
 
 ## 什么时候用
 
-- 每个交易日收盘后更新看板：先跑本技能，再跑 `ashare-timing-compute`、`ashare-timing-signal`。
-  `scripts/update.py` 已经把三步串好，平时用它就行。
+- 平时不用单独跑：每天的自动更新（`ashare-timing-daily`，`python -m ops daily`）已经把采集、计算、网站、检查和推送串好。
 - 只补某一类数据：用 `--modules` 只跑那几个模块。
 - 怀疑原始数据缺了或被改过：看本次的 `report.json` 和 `revisions` 日志。
 
@@ -83,7 +82,7 @@ metadata:
 - **财报接口**单次有行数上限，必须翻页到空；晚报、更正靠「每次重取最近 6 个报告期」补上。
 - **限额**：report_rc 每天 10 次、hk_daily 每天 5 次（12-14 实测），不在每日采集里。
 - **tushare 没有、只能用补充来源的**（P1 第二版结论 + 12-14 换源对账）：
-  - 用户 12-16 定「全部用 tushare」，补充来源只剩 tushare 确实没有的。旧采集任务更新（`scripts/update.py --supp-tasks`），`mstate build` 原样复制：中证全指 PE、中证全指股息率、10 年国债收益率（东方财富，P1 定的替代源；yc_cb 要单独开通）。12-16 起每天只跑这 3 样（`SUPP_TASKS`；中证指数只取 000985）。南向资金随 MS-21-02 删除不再取；重要股东增减持 12-16 起用原始层的 `stk_holdertrade`（金额由 `mstate build` 的 `build_insider` 算，剔除不是二级市场买卖的变动，规则见该函数），不再取东方财富明细；新发基金随 MS-20-01 删除不再取；其余旧任务的文件看板不读，不再取；
+  - 用户 12-16 定「全部用 tushare」，补充来源只剩 tushare 确实没有的。由 `scripts/fetch_supp.py` 更新（`update.py` 的 supp 步），`mstate build` 原样复制：中证全指 PE、中证全指股息率、10 年国债收益率（东方财富，P1 定的替代源；yc_cb 要单独开通）。每天只取这 3 样（中证指数只取 000985）。南向资金随 MS-21-02 删除不再取；重要股东增减持 12-16 起用原始层的 `stk_holdertrade`（金额由 `mstate build` 的 `build_insider` 算，剔除不是二级市场买卖的变动，规则见该函数），不再取东方财富明细；新发基金随 MS-20-01 删除不再取；其余旧任务的文件看板不读，不再取；
   - `scripts/fetch_lib.py`（`update.py` 的 libextra 步）12-16 起只取中证风格指数（中证全指低波动 932833 tushare 只有 2026-11-24 起）。交易所期权分品种统计（持仓量 PCR 改用 tushare `opt_daily` 的 oi，当天到期的合约不计）、申万官网行业归属（改用 tushare `index_member_all`）、申万一级日报 sw_l1 12-16 起不取；申万大类风格 801271～801276 12-15 起不取（MS-35-02/11 改由申万一级拼板块，用户 12-15 定）；
   - 要给补充来源加任务时，先在 `mstate/` 里查有没有代码读它（`series_pit`、`series_raw`、`bars`），没人读的不加进每日更新。
   - 期权 IV：用户的 iFinD 文件，接缝后用 tushare 期权收盘价反推（`scripts/build_iv_ts.py`，`update.py` 的 iv 步）。

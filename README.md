@@ -2,7 +2,8 @@
 
 按《A股全市场状态全覆盖择时体系优化方案（v3.1·落地精简版）》重做的市场状态判断，指标口径一律按 P0-1 三级指标与符号说明。
 
-- 网站（一次性快照，不自动更新）：<https://8scolding8.github.io/a-share-market-state/>
+- 每天自动更新、换机器部署：[DEPLOY.md](DEPLOY.md)
+- 网站（每个交易日晚上自动更新；低频信号页是研究快照，不跟着更新）：<https://8scolding8.github.io/a-share-market-state/>
 - 评估报告：[docs/评估报告.md](docs/评估报告.md)
 - 口径核对（与旧系统 v0.3 对照、按 P0-1 公式独立复算、三级指标与 v0.3 逐列对照）：[docs/口径核对.md](docs/口径核对.md)
 - 三级指标数据状态（138 个独立指标逐条）：[docs/三级指标数据状态.md](docs/三级指标数据状态.md)
@@ -54,7 +55,7 @@
 - **加权全A**：中证全指 000985 日线，tushare 指数日线（2004-12-31 基日起）。12-14 以前 2015 年起取中证指数公司的那份，重叠期收盘逐日全同。
 - **个股**：tushare 全市场日线（不复权收盘、交易所前收盘、成交额、最高价）和每日指标（换手率），2002-01-04 起，沪深 A 股，不含北交所、B 股。除权参考价直接用交易所前收盘（先取整到分）。12-14 以前 2014-04-16 起是腾讯不复权日线 + 除权信息自算复权；对账收盘价、最高价 1,687 万格全同；换手率有 2% 的格子差超过 2%（流通股本口径和变更日不同），全市场合计（Σ成交额 ÷ Σ流通市值）逐日相对差中位数 0.006%、99% 分位 1.8%。
 - **ST 与破净率**：ST 取 tushare 每日 ST 名单（`stock_st`），只记有行情的日子；名单为空的日子由历次更名还原（名称以 ST、*ST、SST、S*ST、PT 开头的区间）。市净率取每日指标的 pb（MRQ）。12-14 以前 2013-11 起用 baostock 的 isST 和市净率，对账 ST 99.9% 一致。实际用的来源写在网站“方法与数据”里。
-- **tushare 没有、仍用原来源的**（用户 12-16 定「全部用 tushare」后只剩这几样）：中证全指滚动市盈率、中证全指股息率（中证指数公司）、10 年国债收益率（东方财富，P1 定的替代源；tushare yc_cb 要单独开通）（`scripts/update_collect.py`，`mstate build` 原样复制）；中证风格指数（中证指数公司，`scripts/fetch_lib.py` 的 csi_style）；用户提供的文件（兴证股债性价比、负向泡沫置信、iFinD 期权 IV）。12-16 起股东增减持明细、期权持仓量、申万行业归属也改用 tushare（见下面「三级指标库」），南向资金随 MS-21-02 删除不再取。旧的 `hist/` 补历史（`scripts/fetch_hist.py`、`build_hist.py`）换源后不再需要，`mstate/data.py` 读旧目录时仍认。
+- **tushare 没有、仍用原来源的**（用户 12-16 定「全部用 tushare」后只剩这几样）：中证全指滚动市盈率、中证全指股息率（中证指数公司）、10 年国债收益率（东方财富，P1 定的替代源；tushare yc_cb 要单独开通）（`scripts/fetch_supp.py`，`mstate build` 原样复制）；中证风格指数（中证指数公司，`scripts/fetch_lib.py` 的 csi_style）；用户提供的文件（兴证股债性价比、负向泡沫置信、iFinD 期权 IV）。12-16 起股东增减持明细、期权持仓量、申万行业归属也改用 tushare（见下面「三级指标库」），南向资金随 MS-21-02 删除不再取。旧的 `hist/` 补历史（`scripts/fetch_hist.py`、`build_hist.py`）换源后不再需要，`mstate/data.py` 读旧目录时仍认。
 - **全A PE（MS-27-01）**：用三级指标库按 P0-1 由 tushare 个股总市值和归母净利润算的值（2026-12-09 起；此前用中证全指官方滚动市盈率代替）。
 - **国家队 ETF 份额（OS-07-01、OS-08-01）**：用三级指标库的 tushare 10 只 ETF 全部历史份额（2026-12-09 起；此前只有上交所 7 只，深交所 3 只没有历史）。
 - **期权 IV（MS-15-01、02、04）**：用户 2026-12-09 要求接进温度分（12-02 曾定先不用），数据是三级指标库的 30 日平值 IV（用户提供的 iFinD 合约级 IV，按 P0-1 插值；iFinD 文件以后的日子接 tushare 期权收盘价反推，见下面「三级指标库」的期权 IV 一条）。
@@ -81,8 +82,8 @@
     - 深交所 ETF 份额与深交所公布值逐只核对：tushare 精确到 1 份、深交所精确到 100 份，按 100 份容差全部一致。tushare 2025-07-08 的深交所 ETF 份额原样照抄了 07-07；12-15 以前有深交所数据可对照的 22 只按深交所修正，12-16 起不再修正（用户 12-16 定「全部用 tushare」），这一天的份额变化并进下一个交易日。
     - 申万行业归属（全A PE/PB 不含金融 MS-27-03/04、行业贡献 MS-35-06～08）12-16 起用 tushare `index_member_all`（申万 2021 版，含已调出的历史记录和纳入日期；以前用申万官网的行业归属历史）：某天的行业取纳入日不晚于这天的最后一条记录；早于个股第一条记录的日子沿用第一条（我定 12-16）。与旧做法 2023 年起 99.6% 一致；更早的年份差得多（2005 年约 67% 一致），因为旧做法把个股最早的 2021 版行业往前沿用，tushare 记录了申万按 2021 版回溯的历次行业变更（如借壳后换行业）。申万一级日线 12-16 起不再用申万官网日报补缺口（换源后一格没补过）。
   - **期权 IV**（MS-15-01、02、04，OS-14-01）：用户提供的 iFinD 合约级日频 IV（由期权收盘价反推），按 P0-1 插值成 30 日平值 IV，剔除非标准合约。2015-02～2021-06 与上交所公布的 IV 对比：50ETF 相关系数 0.999、差值中位数 −0.19 个百分点；300ETF 相关系数 0.985。原始文件不在仓库里。
-    - iFinD 文件以后的日子（文件到 2026-12-07；用户 2026-12-14 定「这 4 天用 tushare 反推」，这四个指标因此标「替代口径」）：`scripts/build_iv_ts.py --qe <qe 目录> --end <截止日> --check-from 2024-01-01` 用 tushare 期权日线收盘价反推合约 IV（Black-Scholes 欧式，不计分红，r 取当日 Shibor 3 个月，期限按自然日 / 365），写 `<qe 目录>/data/iv-ts/`，指标库只取 iFinD 最后一天以后的日子。
-    - 合约条款用 iFinD 的：tushare 合约表只有一份当前值，而且 2026-12-02 50ETF 除息后，12 月有 20 个合约 iFinD 已记为调整后的「…2947A」（行权价 2.947、非标准），tushare 合约表仍是「…3000」（3.00、标准）。所以 iFinD 里有的合约用 iFinD 最后一天的行权价和标准标记，没有的（接缝后新挂牌）才用 tushare 合约表；接缝以后标的 ETF 再除息，脚本就停下。
+    - iFinD 文件以后的日子（文件到 2026-12-07；用户 2026-12-14 定「这 4 天用 tushare 反推」，这四个指标因此标「替代口径」）：`scripts/build_iv_ts.py --extra <数据根目录> --end <截止日> --check-from 2024-01-01` 用 tushare 期权日线收盘价反推合约 IV（Black-Scholes 欧式，不计分红，r 取当日 Shibor 3 个月，期限按自然日 / 365），写 `<数据根目录>/iv-ts/`，指标库只取 iFinD 最后一天以后的日子。
+    - 合约条款用 iFinD 的：tushare 合约表只有一份当前值，而且 2026-12-02 50ETF 除息后，12 月有 20 个合约 iFinD 已记为调整后的「…2947A」（行权价 2.947、非标准），tushare 合约表仍是「…3000」（3.00、标准）。所以 iFinD 里有的合约用 iFinD 最后一天的行权价和标准标记，没有的（接缝后新挂牌）才用 tushare 合约表。接缝以后标的 ETF 再除息时自动处理（2026-12-22 起，以前会停下）：除息前挂牌的合约已被调整，不再用；除息日（含）以后挂牌的是标准合约，用 tushare 合约表；已经算过的日子沿用当时存下的条款。这条规则和 iFinD 的标准合约标记比过：2022 年起 15 次除息、427,572 行，0 处不一致。
     - 与 iFinD 重叠期（2024-01-02～2026-12-07，709 天）按同一套 iv30 比：tushare 反推的 30 日平值 IV 差值中位数 50ETF +0.31、300ETF +0.30、500ETF +0.39 个百分点，相关系数 0.959 / 0.963 / 0.943，95% 的日子差在 3.6 / 3.2 / 5.3 个百分点以内。iFinD 有新的一期时，照旧转存成 `qe/data/iv-user/user_contracts.parquet`，再重跑这一步，接缝自动后移。
 - 估值的落地口径（`mstate/lib/valuation.py` 开头有全文）：财报从首次公告日起可用；归母净利润 TTM = 最新报告期累计 + 上年年报 − 上年同期累计；亏损公司计入。核对：抽 6 个日子，97%～99.5% 的个股 TTM 净利润与 tushare 滚动市盈率反推的值相差不到 1%。
 - **风格板块（MS-35-02、MS-35-11）**：P0-1 12-15 版（用户 12-15 定）把 6 个板块定义为申万一级行业指数（2021 版）按前一日流通市值加权拼成：Y_{j,t} = Y_{j,t−1} × (1 + Σ ω_{s,t−1} × (S_{s,t}/S_{s,t−1} − 1))，ω 是板块内各行业前一日流通市值占比（取 tushare 申万一级日线里指数自身的流通市值 float_mv；12-15 试过 MS-35-06 那种个股流通市值加总，国有大股东持股多的周期、金融地产与官网日收益相关只有约 0.985，不用）。31 个行业的归属写在 `mstate/lib/compute.py` 的 `SW_BOARDS`（按申万大类风格成分股的多数所在板块）。原来用的申万大类风格指数 801271～801276 tushare 没有行情、申万官网 2022-12 起且缺 116 天，不再采集。tushare 申万一级日线 2014-02-21 起 31 个才齐，所以这两个指标从 2014 年 3 月起有读数；板块日收益存在 `lib_values.parquet` 的 `SWB_*` 列。与官网大类风格指数对照见 `qe/_jobs/20261215-06-p01-dashboard/`。
@@ -93,17 +94,19 @@
 
 ## 更新到最新数据
 
+每个交易日晚上由 `python -m ops daily` 自动更新：采集、计算、检查、提交、推送，见 [DEPLOY.md](DEPLOY.md)（2026-12-22 起）。下面是其中「采集和计算」这一段，也可以单独运行。
+
 一条命令（用户 2026-12-14 要求：采集换成 tushare；平时只算新增的几天，不每次从 2002 年整段重算）：
 
 ```
-python -X utf8 scripts/update.py --log <本次日志目录> [--end YYYYMMDD] [--supp-tasks <旧系统 v0.3 目录>] [--full] [--docs <网站目录>]
+python -X utf8 scripts/update.py --log <本次日志目录> [--end YYYYMMDD] [--full] [--docs <网站目录>]
 ```
 
 目录由环境变量 `ASHARE_DATA_DIR`（指到 `qe/data`）推出：原始层 `p2-raw/`、工作数据 `a-share-market-state-ts/`、补充来源 `a-share-market-state/`；也可以用 `--raw`、`--data`、`--supp`、`--extra` 逐个给。token 用环境变量 `TUSHARE_TOKEN`，或 `--token-file`。步骤如下，任一步失败就停：
 
 1. **collect**（skill `ashare-timing-collect`）：tushare 原始层增量采集，每个数据集从已存最后一天往前回取 5 个交易日，回取的日子与已存的逐值比，不同的记修订日志；取完做完整性校验，不通过（退出码 2）就停，不往下算。
-2. **supp**（给了 `--supp-tasks` 才跑）：tushare 没有的补充来源，调旧采集任务 `scripts/update_collect.py`。12-16 起只跑 tushare 没有的 3 个（见 `scripts/update.py` 的 `SUPP_TASKS`）：中证全指滚动市盈率（只取 000985）、中证全指股息率、10 年国债收益率（南向资金随 MS-21-02 删除、增减持明细改用 tushare，12-16 起不再取；新发基金随 MS-20-01 删除不再取）。其余旧任务（另外 17 个中证指数、腾讯日线、新浪期指、交易所期权统计、北向、乐咕乐股）写出的文件看板不读，不再每天取，补充来源里留着它们最后一次的数。
-3. **iv**：iFinD 文件以后的日子用 tushare 期权收盘价反推 IV（`scripts/build_iv_ts.py`，只读原始层），见上面「三级指标库」的期权 IV 一条。接缝以后标的 ETF 又除息时会停下，要先请用户更新 iFinD 文件。
+2. **supp**：tushare 没有的补充来源，`scripts/fetch_supp.py`（2026-12-22 从旧系统 v0.3 搬进仓库，写出的文件与旧任务逐值相同；以前要调仓库外的代码）。只有 3 个：中证全指滚动市盈率（只取 000985）、中证全指股息率、10 年国债收益率（南向资金随 MS-21-02 删除、增减持明细改用 tushare，12-16 起不再取；新发基金随 MS-20-01 删除不再取）。其余旧任务（另外 17 个中证指数、腾讯日线、新浪期指、交易所期权统计、北向、乐咕乐股）写出的文件看板不读，不再每天取，补充来源里留着它们最后一次的数。
+3. **iv**：iFinD 文件以后的日子用 tushare 期权收盘价反推 IV（`scripts/build_iv_ts.py`，只读原始层），见上面「三级指标库」的期权 IV 一条。标的 ETF 除息时自动换用除息后新挂牌的合约。
 4. **build**：原始层 → 工作数据，只重建最后 40 个交易日，接到已存宽表上；重叠段和旧表不同的格子数写进 `build_report.json`。
 5. **libextra**：`scripts/fetch_lib.py` 的 csi_style（中证风格指数，tushare 没有），只补新日子，不覆盖旧的。12-16 起不再跑 opt_sse、opt_szse（交易所期权统计）、sw_clf（申万官网行业归属）、sw_l1（申万一级日报）——改用 tushare（用户 12-16 定）；sw_style 申万大类风格 12-15 起不跑。
 6. **lib**（skill `ashare-timing-compute`）：三级指标库增量——个股面板只读最后 750 个交易日，倒数 250 行起替换已存结果；分位和历史证据按整段重算。两端分档的 bootstrap 检验（及据此的多重检验校正、星级）距上次超过 7 天才重做（用户 12-14 定「便宜的每天算，p 值每周算」），网页上写「统计截至」。
@@ -139,11 +142,11 @@ export ASHARE_DATA_DIR=<qe 目录>/data TUSHARE_TOKEN=<token>
 .venv/bin/python -m mstate build --raw $ASHARE_DATA_DIR/p2-raw/tushare --out $ASHARE_DATA_DIR/a-share-market-state-ts --supp $ASHARE_DATA_DIR/a-share-market-state --full
 .venv/bin/python -m mstate lib --data $ASHARE_DATA_DIR/a-share-market-state-ts --extra $ASHARE_DATA_DIR
 .venv/bin/python -m mstate run --data $ASHARE_DATA_DIR/a-share-market-state-ts
-# 以后每天：
-.venv/bin/python -X utf8 scripts/update.py --log <日志目录>
+# 以后每天（采集、计算、检查、提交、推送，见 DEPLOY.md）：
+.venv/bin/python -m ops daily
 ```
 
-三个 skill 在 `skills/`（任务书 P2-2、P3-1、P3-2）：`ashare-timing-collect`（采集）、`ashare-timing-compute`（指标计算）、`ashare-timing-signal`（状态与信号），各自写了步骤、增量规则、常见坑和验收办法。
+四个 skill 在 `skills/`：`ashare-timing-daily`（每天值守自动更新，只看结果），以及任务书 P2-2、P3-1、P3-2 的`ashare-timing-collect`（采集）、`ashare-timing-compute`（指标计算）、`ashare-timing-signal`（状态与信号），各自写了步骤、增量规则、常见坑和验收办法。
 
 `run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`。
 

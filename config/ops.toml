@@ -1,0 +1,30 @@
+# 每日流程（python -m ops）的默认配置。
+# 本机要改的项写进 config/local.toml（同名项以它为准，不进仓库）；环境变量 ASHARE_OPS_LOCAL 可以指定另一份本机配置。
+# 路径都相对仓库根目录，整个文件夹换个位置、换个系统都不用改；也可以写绝对路径。
+
+[paths]
+data = "data"                          # 数据根目录：下面有 p2-raw/、a-share-market-state-ts/、a-share-market-state/ 等
+runtime = "runtime"                    # 日志、状态、备份、临时副本
+token = "secrets/tushare_token.txt"    # 放 tushare token 的文件；有环境变量 TUSHARE_TOKEN 时优先用环境变量
+
+[schedule]                             # 都是北京时间，只在周一到周五触发
+ready = "18:00"                        # 过了这个时刻才把当天当成要更新的交易日
+slots = ["18:30", "19:30", "20:30", "21:30", "22:30"]   # 数据没出齐，下一档再试
+full_days = 7                          # 距上次整段重算满几天，这次就整段重算
+
+[publish]
+branch = "main"
+remote = "origin"
+push = "here"                          # here：提交后由这台机器推送；other：由另一台机器运行 python -m ops push
+site = "https://8scolding8.github.io/a-share-market-state/"
+mirror_branches = []                   # 提交后一起快进的本地分支（原来指向同一个提交的才动）
+
+[checks]
+max_changed_states = 3                 # 旧日子的市场状态改了超过这么多天，不发布，转人看
+max_lost_codes = 3                     # 最后一天有读数的指标比上次少超过这么多个，不发布
+min_size_ratio = 0.8                   # 网站文件缩小到原来的这个比例以下，不发布
+test_jobs = 3                          # 测试分几份同时跑（一份约占 4 GB 内存，内存小的机器改成 1）
+
+[disk]
+stop_gb = 10                           # 数据所在磁盘的可用空间低于这么多 GB 就不跑
+keep_runs = 3                          # 保留最近几次运行的日志和备份

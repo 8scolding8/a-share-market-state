@@ -8,3 +8,7 @@ derived/
 .claude/
 review/
 .impeccable/
+/runtime/
+/secrets/
+/config/local.toml
+.fuse_hidden*

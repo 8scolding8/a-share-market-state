@@ -16,7 +16,7 @@ pd.set_option("compute.use_numexpr", False)
 
 
 def _log(msg):
-    print(time.strftime("%H:%M:%S"), msg, flush=True)
+    print(time.strftime("%H:%M:%S", time.gmtime(time.time() + 8 * 3600)), msg, flush=True)     # 北京时间，不看机器的时区设置
 
 
 class Collector:
@@ -28,7 +28,7 @@ class Collector:
         self.store = RawStore(self.root, self.logdir)
         self.ts = ts
         self.refetch = refetch
-        self.today = today or dt.date.today()
+        self.today = today or dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()      # 北京时间的今天
         self.stats: list[dict] = []
         self.fails: list[dict] = []
         self.cal: list[str] = []

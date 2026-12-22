@@ -73,7 +73,7 @@ web
 ## Operating Context
 
 - **数据**
-  - 一次性快照：数据截至 2026-12-01，不做每日更新。
+  - 每个交易日晚上自动更新（2026-12-22 起，流程见 DEPLOY.md）；低频信号页是研究快照，不跟着更新。
   - 页面由 `python -m mstate run` / `python -m mstate site` 生成为静态页，发布在 GitHub Pages（main 分支的 `/docs`）。
 - **相关文档**：经理会对照这几份读：
   - 《A股全市场状态全覆盖方案》v3.1；

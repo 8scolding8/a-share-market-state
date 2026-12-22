@@ -67,3 +67,33 @@ def test_bridge_iv_source_names_the_seam(tmp_path):
     bridge.from_lib(pd.DataFrame(index=idx), tmp_path, info)
     assert "（到 2026-12-07）" in info["iv_source"] and "2026-12-08 起用 tushare 期权日线收盘价反推" in info["iv_source"]
     assert bridge.iv_is_substitute(info)   # 网站在 IV 项上标「替代口径」
+
+
+def test_post_terms_after_exdiv():
+    """接缝（12-07）以后 1-19 除息：除息前挂牌的合约从 1-19 起不用；1-19 起挂牌的用合约表；已算过的日子沿用存下的条款。"""
+    m = _build_module()
+    day = pd.to_datetime
+    d = pd.DataFrame({
+        "ts_code": ["老", "老", "中", "中", "新"], "under": "510300",
+        "date": day(["2027-01-15", "2027-01-19", "2027-01-15", "2027-01-19", "2027-01-19"]),
+        "list_date": day(["2026-11-02", "2026-11-02", "2026-12-24", "2026-12-24", "2027-01-19"]),
+        "exercise_price": [3.947, 3.947, 4.046, 4.046, 4.0],                 # 除息后合约表里的行权价已经改过
+        "std": [False, False, False, False, True], "name": ["老A", "老A", "中A", "中A", "新"]})
+    t_last = pd.DataFrame({"ts_code": ["老"], "k_if": [4.0], "std_if": [True], "name_if": ["老"]})
+    ex = {"510300": pd.DatetimeIndex(["2027-01-19"])}
+    prev = pd.DataFrame({"date": day(["2027-01-15"]), "code": ["中"], "strike": [4.1], "std": [True], "name": ["中"]})
+    x, st = m.post_terms(d, t_last, ex, prev)
+    got = {(c, str(t.date())): (k, s) for c, t, k, s in zip(x["ts_code"], x["date"], x["exercise_price"], x["std"])}
+    assert got[("老", "2027-01-15")] == (4.0, True)                          # 除息前：iFinD 的条款
+    assert got[("中", "2027-01-15")] == (4.1, True)                          # 除息前：上次存下的条款，不用改过的合约表
+    assert not got[("老", "2027-01-19")][1] and not got[("中", "2027-01-19")][1]
+    assert got[("新", "2027-01-19")] == (4.0, True)
+    assert st["post_seam_rows_adjusted_dropped"] == 2 and st["post_seam_rows_with_stored_terms"] == 1
+    x0, st0 = m.post_terms(d.iloc[[0, 2]], t_last, {"510300": pd.DatetimeIndex([])}, None)      # 没除息：和以前一样
+    assert x0["exercise_price"].tolist() == [4.0, 4.046] and st0["post_seam_rows_adjusted_dropped"] == 0
+
+
+def test_exdiv_days_from_previous_close():
+    m = _build_module()
+    f = pd.DataFrame({"close": [4.0, 4.1, 4.0], "pre_close": [3.9, 4.0, 4.05]}, index=pd.to_datetime(["2027-01-15", "2027-01-18", "2027-01-19"]))
+    assert [str(x.date()) for x in m.exdiv_days(f)] == ["2027-01-19"]

@@ -22,7 +22,7 @@ from .config import ROOT, load_params
 
 
 def _log(msg):
-    print(time.strftime("%H:%M:%S"), msg, flush=True)
+    print(time.strftime("%H:%M:%S", time.gmtime(time.time() + 8 * 3600)), msg, flush=True)     # 北京时间，不看机器的时区设置
 
 
 def cmd_run(a):

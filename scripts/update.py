@@ -2,7 +2,7 @@
 
 顺序（任一步失败就停，后面不跑）：
   1. collect  tushare 原始层增量采集 + 完整性校验（ashare-timing-collect）；校验不通过退出码 2，停下
-  2. supp     可选：tushare 没有的补充来源（中证全指 PE、中证全指股息率、10 年国债），调旧采集任务（--supp-tasks）
+  2. supp     tushare 没有的补充来源（中证全指 PE、中证全指股息率、10 年国债），scripts/fetch_supp.py；--skip-supp 跳过
   3. iv       期权 IV：iFinD 文件以后的日子用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
   4. build    原始层 → 工作数据（默认只重建最后 40 个交易日）
   5. libextra 指标库要的、tushare 没有的公开数据（scripts/fetch_lib.py：12-16 起只剩中证风格指数；--skip-libextra 跳过）
@@ -19,6 +19,8 @@ token：环境变量 TUSHARE_TOKEN（或 --token-file，交给 collect）。
 
 用法（在仓库根目录）：
   python -X utf8 scripts/update.py --log <本次日志目录> [--end YYYYMMDD] [--full] [--skip-collect] [--docs <网站目录>]
+每天自动更新、检查、提交、推送用 `python -m ops daily`（见 DEPLOY.md），它会调这个脚本。
+日期和打印的时间按北京时间，不看机器的时区设置。
 每步的输出写到 <日志目录>/<步骤>.log，耗时和退出码（Windows 上另有每步进程的内存峰值、CPU 时间）写到 <日志目录>/update.json，
 并追加一行到 <工作数据>/derived/update_log.jsonl。
 """
@@ -34,18 +36,10 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# 旧采集任务里 tushare 没有、仍要从原来源取的（P1 第二版结论 + 12-14 换源对账）。
-# 12-15 提速只留看板读得到的（mstate 里 series_pit / series_raw / bars 的全部调用逐个对过）：
-#   csi_pe        中证全指滚动市盈率（MS-29-01 股债利差、PE_CSI）；同时更新旧任务交易日历用的 bars/000985，必须排第一
+# tushare 没有、仍要从原来源取的（P1 第二版结论 + 12-14 换源对账 + 用户 12-16 定「全部用 tushare」），做法见 scripts/fetch_supp.py：
+#   csi_pe        中证全指滚动市盈率（MS-29-01 股债利差、PE_CSI）和 000985 日线
 #   csindex_value 中证全指股息率（MS-32-01 的退路；接口只给最近 20 天，断几天就补不回来，所以每天取）
 #   bond_yields   10 年国债（MS-29-01、MS-32-01；tushare yc_cb 要单独开通，P1 定用东方财富）
-# 12-16 起不再跑（用户 12-16 定「全部用 tushare」，看板删掉 P0-1 最新版没有的指标）：
-#   hsgt_south（南向 MS-21-02，P0-1 12-16 版删除）；insider（增减持 MS-23-01 改由 build 读 tushare stk_holdertrade）
-# 不再每天跑：csindex_indices 的其余 17 个指数、tx_indices（腾讯日线）、futures（新浪期指）、sse_options（交易所期权统计）
-# ——看板这几样都改读 tushare 原始层或 scripts/fetch_lib.py，补充来源里的旧文件没人读；
-# hsgt 的北向（2024-08-16 停更）；legulegu（12-08 起报错，它的序列只是退路，看板读数不用）；
-# new_funds（新发基金 MS-20-01，P0-1 12-15 版删除，用户 12-15 定）。
-SUPP_TASKS = ["csi_pe", "csindex_value", "bond_yields"]
 # scripts/fetch_lib.py 里 tushare 没有的（hs300、cffex 12-14 起由原始层的 index_weight、fut_daily 提供，不再跑；
 # sw_style 申万大类风格 12-15 起不再跑：MS-35-02/11 改由申万一级行业拼板块，用户 12-15 定；
 # opt_sse、opt_szse 交易所期权统计和 sw_clf 申万官网行业归属 12-16 起不再跑：持仓量 PCR 改用 tushare opt_daily、
@@ -54,6 +48,12 @@ LIBEXTRA_STAGES = ["csi_style"]
 # 申万一级日报（申万官网，约 230 秒）只用来补 tushare sw_daily 的缺口，12-14 换源后一格都没补（lib_meta.json 的 sw_l1_fill）；
 # 12-15 起只在 --full 时跑，12-16 起不再跑（用户 12-16 定「全部用 tushare」；补充数据目录里的旧文件留着，仍是 0 格）
 LIBEXTRA_FULL_ONLY: list[str] = []
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)     # Windows 计划任务在后台跑时不弹黑窗口；其他系统为 0
+BJ = dt.timezone(dt.timedelta(hours=8))
+
+
+def bj_now() -> dt.datetime:
+    return dt.datetime.now(BJ)
 
 
 def _usage(p: subprocess.Popen) -> dict:
@@ -89,13 +89,13 @@ def _usage(p: subprocess.Popen) -> dict:
 def _step(name: str, cmd: list[str], logdir: Path, env: dict, rec: list) -> int:
     t0 = time.time()
     with (logdir / f"{name}.log").open("w", encoding="utf-8") as fh:
-        p = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=fh, stderr=subprocess.STDOUT)
+        p = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
         p.wait()
     secs = round(time.time() - t0, 1)
     u = _usage(p)
     rec.append({"step": name, "exit": p.returncode, "secs": secs, **u})
     res = f"，内存峰值 {u['peak_mb']:,} MB、CPU {u['cpu_s']} 秒" if "peak_mb" in u and "cpu_s" in u else ""
-    print(f"{time.strftime('%H:%M:%S')} {name}: 退出码 {p.returncode}，{secs} 秒{res}（日志 {logdir / (name + '.log')}）", flush=True)
+    print(f"{bj_now():%H:%M:%S} {name}: 退出码 {p.returncode}，{secs} 秒{res}（日志 {logdir / (name + '.log')}）", flush=True)
     return p.returncode
 
 
@@ -121,7 +121,7 @@ def main() -> int:
     ap.add_argument("--full", action="store_true", help="build、lib、run 都整段重算")
     ap.add_argument("--skip-collect", action="store_true", help="不采集，直接用原始层现有的数")
     ap.add_argument("--skip-libextra", action="store_true", help="不跑 fetch_lib（中证风格指数）")
-    ap.add_argument("--supp-tasks", nargs="?", const="default", help="先跑旧采集任务更新补充来源；给旧系统 v0.3 目录（环境变量 ASHARE_V03_DIR 也行）")
+    ap.add_argument("--skip-supp", action="store_true", help="不更新补充来源（中证全指 PE、股息率、10 年国债）")
     ap.add_argument("--raw")
     ap.add_argument("--data")
     ap.add_argument("--supp")
@@ -147,7 +147,7 @@ def main() -> int:
     rec: list[dict] = []
     t0 = time.time()
     lf = _last_full(data)
-    if not a.full and lf and (dt.date.today() - dt.date.fromisoformat(lf)).days > 7:
+    if not a.full and lf and (bj_now().date() - dt.date.fromisoformat(lf)).days > 7:
         print(f"提醒：上次整段重算是 {lf}，超过 7 天了，这周找时间跑一次 --full。", flush=True)
 
     end = a.end
@@ -160,14 +160,11 @@ def main() -> int:
         if _step("collect", cmd, logdir, env, rec) != 0:
             return _finish(logdir, data, rec, t0, a.full, False, "采集失败或完整性校验不通过，看 collect/report.json")
         end = end or json.loads((logdir / "collect" / "report.json").read_text(encoding="utf-8"))["end"]
-    if a.supp_tasks:
-        v03 = a.supp_tasks if a.supp_tasks != "default" else os.environ.get("ASHARE_V03_DIR")
-        if not v03:
-            return _finish(logdir, data, rec, t0, a.full, False, "--supp-tasks 要给旧系统 v0.3 目录（或设 ASHARE_V03_DIR）")
+    if not a.skip_supp:
         if not end:
-            return _finish(logdir, data, rec, t0, a.full, False, "--supp-tasks 需要截止日：给 --end，或先采集")
+            return _finish(logdir, data, rec, t0, a.full, False, "supp 需要截止日：给 --end，或先采集")
         cut = f"{end[:4]}-{end[4:6]}-{end[6:]}"
-        if _step("supp", py + ["-I", str(REPO / "scripts" / "update_collect.py"), str(supp), v03, cut] + SUPP_TASKS, logdir, env, rec) != 0:
+        if _step("supp", py + ["-I", str(REPO / "scripts" / "fetch_supp.py"), "--supp", str(supp), "--end", cut], logdir, env, rec) != 0:
             return _finish(logdir, data, rec, t0, a.full, False, "补充来源采集失败（看 supp.log）")
         bad = []
         for ln in (logdir / "supp.log").read_text(encoding="utf-8", errors="replace").splitlines():
@@ -178,18 +175,18 @@ def main() -> int:
                         bad.append(name)
                 except ValueError:
                     bad.append(name)
-        if bad:   # 单个任务失败 update_collect.py 不改退出码；这里不停，只记下来，对应序列停在旧日子
+        if bad:   # 单个任务失败 fetch_supp.py 不改退出码；这里不停，只记下来，对应序列停在旧日子
             print("提醒：补充来源有任务失败：" + "、".join(bad) + "（看 supp.log）", flush=True)
             rec[-1]["failed_jobs"] = bad
 
     # 期权 IV：用户的 iFinD 文件到哪天用到哪天，之后用 tushare 期权收盘价反推（用户 12-14 定；只读原始层，不联网）
     if (extra / "iv-user" / "user_contracts.parquet").is_file():
-        cmd = py + ["-I", str(REPO / "scripts" / "build_iv_ts.py"), "--qe", str(extra.parent), "--src", str(raw / "tushare"),
+        cmd = py + ["-I", str(REPO / "scripts" / "build_iv_ts.py"), "--extra", str(extra), "--src", str(raw / "tushare"),
                     "--out", str(extra / "iv-ts")]
         if end:
             cmd += ["--end", f"{end[:4]}-{end[4:6]}-{end[6:]}"]
         if _step("iv", cmd, logdir, env, rec) != 0:
-            return _finish(logdir, data, rec, t0, a.full, False, "IV 反推停下（接缝以后 ETF 又除息了？看 iv.log），先请用户更新 iFinD 文件")
+            return _finish(logdir, data, rec, t0, a.full, False, "IV 反推失败（看 iv.log）")
 
     cmd = py + ["-m", "mstate", "build", "--raw", str(raw / "tushare"), "--out", str(data), "--supp", str(supp)]
     if end:
@@ -199,7 +196,7 @@ def main() -> int:
     if _step("build", cmd, logdir, env, rec) != 0:
         return _finish(logdir, data, rec, t0, a.full, False, "build 失败")
 
-    # 指标库要的、tushare 没有的公开数据（交易所期权统计、中证风格指数、申万行业归属）；只补新日子，不覆盖旧的
+    # 指标库要的、tushare 没有的公开数据（12-16 起只剩中证风格指数）；只补新日子，不覆盖旧的
     if not a.skip_libextra:
         if not end:
             return _finish(logdir, data, rec, t0, a.full, False, "libextra 需要截止日：给 --end，或先采集")
@@ -231,7 +228,7 @@ def main() -> int:
 
 
 def _finish(logdir: Path, data: Path, rec: list, t0: float, full: bool, ok: bool, msg: str, end: str | None = None) -> int:
-    out = {"date": dt.date.today().isoformat(), "end": end, "full": full, "ok": ok, "msg": msg,
+    out = {"date": bj_now().date().isoformat(), "end": end, "full": full, "ok": ok, "msg": msg,
            "secs": round(time.time() - t0, 1), "steps": rec}
     (logdir / "update.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     if (data / "derived").is_dir():

@@ -221,7 +221,7 @@ TEMPLATE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#071420">
-<meta name="description" content="按方案 v3.1 计算的 A股全市场 3×3 状态（趋势 × 温度），数据截至 {{ASOF}} 的一次性快照。">
+<meta name="description" content="按方案 v3.1 计算的 A股全市场 3×3 状态（趋势 × 温度），数据截至 {{ASOF}}，每个交易日晚上自动更新。">
 <title>A股全市场状态 · {{ASOF}}</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%2305101a%27/%3E%3Cpath d=%27M3 3h10v10H3zM3 6.33h10M3 9.67h10M6.33 3v10M9.67 3v10%27 fill=%27none%27 stroke=%27%2338bdf8%27 stroke-width=%271.2%27/%3E%3C/svg%3E">
 <link rel="preload" href="vendor/fonts/oxanium-latin-wght-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
@@ -238,12 +238,12 @@ TEMPLATE = """<!doctype html>
     <nav aria-label="视图">{{NAV}}</nav>
     <a class="side-help" href="#help" data-guide>{{HELP}}<span>怎么看</span><kbd aria-hidden="true">?</kbd></a>
     <div class="side-foot">
-      <p class="sf-snap">{{CAL}}截至 {{ASOF}} · 一次性快照，不自动更新</p>
+      <p class="sf-snap">{{CAL}}截至 {{ASOF}} · 每个交易日晚上自动更新</p>
       <p><a class="lk" href="{{REPO}}">代码与说明{{EXT}}</a></p>
     </div>
   </aside>
   <header class="mtop">
-    <div class="mtop-r"><h1 class="mtop-b">{{MX}}<b>A股全市场状态</b></h1><span class="mtop-d">截至 {{ASOF}} · 快照</span></div>
+    <div class="mtop-r"><h1 class="mtop-b">{{MX}}<b>A股全市场状态</b></h1><span class="mtop-d">截至 {{ASOF}}</span></div>
     {{NOW_M}}
     <a class="mtop-help" href="#help" data-guide aria-label="怎么看">{{HELP}}</a>
   </header>

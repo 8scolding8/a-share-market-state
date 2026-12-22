@@ -12,13 +12,16 @@ iFinD 到哪天就用到哪天，之后的日子用 tushare 期权收盘价自�
 12 月的 20 个合约 iFinD 已记为调整后的「…2947A」、行权价 2.947，tushare 合约表仍是「…3000」、3.00、标准合约）。
 所以 iFinD 里有的合约一律用 iFinD 的条款：接缝以前用当天的，接缝以后用 iFinD 最后一天的；iFinD 里没有的
 （接缝以后新挂牌的）才用 tushare 合约表。条款改用 iFinD 的合约记在 info 的 terms_from_ifind。
-接缝检查（不过就停下）：接缝以后三只 ETF 不能再除息（前收盘 ≠ 上一日收盘就算除息）——除息会再调整合约，
-iFinD 最后一天的条款就不再适用。
+接缝以后 ETF 又除息（前收盘 ≠ 上一日收盘就算除息）时自动处理，不再停下等新的 iFinD 文件（12-22 起，每日自动更新要用）：
+除息日（含）以后才挂牌的合约是标准合约，用 tushare 合约表的条款；除息前挂牌、除息后还在交易的合约已被调整，不用。
+这条规则与 iFinD 的「标准合约」标记比过：2022 年起三只 ETF 共 15 次除息、427,572 行，0 处不一致（12-22）。
+除息会改合约表里的行权价，所以已经算过的日子沿用上次结果里存下的条款（<out>/ts_contracts.parquet），不用除息后的合约表回头重算。
+接缝检查（不过就停下）：iFinD 最后一天两边要有共同的合约。
 --check-from 给了时，另把这一天起到接缝的重叠期也反推一遍，按看板同一套 iv30 与 iFinD 比（写进 info）。
 
 输出：<out>/ts_contracts.parquet（只含接缝以后的日子，列同 user_contracts：date under code name cp strike exp close iv std）
      <out>/ts_contracts_info.json（来源、做法、接缝、检查结果）
-用法：python -I -X utf8 scripts/build_iv_ts.py --qe <qe 目录> [--end YYYY-MM-DD] [--check-from 2024-01-01]
+用法：python -I -X utf8 scripts/build_iv_ts.py --extra <数据根目录> [--end YYYY-MM-DD] [--check-from 2024-01-01]
 """
 from __future__ import annotations
 
@@ -66,10 +69,52 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def contracts(src: Path, since: pd.Timestamp, end: pd.Timestamp, terms: pd.DataFrame,
-              seam: pd.Timestamp) -> tuple[pd.DataFrame, list[Path], dict]:
+def exdiv_days(fund: pd.DataFrame) -> pd.DatetimeIndex:
+    """除息日：前收盘 ≠ 上一日收盘的交易日。fund 以日期为索引（升序），含 close、pre_close。"""
+    gap = (fund["pre_close"] - fund["close"].shift(1)).abs()
+    return pd.DatetimeIndex(gap.index[gap > 1e-6])
+
+
+def post_terms(d: pd.DataFrame, t_last: pd.DataFrame, ex: dict[str, pd.DatetimeIndex],
+               prev: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    """接缝以后各行用哪份合约条款（行权价、是否标准、简称）。
+    d：ts_code, date, under, list_date, exercise_price, std, name（后三列是 tushare 合约表现在的值）；
+    t_last：iFinD 最后一天的条款（ts_code, k_if, std_if, name_if）；ex：各标的接缝以后的除息日；
+    prev：上次结果里的条款（date, code, strike, std, name），没有就是第一次算。
+    优先顺序：① 接缝后已除息、合约在除息日以前挂牌 → 非标准，不用；② 上次结果里同一天同一合约的条款；
+    ③ 该标的接缝后还没除息、iFinD 里有 → iFinD 的；④ tushare 合约表（合约单位 10000 且简称不以 A 结尾算标准）。"""
+    d = d.merge(t_last, on="ts_code", how="left").reset_index(drop=True)
+    e = pd.Series(pd.NaT, index=d.index, dtype="datetime64[ns]")          # 这一天（含）以前最近一次除息
+    for u, days in ex.items():
+        m = (d["under"] == u).to_numpy()
+        if len(days) and m.any():
+            i = days.searchsorted(d.loc[m, "date"].to_numpy(), side="right") - 1
+            e.loc[m] = np.where(i >= 0, days.to_numpy()[np.maximum(i, 0)], np.datetime64("NaT"))
+    adj = e.notna() & ~(d["list_date"] >= e)                              # 没有挂牌日的也按已调整处理
+    if prev is not None and len(prev):
+        q = prev[["date", "code", "strike", "std", "name"]].rename(
+            columns={"code": "ts_code", "strike": "k_pv", "std": "std_pv", "name": "name_pv"})
+        d = d.merge(q.drop_duplicates(["date", "ts_code"], keep="last"), on=["date", "ts_code"], how="left")
+    else:
+        d = d.assign(k_pv=np.nan, std_pv=pd.NA, name_pv=pd.NA)
+    use_pv = ~adj & d["k_pv"].notna()
+    use_if = ~adj & ~use_pv & e.isna() & d["k_if"].notna()
+    diff = use_if & (((d["exercise_price"] - d["k_if"]).abs() > 1e-9) | (d["std"].astype(bool) != d["std_if"].eq(True)))
+    for col, pv, ifd in (("exercise_price", "k_pv", "k_if"), ("std", "std_pv", "std_if"), ("name", "name_pv", "name_if")):
+        d[col] = d[col].astype(object).where(~use_pv, d[pv]).where(~use_if, d[ifd])
+    d["exercise_price"] = d["exercise_price"].astype(float)
+    d["std"] = d["std"].eq(True) & ~adj
+    st = {"post_seam_rows_with_ifind_terms": int(use_if.sum()), "post_seam_rows_with_stored_terms": int(use_pv.sum()),
+          "post_seam_rows_tushare_terms": int((~adj & ~use_pv & ~use_if).sum()), "post_seam_rows_adjusted_dropped": int(adj.sum()),
+          "terms_from_ifind_differ": sorted(d.loc[diff, "ts_code"].unique().tolist())}
+    return d.drop(columns=["k_pv", "std_pv", "name_pv"]), st
+
+
+def contracts(src: Path, since: pd.Timestamp, end: pd.Timestamp, terms: pd.DataFrame, seam: pd.Timestamp,
+              prev: pd.DataFrame | None = None) -> tuple[pd.DataFrame, list[Path], dict]:
     """tushare 上交所三个标的的期权日线 + 合约表 + 标的收盘价 + Shibor 3M，反推 IV。
-    terms：iFinD 的逐日条款（code, date, strike, std, name）；接缝以前按 (code, date) 取，接缝以后按 code 取最后一天的。"""
+    terms：iFinD 的逐日条款（code, date, strike, std, name）；接缝以前按 (code, date) 取，接缝以后见 post_terms。
+    prev：上次的结果（只用其中的条款）。"""
     want = {f"OP{u}.SH": u for u in UNDERS}
     used = [src / "opt_basic" / "opt_basic_SSE.parquet"]
     b = pd.read_parquet(used[0])
@@ -81,34 +126,31 @@ def contracts(src: Path, since: pd.Timestamp, end: pd.Timestamp, terms: pd.DataF
     d = pd.concat([pd.read_parquet(p, columns=["ts_code", "trade_date", "close"]) for p in ps], ignore_index=True)
     d["date"] = pd.to_datetime(d["trade_date"].astype(str))
     d = d[(d["date"] >= since) & (d["date"] <= end)]
-    d = d.merge(b[["ts_code", "under", "name", "call_put", "exercise_price", "maturity_date", "per_unit"]], on="ts_code")
+    d = d.merge(b[["ts_code", "under", "name", "call_put", "exercise_price", "maturity_date", "per_unit", "list_date"]], on="ts_code")
     d["exp"] = pd.to_datetime(d["maturity_date"].astype(str))
+    d["list_date"] = pd.to_datetime(d["list_date"].astype(str), errors="coerce")
     d["std"] = d["per_unit"].eq(10000) & ~d["name"].astype(str).str.endswith("A")
-    # 合约条款：iFinD 有的用 iFinD（接缝前同日、接缝后取最后一天），没有的用 tushare 合约表
-    t = terms.rename(columns={"code": "ts_code", "strike": "k_if", "std": "std_if", "name": "name_if"})
-    pre = d[d["date"] <= seam].merge(t, on=["ts_code", "date"], how="left")
-    t_last = t[t["date"] == seam].drop(columns="date")
-    post = d[d["date"] > seam].merge(t_last, on="ts_code", how="left")
-    d = pd.concat([pre, post], ignore_index=True)
-    has = d["k_if"].notna()
-    diff = has & (((d["exercise_price"] - d["k_if"]).abs() > 1e-9) | (d["std"] != d["std_if"].fillna(False).astype(bool)))
-    tinfo = {"post_seam_rows_with_ifind_terms": int((has & (d["date"] > seam)).sum()),
-             "post_seam_rows_tushare_terms": int((~has & (d["date"] > seam)).sum()),
-             "terms_from_ifind_differ": sorted(d.loc[diff & (d["date"] > seam), "ts_code"].unique().tolist())}
-    d["exercise_price"] = d["k_if"].where(has, d["exercise_price"])
-    d["std"] = d["std_if"].where(has, d["std"]).astype(bool)
-    d["name"] = d["name_if"].where(has, d["name"])
-    spot = {}
+    # 标的收盘价和接缝以后的除息日
+    spot, ex, tinfo = {}, {}, {}
     for u in UNDERS:
         p = src / "fund_daily" / f"{u}_SH.parquet"
         used.append(p)
         x = pd.read_parquet(p, columns=["trade_date", "close", "pre_close"])
         x = x.set_index(pd.to_datetime(x["trade_date"].astype(str))).sort_index()
         spot[u] = x["close"].astype("float64")
-        # 接缝以后有没有除息：前收盘 ≠ 上一日收盘
-        y = x[x.index <= end]
-        gap = (y["pre_close"] - y["close"].shift(1)).abs()
-        tinfo.setdefault("exdiv_after_seam", {})[u] = [str(k.date()) for k in gap[(gap > 1e-6) & (gap.index > seam)].index]
+        days = exdiv_days(x[x.index <= end])
+        ex[u] = days[days > seam]
+        tinfo.setdefault("exdiv_after_seam", {})[u] = [str(k.date()) for k in ex[u]]
+    # 合约条款：接缝以前用 iFinD 同一天的；接缝以后见 post_terms
+    t = terms.rename(columns={"code": "ts_code", "strike": "k_if", "std": "std_if", "name": "name_if"})
+    pre = d[d["date"] <= seam].merge(t, on=["ts_code", "date"], how="left")
+    has = pre["k_if"].notna()
+    pre["exercise_price"] = pre["k_if"].where(has, pre["exercise_price"])
+    pre["std"] = pre["std_if"].where(has, pre["std"]).astype(bool)
+    pre["name"] = pre["name_if"].where(has, pre["name"])
+    post, st = post_terms(d[d["date"] > seam], t[t["date"] == seam].drop(columns="date"), ex, prev)
+    tinfo.update(st)
+    d = pd.concat([x for x in (pre, post) if len(x)], ignore_index=True)
     d["S"] = [spot[u].get(t, np.nan) for u, t in zip(d["under"], d["date"])]
     p = src / "shibor" / "shibor.parquet"
     used.append(p)
@@ -125,35 +167,41 @@ def contracts(src: Path, since: pd.Timestamp, end: pd.Timestamp, terms: pd.DataF
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--qe", required=True)
-    ap.add_argument("--src", default="", help="默认 <qe>/data/p2-raw/tushare")
-    ap.add_argument("--out", default="", help="默认 <qe>/data/iv-ts")
+    ap.add_argument("--extra", default="", help="数据根目录（下面有 iv-user/、p2-raw/）")
+    ap.add_argument("--qe", default="", help="旧写法：数据根目录的上一级（数据根 = <qe>/data）")
+    ap.add_argument("--src", default="", help="默认 <数据根>/p2-raw/tushare")
+    ap.add_argument("--out", default="", help="默认 <数据根>/iv-ts")
     ap.add_argument("--end", default="")
     ap.add_argument("--check-from", default="")
     a = ap.parse_args(argv)
-    qe = Path(a.qe)
-    src = Path(a.src) if a.src else qe / "data" / "p2-raw" / "tushare"
-    out = Path(a.out) if a.out else qe / "data" / "iv-ts"
-    user, uinfo = load_user_contracts(qe / "data")
+    if not a.extra and not a.qe:
+        ap.error("要给 --extra（数据根目录）")
+    root = Path(a.extra) if a.extra else Path(a.qe) / "data"
+    src = Path(a.src) if a.src else root / "p2-raw" / "tushare"
+    out = Path(a.out) if a.out else root / "iv-ts"
+    user, uinfo = load_user_contracts(root)
     if not len(user):
         raise SystemExit("没有用户的 iFinD 合约级 IV 文件，接缝无从谈起")
     seam = pd.Timestamp(uinfo["last"])
     end = pd.Timestamp(a.end) if a.end else pd.Timestamp.max.normalize()
     since = min(pd.Timestamp(a.check_from) if a.check_from else seam, seam)
-    u0 = pd.read_parquet(qe / "data" / "iv-user" / "user_contracts.parquet", columns=["date", "under", "code", "name", "strike", "std", "close"])
+    u0 = pd.read_parquet(root / "iv-user" / "user_contracts.parquet", columns=["date", "under", "code", "name", "strike", "std", "close"])
     u0 = u0[u0["under"].isin(UNDERS) & (u0["date"] >= since) & (u0["date"] <= seam)]
-    x, used, tinfo = contracts(src, since, end, u0[["code", "date", "strike", "std", "name"]], seam)
+    old = out / "ts_contracts.parquet"      # 上次的结果：已经算过的日子沿用当时的合约条款（除息后合约表会变）
+    prev = pd.read_parquet(old, columns=["date", "code", "strike", "std", "name"]) if old.is_file() else None
+    x, used, tinfo = contracts(src, since, end, u0[["code", "date", "strike", "std", "name"]], seam, prev)
     info = {"source": "tushare 期权日线收盘价反推的合约级 IV（替代口径，用户 2026-12-14 定）", "method": METHOD,
-            "terms": "合约条款 iFinD 有的用 iFinD（接缝以后取 iFinD 最后一天的），没有的用 tushare 合约表（合约单位 10000 且简称不以 A 结尾算标准）",
+            "terms": "合约条款 iFinD 有的用 iFinD（接缝以后取 iFinD 最后一天的），没有的用 tushare 合约表（合约单位 10000 且简称不以 A 结尾算标准）；"
+                     "接缝以后 ETF 又除息的，除息前挂牌的合约不再用，只用除息日（含）以后挂牌的",
             "seam_last_user_day": str(seam.date()), "inputs": {p.relative_to(src).as_posix(): _sha(p)[:16] for p in used}}
-    # 接缝检查：接缝以后三只 ETF 没有再除息；顺带记 iFinD 最后一天两边收盘价对得上的比例
+    # 接缝检查：iFinD 最后一天两边要有共同合约；顺带记收盘价对得上的比例
     j = x[x["date"] == seam].merge(u0[u0["date"] == seam][["code", "close"]], on="code", suffixes=("", "_if"))
     tinfo["seam_day_contracts_both"] = int(len(j))
     tinfo["seam_day_close_equal_share"] = round(float(((j["close"] - j["close_if"]).abs() < 1e-6).mean()), 4) if len(j) else None
     info["seam_check"] = tinfo
-    if any(tinfo["exdiv_after_seam"].values()) or not len(j):
+    if not len(j):
         print(json.dumps(info, ensure_ascii=False, indent=1))
-        raise SystemExit("接缝检查没过：接缝以后有 ETF 除息（合约会再调整），或 iFinD 最后一天两边没有共同合约，先核对再接")
+        raise SystemExit("接缝检查没过：iFinD 最后一天两边没有共同合约，先核对再接")
 
     if a.check_from:   # 重叠期按看板 iv30 比：各标的 30 日平值 IV（百分点）
         ov = x[(x["date"] <= seam) & x["std"] & (x["iv"] > 0)].copy()

@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import __doc__ as DOC
+from .settings import load
+
+
+def status(cfg) -> int:
+    t = cfg.runtime / "today.txt"
+    if not t.is_file():
+        print("FLOW HUMAN 还没有跑过每日流程")
+        return 1
+    lines = t.read_text("utf-8").rstrip().splitlines()
+    push = cfg.runtime / "push.json"
+    print("\n".join(lines[:-1]))
+    if push.is_file():
+        p = json.loads(push.read_text("utf-8"))
+        print(f"推送：{p.get('at_bj', '')} {p['commit'][:7]}，线上{'已更新到 ' + p['asof'] if p.get('live') else '没有核对成功' if p.get('live') is False else '没有变化'}")
+    print(lines[-1])
+    return 0 if lines[-1].startswith("FLOW OK") else 3 if lines[-1].startswith("FLOW WAIT") else 1
+
+
+def push(cfg) -> int:
+    from . import daily, repo
+    try:
+        print("FLOW OK " + daily.publish(cfg))
+        return 0
+    except (daily.Human, repo.RepoError) as e:
+        print(f"FLOW HUMAN {e}")
+        return 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m ops", description=DOC, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("daily", help="跑一次每日流程")
+    d.add_argument("--end", help="更新到这个交易日 YYYYMMDD（默认按北京时间自动定）")
+    d.add_argument("--full", action="store_true", help="整段重算")
+    d.add_argument("--force", action="store_true", help="没有新交易日、或同一天失败过也照跑")
+    sub.add_parser("push", help="推送检查通过的提交并核对线上")
+    sub.add_parser("status", help="最近一次的结果")
+    o = sub.add_parser("doctor", help="体检")
+    o.add_argument("--online", action="store_true", help="另外试一次 tushare 接口和 GitHub 权限")
+    t = sub.add_parser("timers", help="装或卸定时器")
+    t.add_argument("action", choices=["install", "status", "remove", "print"])
+    t.add_argument("--role", choices=["daily", "push"], default="daily")
+    k = sub.add_parser("pack", help="打成能搬走的文件夹")
+    k.add_argument("--to", required=True)
+    sub.add_parser("verify", help="按清单核对搬过来的数据")
+    a = ap.parse_args(argv)
+    cfg = load()
+    if a.cmd == "daily":
+        from .daily import main as f
+        return f(cfg, a.end, a.full, a.force)
+    if a.cmd == "push":
+        return push(cfg)
+    if a.cmd == "status":
+        return status(cfg)
+    if a.cmd == "doctor":
+        from .doctor import doctor
+        return doctor(cfg, a.online)
+    if a.cmd == "timers":
+        from .timers import run
+        return run(cfg, a.action, a.role)
+    from . import pack
+    return pack.pack(cfg, Path(a.to)) if a.cmd == "pack" else pack.verify(cfg)
+
+
+if __name__ == "__main__":
+    if sys.stdout is None or sys.stderr is None:          # 计划任务用 pythonw 启动，没有标准输出：写到 runtime/schedule.log（只留最近一次的）
+        log = load().runtime / "schedule.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = io.TextIOWrapper(open(log, "wb", buffering=0), encoding="utf-8", write_through=True)
+    elif os.name == "nt":
+        sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main())
