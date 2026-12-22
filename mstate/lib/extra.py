@@ -11,7 +11,7 @@
   iv-sse/     raw/sse_risk_<年>.parquet（scripts/fetch_iv.py）
   lib-extra/  raw/opt_stats_sse_<年>.parquet、opt_stats_szse_<年>.parquet、cffex_<年>.parquet、csi_style.parquet、
               sw_clf.parquet、sw_l1.parquet、hs300_members.parquet（scripts/fetch_lib.py）。有 p2-raw 时只读 csi_style（中证风格指数，
-              tushare 没有）；其余只在没有 p2-raw 或对账时用。
+              官网没给到的日子用 tushare 补）；其余只在没有 p2-raw 或对账时用。
               sw_style.parquet（申万大类风格）12-15 起不再读：MS-35-02/11 改由申万一级行业拼板块（compute.py 的 SW_BOARDS）
 """
 from __future__ import annotations
@@ -315,12 +315,26 @@ def futures_basis(extra: Path, cal: pd.DatetimeIndex, index_close: dict[str, pd.
 
 # ---------------------------------------------------------------- 风格、行业
 def csi_style(extra: Path) -> pd.DataFrame:
+    """中证风格指数收盘，日期 × 代码。以中证指数公司官网为准；官网当晚还没给到的日子用 tushare 同一只指数的收盘补，
+    官网给了以后自动换回。12-22 晚 18:30 官网的中证红利只到 12-18，8 只风格缺一只，MS-35-09/10 当天就没有读数。
+    12-22 实测：五只指数两边重合的日子最多差 0.01（tushare 四位小数，取两位时的进位），补上再换回，读数基本不变。"""
     p = extra / "lib-extra" / "raw" / "csi_style.parquet"
     if not p.exists():
         return pd.DataFrame()
     x = pd.read_parquet(p)
     x = x.assign(date=pd.to_datetime(x["日期"]), close=_num(x["收盘"]).to_numpy())
-    return x.pivot_table(index="date", columns="code", values="close", aggfunc="last").sort_index()
+    w = x.pivot_table(index="date", columns="code", values="close", aggfunc="last").sort_index()
+    r = p2(extra)
+    for c in w.columns if r is not None else []:
+        q = r / "index_daily" / f"{c}_CSI.parquet"
+        if not q.exists():
+            continue
+        t = pd.read_parquet(q, columns=["trade_date", "close"])
+        t = pd.Series(_num(t["close"]).round(2).to_numpy(), index=pd.to_datetime(t["trade_date"].astype(str), format="%Y%m%d")).dropna()
+        t = t[~t.index.duplicated(keep="last")]
+        w = w.reindex(w.index.union(t.index[t.index > w[c].first_valid_index()]))
+        w[c] = w[c].fillna(t)
+    return w
 
 
 def sw_l1_close(extra: Path) -> pd.DataFrame:

@@ -274,3 +274,23 @@ def test_day_loop_keeps_source_date_column_and_records_failures(tmp_path):
     import json
     done = json.loads((tmp_path / "raw" / "t_done.json").read_text("utf-8"))
     assert len(done["ok"]) == 4 and done["failed"] == ["2024-01-04"]
+
+
+# ---------------------------------------------------------------------- 中证风格指数：官网晚给的日子用 tushare 补
+def test_csi_style_fills_days_the_official_site_has_not_given(tmp_path, monkeypatch):
+    monkeypatch.delenv("MSTATE_OLD_EXTRA", raising=False)
+    raw, ts = tmp_path / "lib-extra" / "raw", tmp_path / "p2-raw" / "tushare"
+    for d in (raw, ts / "trade_cal", ts / "index_daily"):
+        d.mkdir(parents=True)
+    days = ["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22"]
+    rows = [{"日期": d, "code": "932430", "收盘": f"{v}"} for d, v in zip(days, (10.0, 10.1, 10.2, 10.3))]
+    rows += [{"日期": d, "code": "000922", "收盘": f"{v}"} for d, v in zip(days[:2], (20.0, 20.1))]      # 这只官网只给到 12-18
+    pd.DataFrame(rows).to_parquet(raw / "csi_style.parquet", index=False)
+    pd.DataFrame({"ts_code": "000922.CSI", "trade_date": ["20261216", "20261217", "20261218", "20261221", "20261222"],
+                  "close": [19.9, 99.0, 99.0, 20.2049, 20.3051]}).to_parquet(ts / "index_daily" / "000922_CSI.parquet", index=False)
+    w = X.csi_style(tmp_path)
+    assert [str(d.date()) for d in w.index] == days                           # 官网第一天以前的不补
+    assert w["000922"].tolist() == [20.0, 20.1, 20.2, 20.31]                  # 官网有的不动，没有的补上并取两位
+    assert w["932430"].tolist() == [10.0, 10.1, 10.2, 10.3]                   # tushare 没有这只的文件：照旧
+    monkeypatch.setenv("MSTATE_OLD_EXTRA", "1")
+    assert X.csi_style(tmp_path)["000922"].isna().sum() == 2                  # 对账用的旧读法不补
