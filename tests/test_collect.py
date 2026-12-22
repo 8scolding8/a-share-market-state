@@ -2,6 +2,7 @@
 import json
 
 import pandas as pd
+import pytest
 
 from mstate.collect.runner import Collector
 from mstate.collect.specs import SPECS
@@ -125,3 +126,18 @@ def test_core_check_that_crashes_is_a_failure(tmp_path):
     (tmp_path / "daily").mkdir()
     pd.DataFrame({"ts_code": "1", "trade_date": days, "close": 1.0}).to_parquet(tmp_path / "daily" / "daily_2026.parquet")
     assert [c["level"] for c in check_all(tmp_path, days, days[-1], [x for x in SPECS if x.name == "daily"])] == ["FAIL"]
+
+
+@pytest.mark.parametrize("n, level", [(1000, "OK"), (980, "OK"), (960, "WARN"), (700, "FAIL")])
+def test_partly_published_day_is_noticed(tmp_path, n, level):
+    """个股日线当天只出了一部分：少 3% 以上就要看得出来。"""
+    from mstate.collect.checks import check_by_day
+    from mstate.collect.specs import SPECS
+    days = [d.strftime("%Y%m%d") for d in pd.bdate_range("2026-11-02", "2026-12-21")]
+    rows = pd.concat([pd.DataFrame({"ts_code": [f"{i:06d}.SZ" for i in range(k)], "trade_date": d}) for d, k in zip(days, [1000] * (len(days) - 1) + [n])])
+    for i, c in enumerate(("open", "high", "low", "close", "vol", "amount")):
+        rows[c] = [j % 97 + i + 1.0 for j in range(len(rows))]
+    (tmp_path / "daily").mkdir()
+    rows.to_parquet(tmp_path / "daily" / "daily_2026.parquet")
+    got = check_by_day(tmp_path, days, days[-1], next(x for x in SPECS if x.name == "daily"))
+    assert [c["level"] for c in got] == [level] and (level == "OK" or days[-1] in got[0]["detail"]["days"])

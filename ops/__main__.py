@@ -47,6 +47,10 @@ def status(cfg) -> int:
     late = None if lines[-1].startswith("FLOW HUMAN") else f"推送没成功：{err.read_text('utf-8').strip()}" if err.is_file() else behind(cfg)
     if late:
         lines[-1] = f"FLOW HUMAN {late}"
+    elif lines[-1].endswith("等另一台机器推送") or "等另一台机器推送；" in lines[-1]:        # 那台机器已经推完了，就照实说
+        p = json.loads(push.read_text("utf-8")) if push.is_file() else {}
+        if p.get("live") and p.get("asof", "") >= lines[-1][len("FLOW OK 数据到 "):][:10]:
+            lines[-1] = f"FLOW OK 数据到 {p['asof']}，已推送，线上网站已更新"
     print(lines[-1])
     return 0 if lines[-1].startswith("FLOW OK") else 3 if lines[-1].startswith("FLOW WAIT") else 1
 

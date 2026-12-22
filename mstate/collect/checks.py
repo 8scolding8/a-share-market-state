@@ -1,6 +1,6 @@
 """完整性校验（任务书 P2-4）：每条结果 {dataset, level: OK/WARN/FAIL, what, detail}。
 
-- 逐日数据：截止日往前 10 个交易日，每天都有数；行数不比前 20 天中位数少太多；
+- 逐日数据：截止日往前 10 个交易日，每天都有数；行数不比前 20 天中位数少太多（个股日线、每日指标、复权因子 3%，其余 10%）；
 - 个股日线：同一只股票与前一天开高低收量额完全相同的比例（整天照抄，如 2025-07-08 深交所 ETF 份额那种）；
 - 数值范围：收盘价 > 0、成交额 ≥ 0、换手率 0～100；
 - 按代码 / 按区间：最后一天是否到截止日（按发布滞后 lag 放宽）；
@@ -13,6 +13,9 @@ from pathlib import Path
 import pandas as pd
 
 from .specs import Spec
+
+
+FULL_MARKET = ("daily", "daily_basic", "adj_factor")      # 每天全市场都有的：2025–26 年 457 天里，行数最低是前 20 天中位数的 99.4%
 
 
 def _r(ds, level, what, **detail):
@@ -44,10 +47,11 @@ def check_by_day(root: Path, cal: list[str], end: str, spec: Spec) -> list[dict]
         if late:
             out.append(_r(spec.name, "OK", "发布滞后以内尚未发布", days=late, lag=spec.lag))
         med = float(n.iloc[-21:-1].median()) if len(n) > 5 else 0
-        low = [d for d in look[-10:] if med and 0 < n[d] < 0.9 * med]
+        thr = 0.97 if spec.api in FULL_MARKET else 0.9
+        low = [d for d in look[-10:] if med and 0 < n[d] < thr * med]
         if low:
             out.append(_r(spec.name, "FAIL" if spec.core and min(n[d] for d in low) < 0.8 * med else "WARN",
-                          "行数比前 20 天中位数少 10% 以上", days={d: int(n[d]) for d in low}, median=med))
+                          f"行数比前 20 天中位数少 {1 - thr:.0%} 以上", days={d: int(n[d]) for d in low}, median=med))
     if spec.api == "daily":
         cols = ["open", "high", "low", "close", "vol", "amount"]
         w = df.sort_values(["ts_code", spec.dkey])

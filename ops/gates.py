@@ -26,7 +26,7 @@ def _r(name: str, ok: bool, text: str) -> dict:
 
 # ---------------------------------------------------------------- 数据
 def not_ready(report: dict, target: str) -> tuple[list[str], list[str]]:
-    """采集报告里目标日还没出齐的数据集：（核心的, 其余的）。整天没有、只出了一部分（行数比平时少 10% 以上）都算没出齐。"""
+    """采集报告里目标日还没出齐的数据集：（核心的, 其余的）。整天没有、只出了一部分（行数比平时明显少）都算没出齐。"""
     from mstate.collect.specs import SPECS
     vital = {s.name for s in SPECS if s.core}
     core, rest = [], []

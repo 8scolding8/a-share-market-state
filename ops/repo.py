@@ -45,7 +45,7 @@ def git(repo: Path, *args: str, env: dict | None = None, data: bytes | None = No
     try:
         out, err = p.communicate(data, timeout=timeout)
     except subprocess.TimeoutExpired:
-        _kill_tree(p)
+        kill_tree(p)
         raise
     if check and p.returncode:
         what = next((a for a in args if a != "-c" and "=" not in a), "")
@@ -53,7 +53,7 @@ def git(repo: Path, *args: str, env: dict | None = None, data: bytes | None = No
     return out
 
 
-def _kill_tree(p: subprocess.Popen) -> None:
+def kill_tree(p: subprocess.Popen) -> None:
     """连 git 自己起的子进程一起结束：只结束 git 本身，传输进程会留在后台接着占资源（12-22 遇到过）。"""
     if os.name == "nt":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=NO_WINDOW)

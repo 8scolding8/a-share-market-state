@@ -28,6 +28,7 @@ from . import clock, gates, repo
 from .settings import Settings
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LIMIT = 2 * 3600        # 采集、计算每一步最多跑这么久（正常分别是几分钟、十几分钟，整段重算约 40 分钟）
 SMALL = ("a-share-market-state/series", "a-share-market-state/bars", "lib-extra", "iv-ts")     # 跑之前整份备份的小目录
 
 
@@ -107,12 +108,19 @@ class Run:
         t = time.time()
         self.dir.mkdir(parents=True, exist_ok=True)
         with (self.dir / log).open("w", encoding="utf-8") as fh:
-            p = subprocess.run(cmd, cwd=cwd, env={**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"},
-                               stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
-        self.rep["steps"].append({"step": name, "exit": p.returncode, "secs": round(time.time() - t, 1)})
+            p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+                                 stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT, creationflags=NO_WINDOW, start_new_session=os.name != "nt")
+            try:
+                code = p.wait(timeout=LIMIT)
+            except BaseException as e:             # 超时、被中断：连它起的子进程一起结束，免得还在后台写数据
+                repo.kill_tree(p)
+                if not isinstance(e, subprocess.TimeoutExpired):
+                    raise
+                code = -9
+        self.rep["steps"].append({"step": name, "exit": code, "secs": round(time.time() - t, 1)})
         self.save()
-        print(f"{clock.now():%H:%M:%S} {name}：退出码 {p.returncode}，{time.time() - t:.0f} 秒", flush=True)
-        return p.returncode
+        print(f"{clock.now():%H:%M:%S} {name}：{'超过时限，已结束' if code == -9 else f'退出码 {code}'}，{time.time() - t:.0f} 秒", flush=True)
+        return code
 
     def check(self, items: list[dict]) -> bool:
         self.rep["checks"] = [c for c in self.rep["checks"] if c["name"] not in {i["name"] for i in items}] + items
@@ -164,13 +172,15 @@ def restore(cfg: Settings) -> bool:
     old = cfg.runtime / "runs" / u.read_text("utf-8").strip() / "before"
     pairs = [(old / "derived", cfg.work / "derived")] + [(old / d, cfg.data / d) for d in SMALL]
     for src, dst in pairs:
-        if src.is_dir():
-            tmp = dst.with_name(dst.name + ".restore")
+        if src.is_dir():               # 先备好新的一份，再换名字；换好以前旧的不删，任何时候断电都至少有一份完整的
+            tmp, bak = dst.with_name(dst.name + ".restore"), dst.with_name(dst.name + ".old")
             shutil.rmtree(tmp, ignore_errors=True)
             shutil.copytree(src, tmp)
             if dst.is_dir():
-                shutil.rmtree(dst)
+                shutil.rmtree(bak, ignore_errors=True)
+                os.replace(dst, bak)
             os.replace(tmp, dst)
+            shutil.rmtree(bak, ignore_errors=True)
     u.unlink()
     return True
 
@@ -212,7 +222,11 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     cfg = run.cfg
     root, branch = cfg.root, cfg["publish"]["branch"]
     here = cfg["publish"]["push"] == "here"
-    if restore(cfg):
+    try:
+        undone = restore(cfg)
+    except OSError as e:
+        raise (Wait if not clock.is_last_slot(now, cfg["schedule"]["slots"]) else Human)(f"上一次没做完的计算结果退不回去，文件可能正被别的程序用着：{e}") from None
+    if undone:
         print(f"{clock.now():%H:%M:%S} 上一次没有做完，计算结果已退回那次运行之前", flush=True)
     if here:
         try:
@@ -377,7 +391,8 @@ def main(cfg: Settings, end: str | None = None, full: bool = False, force: bool 
             try:
                 text = execute(run, now, end, full, force, accept)
             finally:
-                restore(cfg)              # 没提交成的（检查没过、等数据、出错）退回去，下一次从干净的状态开始
+                with contextlib.suppress(OSError):      # 文件正被占用时留着 undo.txt，下一次开始时再退
+                    restore(cfg)          # 没提交成的（检查没过、等数据、出错）退回去，下一次从干净的状态开始
                 if run.dir.is_dir():
                     _prune(cfg, cfg["disk"]["keep_runs"], run.dir)
     except Wait as e:

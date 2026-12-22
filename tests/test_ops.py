@@ -569,6 +569,60 @@ def test_power_cut_during_calculation_is_undone_next_time(cfg, monkeypatch, caps
     assert daily.main(cfg) == 0 and "已提交" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("at", range(1, 9))
+def test_restore_can_be_cut_anywhere(cfg, monkeypatch, at):
+    """退回的过程自己也可能断电：在每一次改名、复制、删除之前各断一次，再退一次都要完整；期间至少有一份完整的数据。"""
+    work = cfg.work / "derived"
+    work.mkdir(parents=True)
+    before = cfg.runtime / "runs" / "r" / "before"
+    for d in (before / "derived", before / "iv-ts"):
+        d.mkdir(parents=True)
+        for f in "abc":
+            (d / f).write_text(f"good {f}", "utf-8")
+    (cfg.data / "iv-ts").mkdir()
+    for d in (work, cfg.data / "iv-ts"):
+        (d / "a").write_text("half", "utf-8")
+        (d / "多的").write_text("x", "utf-8")
+    (cfg.runtime / "undo.txt").write_text("r", "utf-8")
+    n = {"i": 0}
+
+    def cutting(real):
+        def f(*a, **k):
+            n["i"] += 1
+            if n["i"] == at:
+                raise KeyboardInterrupt
+            return real(*a, **k)
+        return f
+    with monkeypatch.context() as m:
+        m.setattr(daily.shutil, "copytree", cutting(shutil.copytree))
+        m.setattr(daily.shutil, "rmtree", cutting(shutil.rmtree))
+        m.setattr(daily.os, "replace", cutting(os.replace))
+        try:
+            daily.restore(cfg)
+        except KeyboardInterrupt:
+            assert (cfg.runtime / "undo.txt").exists()
+            for d in (work, cfg.data / "iv-ts"):                                         # 没换完时，旧的那份或新的那份总有一份在
+                assert any((d.parent / (d.name + x)).is_dir() for x in ("", ".old", ".restore"))
+    daily.restore(cfg)
+    want = {f: f"good {f}" for f in "abc"}
+    for d in (work, cfg.data / "iv-ts"):
+        assert {p.name: p.read_text("utf-8") for p in d.iterdir()} == want
+        assert {p.name for p in d.parent.iterdir() if p.name.startswith(d.name)} == {d.name}
+    assert not (cfg.runtime / "undo.txt").exists()
+
+
+def test_step_has_a_time_limit(cfg, monkeypatch, tmp_path):
+    monkeypatch.setattr(daily, "LIMIT", 2)
+    run = daily.Run(cfg, bj("2026-12-21 18:30"))
+    beat = tmp_path / "beat"
+    inner = f"import time,pathlib\nwhile True:\n    pathlib.Path({str(beat)!r}).write_text('x'); time.sleep(0.2)"
+    outer = f"import subprocess,sys; subprocess.run([sys.executable, '-c', {inner!r}])"
+    assert run.step("采集", [daily.python(), "-c", outer], tmp_path, "采集.log") == -9
+    beat.unlink(missing_ok=True)
+    time.sleep(1.5)
+    assert not beat.exists()                                                             # 子进程也结束了，没有还在后台写
+
+
 def test_status_notices_a_flow_that_stopped(cfg, monkeypatch, capsys):
     from ops import __main__ as cli
     monkeypatch.setattr(clock, "trade_days", lambda d: CAL)
@@ -581,8 +635,11 @@ def test_status_notices_a_flow_that_stopped(cfg, monkeypatch, capsys):
     (s / "docs" / "lib-index.js").write_text(lib_index("2026-12-21"), "utf-8", newline="\n")
     repo.commit_docs(cfg, base, s, "m", approve="20261221")
     assert cli.status(cfg) == 1 and "还没推送" in capsys.readouterr().out.splitlines()[-1]
-    repo.push(cfg)
-    assert cli.status(cfg) == 0
+    (cfg.runtime / "today.txt").write_text("x\ny\nFLOW OK 数据到 2026-12-21，检查全过，已提交 abc，等另一台机器推送\n", "utf-8")
+    monkeypatch.setattr(repo, "live_ok", lambda *a, **k: True)
+    assert cli.push(cfg) == 0
+    capsys.readouterr()
+    assert cli.status(cfg) == 0 and capsys.readouterr().out.splitlines()[-1] == "FLOW OK 数据到 2026-12-21，已推送，线上网站已更新"
 
 
 def test_live_check_is_retried_until_it_matches(cfg, monkeypatch, capsys):
