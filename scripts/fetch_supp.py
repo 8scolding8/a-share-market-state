@@ -181,5 +181,13 @@ def main(argv=None) -> int:
     return 0
 
 
+def quit_now(rc: int) -> None:
+    """数据都已写好，直接结束进程：akshare 带的脚本引擎在 Linux 上收尾时偶尔会让进程崩溃（terminate called without an active exception，
+    12-22 遇到），明明做完了却报失败。"""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(rc)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    quit_now(main())

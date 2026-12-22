@@ -420,6 +420,7 @@ class Fake:
         self.cfg, self.tries, self.steps, self.checks, self.report = cfg, list(tries), [], checks, True
         monkeypatch.setitem(cfg.raw["publish"], "push", "other")
         monkeypatch.setitem(cfg.raw["disk"], "stop_gb", 0)
+        monkeypatch.setattr(daily, "room_for_full", lambda gb: True)
         monkeypatch.setattr(clock, "trade_days", lambda d: CAL)
         cfg.work.mkdir(parents=True)
         frames(cfg.work / "derived", DAYS)
@@ -436,9 +437,14 @@ class Fake:
                 if fake.report:
                     (run.dir / "collect" / "report.json").write_text(json.dumps({"checks": list(fake.checks), "calls": 1, "revisions": 0}), "utf-8")
                 return 0
+            kw = dict(fake.tries.pop(0))
+            if "stuck" in kw:                                          # update.py 停在某一步
+                d = Path(cmd[cmd.index("--log") + 1])
+                d.mkdir(parents=True)
+                (d / "update.json").write_text(json.dumps({"steps": [{"step": kw["stuck"], "exit": -6}]}), "utf-8")
+                return 1
             for f in (cfg.work / "derived").glob("*.parquet"):
                 f.unlink()
-            kw = dict(fake.tries.pop(0))
             fake.ok = kw.pop("tests", True)
             frames(cfg.work / "derived", [*DAYS, "2026-12-21"], **kw)
             (run.stage / "docs" / "lib-index.js").write_text(lib_index("2026-12-21"), "utf-8", newline="\n")
@@ -524,6 +530,27 @@ def test_daily_falls_back_to_full_when_tests_fail(cfg, monkeypatch, capsys):
     monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
     assert daily.main(cfg) == 0 and f.steps == ["采集", "增量计算", "整段重算"]
     assert "整段重算。" in g(cfg.root, "log", "-1", "--format=%B")
+
+
+@pytest.mark.parametrize("step, code, steps", [("supp", 3, ["采集", "增量计算"]), ("lib", 0, ["采集", "增量计算", "整段重算"])])
+def test_only_calculation_failures_trigger_full(cfg, monkeypatch, step, code, steps):
+    """抓补充数据那几步崩了，等下一档；算指标的步骤失败才整段重算。"""
+    f = Fake(cfg, monkeypatch, [{"stuck": step}, {}])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == code and f.steps == steps
+
+
+def test_small_machine_skips_full(cfg, monkeypatch, capsys):
+    """内存不够整段重算：该每周重算的那次仍跑增量并说明；增量没过时直接找人，不硬跑。"""
+    f = Fake(cfg, monkeypatch, [{}, {"tests": False}])
+    monkeypatch.setattr(daily, "room_for_full", lambda gb: False)
+    (cfg.work / "derived" / "update_log.jsonl").write_text('{"date":"2026-12-01","full":true,"ok":true}\n', "utf-8")
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0 and f.steps == ["采集", "增量计算"]
+    assert "该整段重算了（上次 2026-12-01）" in (cfg.runtime / "today.txt").read_text("utf-8")
+    f.steps.clear()
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 19:30"))
+    assert daily.main(cfg, force=True) == 1 and f.steps == ["采集", "增量计算"] and "换大内存的机器" in capsys.readouterr().out
 
 
 def test_rejected_result_never_becomes_the_baseline(cfg, monkeypatch, capsys):

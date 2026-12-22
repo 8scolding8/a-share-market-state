@@ -235,6 +235,15 @@ def tie_children() -> None:
         tie_children.job = job                 # type: ignore[attr-defined]
 
 
+def room_for_full(need_gb: float) -> bool:
+    """Linux：可用内存够不够整段重算（峰值约 13 GB）。不够还硬跑，会把同一台机器上别的程序一起拖垮。其他系统不查。"""
+    p = Path("/proc/meminfo")
+    if not p.is_file():
+        return True
+    kb = next((int(x.split()[1]) for x in p.read_text().splitlines() if x.startswith("MemAvailable")), 0)
+    return kb / 1024 ** 2 >= need_gb
+
+
 def _failures(cfg: Settings, target: str, base: str) -> int:
     """同一个目标日、同一版代码已经「要人处理」过几次（跑过计算才算）。"""
     p, n = cfg.runtime / "history.jsonl", 0
@@ -311,7 +320,10 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     early = today and not clock.is_last_slot(now, cfg["schedule"]["slots"])      # 今晚后面还有机会再试
     lf = last_full(cfg.work)
     due = not lf or (now.date() - dt.date.fromisoformat(lf)).days >= cfg["schedule"]["full_days"]
-    full = full or due
+    fits = room_for_full(cfg["schedule"]["full_memory_gb"])
+    if due and not full and not fits:
+        run.rep["full_overdue"] = lf or "从来没有"
+    full = full or (due and fits)
     print(f"{clock.now():%H:%M:%S} 目标 {clock.dash(target)}（网站现在到 {clock.dash(have)}），{'整段重算' if full else '增量'}", flush=True)
     run.dir.mkdir(parents=True)
     run.save()
@@ -353,9 +365,13 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
         d = cfg.data.resolve()
         cmd += ["--raw", str(d / "p2-raw"), "--data", str(cfg.work.resolve()), "--supp", str(d / "a-share-market-state"), "--extra", str(d)]
         name = "整段重算" if whole else "增量计算"
-        if run.step(name, cmd, run.stage, f"{name}.log") != 0:
-            return False
+        rc = run.step(name, cmd, run.stage, f"{name}.log")
         u = _json(run.dir / ("整段重算" if again else "计算") / "update.json")
+        if rc != 0:
+            at = next((s["step"] for s in u.get("steps", []) if s.get("exit")), "")
+            if at in ("supp", "iv", "libextra"):          # 还没算到指标，整段重算帮不上忙
+                raise (Wait if early else Human)(f"{ {'supp': '补充来源', 'iv': '期权 IV', 'libextra': '中证风格指数'}[at] }这一步没做完，看 {name}.log")
+            return False
         run.rep.setdefault("update", []).append(u)
         limits = {**cfg["checks"], **({"max_changed_states": 10 ** 9} if accept else {})}
         ok, more = gates.results(ref, old / "derived", cfg.work / "derived", days, target, limits)
@@ -375,6 +391,8 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
             raise (Wait if today else Human)("算出来的结果缺数：" + "；".join(lack))
         if full:
             raise Human("整段重算后检查没过：" + _failed(run))
+        if not fits:
+            raise Human(f"增量结果没过检查，要整段重算，但这台机器可用内存不到 {cfg['schedule']['full_memory_gb']} GB，换大内存的机器跑：{_failed(run)}")
         print(f"{clock.now():%H:%M:%S} 增量结果没过检查（{_failed(run)}），整段重算再查一遍", flush=True)
         run.rep["first_try"] = [c for c in run.rep["checks"] if not c["ok"]]
         full = True
@@ -483,6 +501,8 @@ def summary(rep: dict) -> str:
     t = clock.dash(rep["target"]) if rep.get("target") else "—"
     nums = (f"目标 {t}；{'整段重算' if rep.get('full') else '增量'}；用时 {rep.get('secs', 0) / 60:.0f} 分钟；"
             f"接口调用 {c.get('calls', '—')} 次，修订 {c.get('revisions', '—')} 格；检查 {sum(x['ok'] for x in rep.get('checks', []))}/{len(rep.get('checks', []))} 项通过")
+    if rep.get("full_overdue"):
+        nums += f"；该整段重算了（上次 {rep['full_overdue']}），这台机器可用内存不够，这次仍是增量"
     if rep.get("undone"):
         nums += "；开始前先退回了上一次没做完的计算结果" if rep["undone"] == "done" else "；上一次没做完又退不回去，这次整段重算"
     return f"{rep.get('text', '')}\n{nums}\nFLOW {rep.get('result')} {rep.get('text', '')}\n"

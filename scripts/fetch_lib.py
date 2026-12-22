@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import faulthandler
 import json
+import os
 import sys
 import threading
 import time
@@ -298,4 +299,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)          # 直接结束：akshare 带的脚本引擎在 Linux 上收尾时偶尔会崩（同 fetch_supp.py 的 quit_now）

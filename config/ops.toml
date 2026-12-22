@@ -11,6 +11,7 @@ token = "secrets/tushare_token.txt"    # 放 tushare token 的文件；有环境
 ready = "18:00"                        # 过了这个时刻才把当天当成要更新的交易日
 slots = ["18:30", "19:30", "20:30", "21:30", "22:30"]   # 数据没出齐，下一档再试
 full_days = 7                          # 距上次整段重算满几天，这次就整段重算
+full_memory_gb = 14                    # Linux 上可用内存低于这么多就不做整段重算（峰值约 13 GB），仍跑增量并在结果里说明
 
 [publish]
 branch = "main"
