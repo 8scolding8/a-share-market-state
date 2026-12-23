@@ -767,7 +767,8 @@
   var C = null;
   function colors() {
     if (!C) C = { ink: tk("--ink"), ink2: tk("--ink-2"), ink3: tk("--ink-3"), line: tk("--line"), line2: tk("--line-2"), surface: tk("--surface"),
-      raised: tk("--raised"), band: tk("--band"), track: tk("--track"), up: tk("--up"), dn: tk("--dn"), font: tk("--font"), main: tk("--main"), bg: tk("--bg") };
+      raised: tk("--raised"), band: tk("--band"), track: tk("--track"), up: tk("--up"), dn: tk("--dn"), font: tk("--font"), main: tk("--main"), bg: tk("--bg"),
+      wa: tk("--c-wa"), ew: tk("--c-ew"), nc: tk("--c-nc"), pt: tk("--c-pt"), grid: tk("--c-grid"), axis: tk("--c-axis"), w: +tk("--w-sub") || 1.5, glow: +tk("--c-glow") || 0, fill: +tk("--c-fill") || 0 };
     return C;
   }
   // 令牌色加透明度（Canvas 不认 color-mix()，同 charts.js 的 alpha）
@@ -780,7 +781,7 @@
   function tipBox() {
     var c = colors();
     return { backgroundColor: c.raised, borderColor: alpha(c.main, 0.45), borderWidth: 1, textStyle: { color: c.ink, fontSize: 12 }, confine: true,
-      extraCssText: "box-shadow: 0 0 12px " + alpha(c.main, 0.18) + ", 0 6px 18px " + alpha(c.bg, 0.55) + "; border-radius: 6px;" };
+      extraCssText: "box-shadow: 0 6px 18px rgba(0,0,0,.25); border-radius: 3px;" };
   }
   var ecState = 0, ecQ = [];
   function withEc(cb, fail) {
@@ -800,6 +801,13 @@
     });
   }
   function disposeCharts() { det.charts.forEach(function (c) { try { c.dispose(); } catch (e) { /* 已释放 */ } }); det.charts = []; }
+  // 换了亮色 / 黑夜：颜色重读，摊开着的那一条的图重画
+  function redraw() {
+    var r = IDX.rows[det.code], d = D[r.src_g][r.src];
+    disposeCharts();
+    drawCharts(det.code, r, d, r.f ? r.f[key()] : null);
+  }
+  window.addEventListener("ms:theme", function () { C = null; if (det.code && det.charts.length) redraw(); });
   function rangeStart(n) {
     if (det.range === "1y") return Math.max(0, n - 250);
     if (det.range === "5y") return Math.max(0, n - 1260);
@@ -808,12 +816,7 @@
   function zoomRange() {
     var bs = det.el.querySelectorAll(".ldr-rg button");
     [].forEach.call(bs, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-range") === det.range ? "true" : "false"); });
-    if (det.code) {
-      var r = IDX.rows[det.code], d = D[r.src_g][r.src];
-      var f = r.f ? r.f[key()] : null;
-      disposeCharts();
-      drawCharts(det.code, r, d, f);
-    }
+    if (det.code) redraw();
     say("区间：" + { all: "全部", "5y": "近 5 年", "1y": "近 1 年" }[det.range]);
   }
   function summary(dates, v, unit, labels) {
@@ -850,11 +853,11 @@
   function axisX(dates, gi, show) {
     var c = colors();
     return { type: "category", data: dates, gridIndex: gi, boundaryGap: false, axisLine: { lineStyle: { color: c.line2 } }, axisTick: { show: false },
-      axisLabel: { show: show, color: c.ink3, hideOverlap: true, formatter: function (s) { return s.slice(0, 7); } }, splitLine: { show: false } };
+      axisLabel: { show: show, color: c.axis, hideOverlap: true, formatter: function (s) { return s.slice(0, 7); } }, splitLine: { show: false } };
   }
   function axisY(gi, fmt, extra) {
-    var c = colors(), o = { type: "value", gridIndex: gi, scale: true, splitNumber: 3, axisLabel: { color: c.ink3, formatter: fmt },
-      splitLine: { lineStyle: { color: c.line } }, axisLine: { show: false } };
+    var c = colors(), o = { type: "value", gridIndex: gi, scale: true, splitNumber: 3, axisLabel: { color: c.axis, formatter: fmt },
+      splitLine: { lineStyle: { color: c.grid } }, axisLine: { show: false } };
     for (var k in extra || {}) o[k] = extra[k];
     return o;
   }
@@ -884,16 +887,16 @@
         if (b[i] != null && labels) s += "<br>档 " + esc(labels[b[i]]);
         return s;
       };
-      // 读数是这张图的主线：同时间线的加权全A，浅色线芯加冰蓝外晕、线下渐隐面积；分位线不加
+      // 读数是这张图的主线：同时间线的加权全A，最粗；外晕和线下渐隐面积由 --c-glow、--c-fill 定，0 = 不画；分位线细一档
       o.series = [{ type: "line", data: v, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, connectNulls: false,
-        lineStyle: { width: 1.3, color: c.ink, shadowBlur: 8, shadowColor: alpha(c.main, 0.6) },
-        areaStyle: { origin: "start", color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(c.main, 0.18) }, { offset: 1, color: alpha(c.main, 0) }]) },
+        lineStyle: { width: c.w, color: c.wa, shadowBlur: c.glow ? 8 : 0, shadowColor: alpha(c.wa, c.glow) },
+        areaStyle: { origin: "start", opacity: c.fill ? 1 : 0, color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(c.wa, c.fill) }, { offset: 1, color: alpha(c.wa, 0) }]) },
         step: unit === "label" ? "end" : false }];
       if (hasP) {
         var edges = [0, 0.05, 0.2, 0.4, 0.6, 0.8, 0.95, 1];
         var areas = [];
         for (var k = 0; k < 7; k++) areas.push([{ yAxis: edges[k], itemStyle: { color: k % 2 ? "transparent" : c.track } }, { yAxis: edges[k + 1] }]);
-        o.series.push({ type: "line", data: p, xAxisIndex: 1, yAxisIndex: 1, showSymbol: false, lineStyle: { width: 1.2, color: c.ink2 }, connectNulls: false,
+        o.series.push({ type: "line", data: p, xAxisIndex: 1, yAxisIndex: 1, showSymbol: false, lineStyle: { width: c.w, color: c.ew }, connectNulls: false,
           markArea: { silent: true, data: areas }, markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: c.band, type: "dashed", width: 1 },
             data: [{ yAxis: 0.05 }, { yAxis: 0.95 }] } });
       }
@@ -911,8 +914,9 @@
       o2.yAxis = [axisY(0, function (x) { return Math.round(x); })];
       var pts = close.map(function (x, i) { return b[i] === kNow ? x : null; });
       o2.tooltip.formatter = function (ps) { var i = ps[0].dataIndex; return dates[i] + "<br>" + esc(IDX.targets[S.t]) + " " + fnum(close[i], 1) + (b[i] === kNow ? "<br>读数在这一档" : ""); };
-      o2.series = [{ type: "line", data: close, showSymbol: false, lineStyle: { width: 1.2, color: c.ink2 } },
-        { type: "scatter", data: pts, symbolSize: 4, itemStyle: { color: c.ink }, silent: true }];
+      // 要看的是点：线退成细灰线，点用墨色，两样才分得开
+      o2.series = [{ type: "line", data: close, showSymbol: false, lineStyle: { width: 1.2, color: c.nc } },
+        { type: "scatter", data: pts, symbolSize: 5, itemStyle: { color: c.pt }, silent: true, z: 3 }];
       o2.dataZoom = [{ type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false }];
       ch2.setOption(o2);
     }

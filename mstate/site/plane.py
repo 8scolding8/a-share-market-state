@@ -169,7 +169,7 @@ def gap(p: dict, dim: str, v: float, lvl: int) -> tuple[float, float, bool]:
 
 
 def _plate(x, y, w, txt, side: str) -> str:
-    """轴上的读数牌：白底深字，尖头指着刻度。"""
+    """轴上的读数牌：墨底白字，尖头指着刻度。"""
     h = 20
     if side == "r":
         d = f"M{x:.1f} {y:.1f}l5 -5v-{h / 2 - 5:.0f}h{w}v{h}h-{w}v-{h / 2 - 5:.0f}z"
@@ -263,7 +263,7 @@ def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
     pts = [(_x(a), _y(b)) for a, b in zip(mv, tv)]
     s.append('<g class="sp-tr" aria-hidden="true">')
     seg = []
-    for i in range(1, len(pts)):   # 越近越亮：每一小段自己的透明度
+    for i in range(1, len(pts)):   # 越近越深：每一小段自己的透明度
         (a, b), (e, f) = pts[i - 1], pts[i]
         seg.append(f'<path class="sp-ln" style="opacity:{0.25 + 0.6 * i / max(len(pts) - 1, 1):.2f}" d="M{a:.1f} {b:.1f}L{e:.1f} {f:.1f}"/>')
     s += seg
@@ -274,7 +274,7 @@ def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
     s.append("</g>")
     # 尺寸线：从今天的位置量到退出线（中间档量到近的档界）
     s.append('<g aria-hidden="true">' + _dim(px, py, _x(g_m), py, num(dist_m, 3), "temp", busy) + _dim(px, py, px, _y(g_t), num(dist_t, 3), "trend", busy) + "</g>")
-    # 截止日：实心白点；未确认时外圈虚线，经确认时外圈实线
+    # 截止日：实心墨点；未确认时外圈虚线，经确认时外圈实线
     ring = "sp-rg wait" if wait else "sp-rg"
     s.append(f'<g aria-hidden="true"><circle class="{ring}" cx="{px:.1f}" cy="{py:.1f}" r="{R}"/><circle class="sp-now" cx="{px:.1f}" cy="{py:.1f}" r="5"/>'
              f'<g id="sp-hv" class="sp-hv" visibility="hidden"><path d="M-9 0h18M0 -9v18"/><circle r="5"/></g></g>')
@@ -306,7 +306,7 @@ def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
     _, full = trail_summary(tr, tv, mv, e_m, ml, base)
     where = f"{'退出线' if ex_m else '档界'} {num(g_m, 2)} 差 {num(dist_m, 3)}，趋势分离{'退出线' if ex_t else '档界'} {num(g_t, 2, g_t > 0)} 差 {num(dist_t, 3)}"
     desc = (f"状态平面：横轴温度分 0 到 1，纵轴趋势分 −1 到 +1。截止日 {d.date()} 温度分 {num(v_m, 2)}、趋势分 {num(v_t, 2, True)}，"
-            f"判定在 {CIRCLED[c - 1]} {neutral_name(c)}{'，未确认' if wait else ''}；温度分离{where}。{full}底色越亮，历史上待过的日子越多。")
+            f"判定在 {CIRCLED[c - 1]} {neutral_name(c)}{'，未确认' if wait else ''}；温度分离{where}。{full}底色分五级，越往里历史上待过的日子越多。")
     svg = (f'<svg class="sp" viewBox="0 0 {W} {H}" role="group" aria-labelledby="ov-plane" aria-describedby="sp-desc" data-l="{L}" data-t="{T}" data-w="{PW}" data-h="{PH}">'
            '<defs><clipPath id="sp-clip"><rect x="' + f'{L}" y="{T}" width="{PW}" height="{PH}"/></clipPath>'
            '<pattern id="sp-hat" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="sp-hl" x1="0" x2="0" y1="0" y2="5"/></pattern></defs>'

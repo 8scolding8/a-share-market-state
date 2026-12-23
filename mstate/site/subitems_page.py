@@ -1,6 +1,6 @@
 """03 依据与验证 · 指标拆解（第三版，2026-12-23）：今天的趋势分和温度分是怎么算出来的，离确认、触发还差多少。
 
-A 趋势分、B 温度分左右并排：大字是分数和档位，旁边写哪几项拉高、哪几项拉低；下面一项一行，点到平均分那道白竖线的横线有多长，
+A 趋势分、B 温度分左右并排：大字是分数和档位，旁边写哪几项拉高、哪几项拉低；下面一项一行，点到平均分那道竖线的横线有多长，
 就是这一项离平均分多远（总览 overview.spread 的大号版）。右边一列子打分往下加，横线下面就是它们的平均。点开一行看近 250 日的线、公式和来源。
 C 确认条件：每条一把短尺，门槛是竖线，点是当前值，横线是还差多少；左边的括线写明全部满足还是任一满足。
 所有数取自模型输出、指标、分位和方案参数；条件的判定和组结论由 views.confirm_groups 给，这里只画。
@@ -291,7 +291,7 @@ def _verdict(g: dict) -> str:
     main, _, rest = word.partition("（")
     if rest:
         rest = rest.replace("）· ", " · ").rstrip("）")
-    tone = {"hot_ovr": " si-heat", "pan_ovr": " si-hot"}.get(g["key"], "") if cls == "ok" else ""   # 触发了才上色：过热杏橙、恐慌荧光黄
+    tone = {"hot_ovr": " si-heat", "pan_ovr": " si-hot"}.get(g["key"], "") if cls == "ok" else ""   # 触发了才上色：过热焦橙、恐慌洋红
     return (f"<small>{E(rest)}</small>" if rest else "") + f'<b class="si-w is-{cls}{tone}">{E(main)}</b>'
 
 

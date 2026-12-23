@@ -556,7 +556,7 @@
     if (!sec.classList.contains("is-active")) return;
     if (!state) load();
     else if (state === 2 && !MCH) charts();   // 图表库在离开这一页之后才加载好：回到这一页时补上主图
-    else if (MCH && MCH.chart.getWidth() !== document.getElementById("ovs-mc").clientWidth) MCH.build();   // 不在这一页时改过窗口大小
+    else if (MCH && (MCH.stale || MCH.chart.getWidth() !== document.getElementById("ovs-mc").clientWidth)) { MCH.stale = false; MCH.build(); }   // 不在这一页时改过窗口大小，或换过亮色 / 黑夜
   }
   new MutationObserver(maybe).observe(sec, { attributes: true, attributeFilter: ["class"] });
   maybe();

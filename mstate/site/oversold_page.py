@@ -158,7 +158,7 @@ def matrix_section(o, lib_codes=()) -> str:
     cfg = o.cfg
     k = int(o.k[cfg["tail"]].iloc[-1].sum())
     t5, t1 = _tp(cfg["tail"]), _tp(cfg["extreme_tail"])
-    long = (f"每个指标先统一方向，越小越超跌。尺子最左边 0–{t5} 放大了画；进 {t5} 的点是黄色，进 {t1} 的再加一圈。"
+    long = (f"每个指标先统一方向，越小越超跌。尺子最左边 0–{t5} 放大了画；进 {t5} 的点是洋红，进 {t1} 的再加一圈。"
             "其余的点指着看名字，点一下去三级指标页。")
     return (f'<section class="ovs-top-r" aria-labelledby="ovs-h-ck"><header class="hd"><h3 id="ovs-h-ck" class="st">哪些指标进了最超跌的 {t5}</h3>'
             f'<span class="hd-s"><b class="{"hot-n" if k else ""}">{k}</b> 个 · 共 {len(o.mem)} 个{tip(E(long), "这把尺子怎么读")}</span></header>{matrix(o, lib_codes)}</section>')
@@ -186,7 +186,7 @@ def all_list(o, lib_codes=()) -> str:
         out.append(f'<div class="ovs-cat"><h4>不计入{tip(why, "这几个指标为什么不计入")}<span class="ovs-ck"><span class="tag-q">待经理确认</span></span></h4><ul>'
                    + "".join(f'<li><span class="ovs-na"><span class="ovs-c">{E(s["code"])}</span><span>{E(s["name"])}</span></span></li>' for s in o.skip) + "</ul></div>")
     return (f'<details class="ovs-all" id="ovs-all" open><summary>{icon("chevron")}<h3 class="st">全部指标</h3>'
-            f'<span class="hd-s"><b>{len(o.mem)}</b> 个 · 统一方向后的分位从小到大 · 黄<span class="fc-o">（下划线）</span> = 进 {_tp(tail)} · 加圈 = 进 {_tp(ext)}</span></summary>'
+            f'<span class="hd-s"><b>{len(o.mem)}</b> 个 · 统一方向后的分位从小到大 · 洋红<span class="fc-o">（下划线）</span> = 进 {_tp(tail)} · 加圈 = 进 {_tp(ext)}</span></summary>'
             f'<div class="ovs-cats">{"".join(out)}</div></details>')
 
 

@@ -233,7 +233,7 @@ def cells_block(ctx: Ctx) -> str:
         hi, lo = max(ok, key=lambda r: r[1]), min(ok, key=lambda r: r[1])
         s += f" · 后段最高 {CIRCLED[hi[0] - 1]} {pct(hi[1], 2, True)}，最低 {CIRCLED[lo[0] - 1]} {pct(lo[1], 2, True)}"
     tr, te = ev["train"], ev["test"]
-    lg = (f'<p class="vx-lg"><span>{KA} {tr[0][:7]} ~ {tr[1][:7]}</span><span>{KB} {te[0][:7]} ~ {te[1][:7]}</span><span><i class="vx-kl"></i>亮线 = 20 日方向相反</span>'
+    lg = (f'<p class="vx-lg"><span>{KA} {tr[0][:7]} ~ {tr[1][:7]}</span><span>{KB} {te[0][:7]} ~ {te[1][:7]}</span><span><i class="vx-kl"></i>加重的线 = 20 日方向相反</span>'
           f'<span><span class="tag-q">③ ⑨ 含经确认日</span>{tip(E("③ ⑨ 两行的样本里含经确认的日子；确认与否分开看，见下方「③ ⑨ 确认与否」。"), "③ ⑨ 两行的口径")}</span></p>')
     t = xtable("网格", [("20 日后平均收益", [(ax[0], f_pct(ax[0])), KA, KB]), ("20 日胜率", [KA, KB]), ("5 日后平均收益", [(ax[1], f_pct(ax[1])), KA, KB]), ("天数", [KA, KB])],
                rows, "各格之后 20 日和 5 日的等权全A 平均收益", "vx-cells", 860)
@@ -634,7 +634,7 @@ def guide(views) -> str:
     steps = [("先看 01 总览", "今天在哪一格，确认了没有。")]
     if look:
         # 12-09 复核 A：导航角标「1」「28」没有单位 → 导览里写明它们是什么
-        steps.append((f"再看 {look}", "超跌到了几级、几个指标到了极端：顶栏这两项旁边的数字就是，荧光黄 = 需要注意。"))
+        steps.append((f"再看 {look}", "超跌到了几级、几个指标到了极端：顶栏这两项旁边的数字就是，洋红 = 需要注意。"))
     steps.append(("要追根据", f"进 02 历史时间线和 03 {BASIS[2]}；点 ⓘ 看口径，点开一行看详情。"))
 
     def link(v):
@@ -648,8 +648,8 @@ def guide(views) -> str:
                 (state if pid == STATE[0] else rest).append(link(it))
     cols = (f'<div><p class="g-h">{E(STATE[1])}</p><ul>{"".join(state)}</ul>{f"<ul class=g-rest>{chr(10).join(rest)}</ul>" if rest else ""}</div>'
             f'<div><p class="g-h"><span class="g-n">{BASIS[1]}</span>{E(BASIS[2])}</p><ul>{"".join(basis)}</ul></div>')
-    keys = (('<i class="g-sw g-main"></i>冰蓝', "位置、选中、可点"), ('<i class="g-sw g-hot"></i>荧光黄', "需要注意"),
-            ('<i class="g-sw g-heat"></i>杏橙', "高温、过热"), ('<i class="g-sw g-dash"></i>空心 · 虚线', "未确认、样本少或缺数据"), ('<b class="up">红</b> / <b class="dn">绿</b>', "涨 / 跌"))
+    keys = (('<i class="g-sw g-t2"></i>珊瑚 / <i class="g-sw g-t0"></i>青', "趋势上行 / 下行"), ('<i class="g-sw g-hot"></i>洋红', "需要注意"),
+            ('<i class="g-sw g-heat"></i>暖色 / <i class="g-sw g-cold"></i>冷色', "高温、过热 / 低温"), ('<i class="g-sw g-dash"></i>空心 · 虚线', "未确认、样本少或缺数据"), ('<b class="up">红</b> / <b class="dn">绿</b>', "涨 / 跌"))
     # id 用 help：地址 #help 直达（发给经理的链接可以带上）；不开脚本时 #help 跳到正文最前面这一段
     return ('<dialog class="guide" id="help" aria-labelledby="guide-t" closedby="any">'
             f'<form method="dialog" class="guide-x"><button type="submit" class="ib" aria-label="关闭（Esc）">{icon("close")}</button></form>'

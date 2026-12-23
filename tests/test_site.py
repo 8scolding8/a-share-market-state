@@ -190,7 +190,7 @@ def test_style_colours_are_tokens():
     found = []
     for sel, body in re.findall(r"([^{}]*)\{([^{}]*)\}", css):
         sel = sel.strip()
-        if sel == ":root" or sel.endswith("@font-face"):
+        if sel in (":root", ':root[data-theme="dark"]') or sel.endswith("@font-face"):
             continue
         for m in bare.finditer(body):
             found.append((sel, m.group(0)))
@@ -274,3 +274,26 @@ def test_override_transitions_can_be_recounted():
         assert tm == ctx.ev["transition"][seg]      # 切换事件的数法与评估一致
         assert ovt[seg] == want
         assert all(ovt[seg][i][j] <= tm[i][j] for i in range(9) for j in range(9))
+
+
+def test_theme_switch_is_wired():
+    """亮色 / 黑夜：首帧由页头脚本定（在样式表之后、正文之前），按钮有名字，画布图都接了换版事件。"""
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    page = (docs / "index.html").read_text(encoding="utf-8")
+    head = page[:page.index("</head>")]
+    assert 'setAttribute("data-theme"' in head and 'localStorage.getItem("ms-theme")' in head
+    assert '<meta name="color-scheme" content="light dark">' in head
+    btn = re.search(r'<button[^>]*id="theme"[^>]*>', page).group(0)
+    assert 'type="button"' in btn and 'aria-label="换成黑夜版"' in btn
+    for f in ("charts.js", "lib.js"):
+        assert '"ms:theme"' in (docs / f).read_text(encoding="utf-8"), f
+    css = (docs / "style.css").read_text(encoding="utf-8")
+    assert re.search(r'@media screen \{\s*:root\[data-theme="dark"\] \{', css)                # 只管屏幕，打印回到亮色
+
+
+def test_page_words_fit_both_themes():
+    """页面上的文字不写只对亮色版或只对黑夜版成立的颜色名（12-23 验收：黑夜版图例写着「黑线」，画出来是白的）。"""
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    page = re.sub(r"<style\b.*?</style>|<!--.*?-->", "", (docs / "index.html").read_text(encoding="utf-8"), flags=re.S)
+    for w in ("黑线", "白线", "墨线", "焦橙", "湖蓝", "橄榄", "底色越深", "颜色越深", "越深越"):
+        assert w not in page, w
