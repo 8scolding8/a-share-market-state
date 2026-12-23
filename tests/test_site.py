@@ -120,20 +120,60 @@ def test_vendored_echarts_is_the_reviewed_file():
     assert (docs / "vendor" / "LICENSE-echarts.txt").exists() and (docs / "vendor" / "NOTICE-echarts.txt").exists()
 
 
-# 数字和西文用的 Oxanium（SIL OFL 1.1）：npm 包 @fontsource-variable/oxanium 5.3.1 里的拉丁子集可变字重文件，2026-12-08 装包后核对过
-# 0–9 等宽（字宽都是 578）、字重 200–800。文件名带版本号，换版本就换文件名，不会被浏览器缓存住旧字体。
-FONT = "vendor/fonts/oxanium-latin-wght-5.3.1.woff2"
-FONT_SHA256 = "3aa555c528430aab19bb2693dc206bab557767d3082dba66400784c9cc90cfbb"
+# 三种字体都是 SIL OFL 1.1，子集由 scripts/site_fonts.py 生成（第三版 2026-12-23）；文件名带版本号，换版本就换文件名，不会被浏览器缓存住旧字体。
+# Barlow Semi Condensed 是 npm 包 @fontsource/barlow-semi-condensed 5.3.1 的拉丁子集原样；另两种是按字表裁的，字表在 chars.json
+FONTS = {"barlow-400-5.3.1.woff2": "d03a7a5f6b74534c80699289d4f6495fdb09a7596774a4ede79129d2f8bb67b1",
+         "barlow-500-5.3.1.woff2": "0d7513795eaf8fdab7f340144841bd2d9fac7d9303c03aa6b525a2c908e9b371",
+         "barlow-600-5.3.1.woff2": "f158417e9207b5362f9b71a2fe779ce5bb836ad972f38445c3163af39d2c998d"}
+SUBSETS = ("glow-head-0.93.woff2", "zhuque-title-0.212.woff2")
+PRELOAD = ("glow-head-0.93.woff2", "barlow-500-5.3.1.woff2")
 
 
-def test_vendored_font_is_the_reviewed_file():
+def test_vendored_fonts_are_the_reviewed_files():
     import hashlib
     docs = Path(__file__).resolve().parents[1] / "docs"
-    assert hashlib.sha256((docs / FONT).read_bytes()).hexdigest() == FONT_SHA256
-    assert "SIL Open Font License" in (docs / "vendor" / "fonts" / "LICENSE-oxanium.txt").read_text(encoding="utf-8")
+    fonts = docs / "vendor" / "fonts"
     css = (docs / "style.css").read_text(encoding="utf-8")
-    assert f"url({FONT})" in css                                          # 同源加载，不走 CDN
-    assert f'<link rel="preload" href="{FONT}" as="font" type="font/woff2" crossorigin>' in (docs / "index.html").read_text(encoding="utf-8")
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    for n, sha in FONTS.items():
+        assert hashlib.sha256((fonts / n).read_bytes()).hexdigest() == sha, n
+    for n in (*FONTS, *SUBSETS):
+        assert (fonts / n).read_bytes()[:4] == b"wOF2", n
+        assert f"url(vendor/fonts/{n})" in css, n                            # 同源加载，不走 CDN
+    assert set(re.findall(r"url\((?!vendor/fonts/)([^)]*)\)", css)) <= {"#sp-hat"}, "样式里引用了 vendor/fonts 以外的文件"
+    for n in PRELOAD:
+        assert f'<link rel="preload" href="vendor/fonts/{n}" as="font" type="font/woff2" crossorigin>' in html, n
+    for n in ("barlow", "glow-sans", "zhuque"):
+        assert "Open Font License" in (fonts / f"LICENSE-{n}.txt").read_text(encoding="utf-8") or "SIL" in (fonts / f"LICENSE-{n}.txt").read_text(encoding="utf-8"), n
+    assert {p.name for p in fonts.glob("*.woff2")} == set(FONTS) | set(SUBSETS)
+
+
+def _chars():
+    return {k: set(v) for k, v in json.loads((Path(__file__).resolve().parents[1] / "docs" / "vendor" / "fonts" / "chars.json").read_text(encoding="utf-8")).items()}
+
+
+def test_answer_font_covers_every_possible_answer():
+    """大字答案会随市场换：九个格名、九个语义名、确认状态、超跌四级的名字都要在字体子集里，换格那天不会有几个字落到别的字体。"""
+    import yaml
+    from mstate.model import SEMANTIC, neutral_name
+    need = "".join(neutral_name(c) for c in range(1, 10)) + "".join(SEMANTIC.values()) + "未确认已确认恐慌过热未到一级"
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "oversold.yaml").read_text(encoding="utf-8"))
+    need += "".join(str(lv["name"]) for lv in cfg["frame"]["levels"])
+    han = {ch for ch in need if "\u4e00" <= ch <= "\u9fff"}
+    assert han <= _chars()["head"], f"缺字 {''.join(sorted(han - _chars()['head']))}：重跑 scripts/site_fonts.py"
+
+
+def test_title_font_covers_page_titles():
+    """页名和段名（朱雀仿宋）不缺字：同一行标题里混进系统字体很扎眼。只看标题里的汉字，标题都是写死的，不随数据变。"""
+    html = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(encoding="utf-8")
+    body = re.sub(r"<script\b.*?</script>", "", html, flags=re.S)
+    miss = {}
+    for m in re.finditer(r'<h2\b[^>]*>(.*?)</h2>|<h3\b[^>]*class="(?:[^"]* )?st(?: [^"]*)?"[^>]*>(.*?)</h3>', body, re.S):
+        t = re.sub(r"<[^>]+>", "", m.group(1) or m.group(2) or "")
+        lack = {ch for ch in t if "\u4e00" <= ch <= "\u9fff"} - _chars()["title"]
+        if lack:
+            miss[t] = "".join(sorted(lack))
+    assert not miss, f"标题字体缺字，重跑 scripts/site_fonts.py：{miss}"
 
 
 def test_style_colours_are_tokens():

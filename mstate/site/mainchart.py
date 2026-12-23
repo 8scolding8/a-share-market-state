@@ -30,7 +30,7 @@ ITEMS = (
 # 趋势档、超跌分级是走势图的背景色（两个都勾时超跌分级盖在上面），温度档给指数线上色（再加一层背景就分不清了）
 WHERE_O = {"ew": "按区间起点与中证全指对齐的虚线", "trend": "走势图的背景色（上行 / 走平 / 下行）",
            "temp": "指数线按温度档上色（低温 / 常温 / 高温）", "ovs": "走势图的背景色（一级 / 二级 / 三级，同超跌分级页；和趋势档都勾时盖在上面）",
-           "evt": "触发那天标在指数线上：▲ 恐慌在线下、尖朝上，▼ 过热在线上、尖朝下，连续几天只标第一天", "erp": "冰蓝细线，按右轴 0–100% 读"}
+           "evt": "触发那天标在指数线上：▲ 恐慌在线下、尖朝上，▼ 过热在线上、尖朝下，连续几天只标第一天", "erp": "灰蓝细线，按右轴 0–100% 读"}
 WHERE_S = {"trend": "趋势分（−1 ~ +1）", "temp": "温度分（0 ~ 1）", "evt": "情绪与事件两行（含底部修复）", "cell": "在 ③ / ⑨ 的日子（实块 = 经确认）与所选格",
            "ovs": "每天进入极端分位的指标个数，底色是级别", "erp": "股债性价比（0–100%）"}
 
@@ -127,12 +127,14 @@ def static_legend() -> str:
             '<span class="lg-g"><span class="lg-k">走势图</span><span class="lg"><i class="ln"></i>中证全指（对数刻度）</span></span></p>')
 
 
-def frame(pid: str, keys, on: dict, bg: str, ranges: str, read: str, static: str = "", help_text: str = "") -> str:
-    """主图的整块：区间按钮、勾选框、读数、图（脚本画）和静态图（不开脚本时）。"""
-    return (f'<div class="mch-bar ec-only" id="{pid}-bar">{ranges}</div>'   # 不叫 mc-bar：矩阵格里已有 .mc-bar（3px 的小条）
-            + controls(f"{pid}-ly", keys, on, bg)
-            + f'<div id="{pid}-read" class="tlx-read mc-read ec-only">{read}</div>'
-            + f'<div class="mc-box ec-only"><div id="{pid}-chart" class="tlx-chart mc-chart"></div></div>'
+def frame(pid: str, keys, on: dict, bg: str, ranges: str | None, read: str, static: str = "", help_text: str = "", side: bool = False) -> str:
+    """主图的整块：区间按钮、勾选框、读数、图（脚本画）和静态图（不开脚本时）。
+    ranges 给 None 时不出区间按钮（页面自己把它放进标题行）；side：勾选、图例、读数合成一栏，宽屏时排在图左边（总览）。"""
+    ctl = controls(f"{pid}-ly", keys, on, bg)
+    rd = f'<div id="{pid}-read" class="tlx-read mc-read ec-only">{read}</div>'
+    bar = "" if ranges is None else f'<div class="mch-bar ec-only" id="{pid}-bar">{ranges}</div>'   # 不叫 mc-bar：矩阵格里已有 .mc-bar（3px 的小条）
+    box = f'<div class="mc-box ec-only"><div id="{pid}-chart" class="tlx-chart mc-chart"></div></div>'
+    return (bar + (f'<div class="mc-grid"><div class="mc-side ec-only">{ctl}{rd}</div>{box}</div>' if side else ctl + rd + box)
             + (f'<p id="{pid}-help" class="sr">{help_text}</p>' if help_text else "")
             + (f'<figure class="mc-static fig">{static}</figure>{static_legend()}' if static else ""))
 

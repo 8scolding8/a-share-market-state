@@ -2,7 +2,7 @@
 市场状态（01 市场总览、02 历史时间线、03 依据与验证：状态矩阵、指标拆解、模型验证、方法与数据）、超跌分级、三级指标、低频信号。
 
 - 开脚本时按 URL hash 只显示一个视图（app.js），浏览器前进后退可用；不开脚本时各视图按导航顺序依次全部显示，内容完整可读。
-- 深色终端风格；颜色只表达数据含义，令牌与规则见仓库根目录 DESIGN.md 与 docs/style.css。
+- 深色冰蓝 + 荧光黄；颜色只表达数据含义，令牌与规则见仓库根目录 DESIGN.md 与 docs/style.css。
 - 所有数字取自模型输出、指标、评估结果和方案参数，不写死；语义名与确认与否一律取模型输出。
 """
 from __future__ import annotations
@@ -11,12 +11,13 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from urllib.parse import quote
 
-from ..model import CIRCLED, cell_levels, neutral_name
+from ..model import CIRCLED, neutral_name
 from .fmt import E, reset_tips
-from .icons import icon, sprite, temp_mark, trend_mark
+from .icons import icon, sprite
 from .views import (BASIS, LIB_VIEW, REPO_URL, STATE, VIEWS, guide_html, make_ctx, sections, semantic_status, set_lib_links, small_groups,
-                    today_group_prefix, view_breakdown, view_eval, view_header, view_matrix, view_method, view_overview, view_timeline)
+                    view_breakdown, view_eval, view_header, view_matrix, view_method, view_overview, view_timeline)
 
 from .lib_payload import LIB_ASSETS, card_models, write_lib_assets
 from .lib_view import _key as lib_key, counts as lib_counts, view_lib
@@ -45,16 +46,23 @@ def _typeset(html: str) -> str:
     return "".join(x if i % 2 else _TXT.sub(txt, x) for i, x in enumerate(parts))
 
 
-def _now_chip(ctx, compact=False) -> str:
+def _now_chip(ctx) -> str:
+    """顶栏右边：截止日在哪一格（小九宫亮一格）、格名、确认与否。总览页有大字答案，CSS 不显示它。"""
     c = ctx.c
-    tl, ml = cell_levels(c)
     kind, ptxt, _ = semantic_status(ctx)
-    # 读屏名称由可见文字生成（不用 aria-label，免得与可见文字不一致）；「状态」和逗号只给读屏
-    sep = '<span class="sr">，</span>'
-    st = (f'<span class="sr">，{E(ptxt)}</span>' if ptxt else "") if kind == "plain" else f'<span class="nc-s nc-{kind}">{sep}{E(ptxt)}</span>'
-    return (f'<a class="nowchip{" compact" if compact else ""}" href="#today">'
-            # 12-09 复核 A：原来只写「截止日」，下面却是状态不是日期 → 写成「截止日状态」
-            f'<span class="nc-k">截止日状态<span class="sr">：</span></span><span class="nc-c">{trend_mark(tl)}{temp_mark(ml)}<b>{CIRCLED[c - 1]} {E(neutral_name(c))}</b></span>{st}</a>')
+    on = ' class="on"'   # 属性值要带引号：SVG 里 class=on/> 会把斜杠吃进值里，后面的方块就嵌进这一块不见了
+    g = "".join(f'<rect x="{1 + 5.5 * ((k - 1) % 3)}" y="{1 + 5.5 * ((k - 1) // 3)}" width="4.5" height="4.5"{on if k == c else ""}/>' for k in range(1, 10))
+    # 读屏名称由可见文字生成（不用 aria-label，免得与可见文字不一致）；「截止日状态」和逗号只给读屏
+    st = (f'<span class="sr">，{E(ptxt)}</span>' if ptxt else "") if kind == "plain" else f'<span class="nc-s nc-{kind}"><span class="sr">，</span>{E(ptxt)}</span>'
+    return (f'<a class="nowchip" href="#today"><svg class="nc-g{" wait" if kind == "wait" else ""}" viewBox="0 0 17.5 17.5" aria-hidden="true" focusable="false">{g}</svg>'
+            f'<span class="sr">截止日状态：</span><b>{CIRCLED[c - 1]} <span class="nc-nm">{E(neutral_name(c))}</span></b>{st}</a>')
+
+
+def _favicon(c: int) -> str:
+    """浏览器标签页的图标：小九宫，截止日所在格亮、其余暗。data URI 读不到样式表：底色和亮格照抄 :root 的 --bg、--ink，暗格比 --line-2 亮一档（16 像素下才看得见）。"""
+    g = "".join(f'<rect x="{1.5 + 4.5 * ((k - 1) % 3)}" y="{1.5 + 4.5 * ((k - 1) // 3)}" width="4" height="4" rx=".6" fill="{"#eef7fc" if k == c else "#3a6480"}"/>' for k in range(1, 10))
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#06121c"/>{g}</svg>'
+    return "data:image/svg+xml," + quote(svg, safe=" =:/.'()").replace("'", "%27")
 
 
 def _badge(b) -> str:
@@ -74,8 +82,8 @@ def _a(v, badges=None, num=True) -> str:
 
 
 def _nav(views, badges=None) -> str:
-    """侧栏导航分四块（用户 12-09：「目录太乱」）。市场状态是块标题，下面 01 总览、02 时间线、03 依据与验证；
-    03 是原生折叠（<details>）：当前页在组里时 app.js 打开它，平时收起；不开脚本时也能点开。其余三块每块一页，块名就是链接。"""
+    """顶栏导航分四块（用户 12-09：「目录太乱」）。市场状态是块标题，下面 01 总览、02 时间线、03 依据与验证；
+    03 是原生折叠（<details>）：点开是一张四页的小菜单，选了或点到别处就收起；不开脚本时也能点开。其余三块每块一页，块名就是链接。"""
     out = []
     for pid, name, ic, items in sections(views):
         if pid != STATE[0]:
@@ -114,8 +122,8 @@ def _tabs(views, badges) -> str:
 
 
 def _subnav(views) -> str:
-    """窄屏（侧栏收起时）市场状态各页顶上的一行：01 总览 · 02 时间线 · 03 依据与验证；在 03 组的页上再多一行，列出组里四页。
-    宽屏有侧栏，不显示；不开脚本时不显示（各页依次排开，底栏和导览能到每一页）。app.js 管显隐和当前项。"""
+    """窄屏（顶栏导航收起时）市场状态各页顶上的一行：01 总览 · 02 时间线 · 03 依据与验证；在 03 组的页上再多一行，列出组里四页。
+    宽屏有顶栏导航，不显示；不开脚本时不显示（各页依次排开，底栏和导览能到每一页）。app.js 管显隐和当前项。"""
     row1, row2 = [], []
     for it in sections(views)[0][3]:
         if it[0] == "group":
@@ -169,7 +177,7 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     if lowfreq is not None:
         views.append((LOWFREQ_VIEW[0], "") + tuple(LOWFREQ_VIEW[1:]))
         write_lowfreq_assets(docs, lowfreq)
-        lf_html = view_lowfreq(lowfreq, "", view_header)
+        lf_html = view_lowfreq(lowfreq, "", view_header, ctx.o.index)
     o = ctx.o
     asof = str(o.index[-1].date())
     # 时间线悬停用的数据（全部历史）
@@ -188,24 +196,24 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     # 正文按导航顺序排（不开脚本时依次显示）：01 总览、02 时间线、03 组四页，再是其余三块。
     # 生成仍按原来的先后（提示的编号 tip-N 按生成顺序给），只是拼接时把时间线排到矩阵前面
     main = main_cols(ctx, oversold)   # 主图的超跌分级、股债性价比两维（12-10 用户要求）；没有超跌分级的结果时主图不给这两项勾选
-    v_ov, v_mx, v_tl = view_overview(ctx, asof, main), view_matrix(ctx, asof), view_timeline(ctx, asof, main)
+    v_ov, v_mx, v_tl = view_overview(ctx, asof, main, oversold, cards, lib_key() if cards else ""), view_matrix(ctx, asof), view_timeline(ctx, asof, main)
     body = _typeset(v_ov + v_tl + v_mx + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof) + ovs_html + lib_html + lf_html)
     # 交互图另外要用的数据单独成文件，进到有交互图的视图时才随图表库一起加载（首屏不带它）
-    extra = {"small": sorted(small_groups(ev["semantic"])), "today_group": today_group_prefix(ctx), "today": ctx.c}   # 与表格同一套「样本少」「截止日属此组」标记
+    extra = {"small": sorted(small_groups(ev["semantic"]))}   # 与表格同一套「样本少」标记
     # newline="\n"：在 Windows 上生成也写 LF，两侧生成的文件逐字节相同（版本戳按文件字节算）
     (docs / "chart-data.js").write_text(to_js(chart_payload(ctx, extra, main)), encoding="utf-8", newline="\n")
     ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ASSETS}
     badges = _badges(oversold, cards)
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())
-            .replace("{{NOW}}", _now_chip(ctx)).replace("{{NOW_M}}", _now_chip(ctx, compact=True))
+            .replace("{{NOW}}", _now_chip(ctx)).replace("{{FAV}}", _favicon(ctx.c))
             .replace("{{NAV}}", _nav(views, badges)).replace("{{TABS}}", _tabs(views, badges)).replace("{{SUBNAV}}", _subnav(views))
             .replace("{{GUIDE}}", guide_html(views)).replace("{{HELP}}", icon("help"))
             .replace("{{LIBJS}}", (f'<script src="lib.js?v={ver["lib.js"]}" data-idx="lib-index.js?v={ver["lib-index.js"]}" '
                                    f'data-dir="lib/" defer onerror="document.documentElement.classList.add(\'lib-off\')"></script>')
-                         if lib is not None else "")   # lib.js 加载失败：收起工具条，卡片里露出公式（同关掉脚本）
+                         if lib is not None else "")   # lib.js 加载失败：收起工具条，清单里露出公式（同关掉脚本）
             .replace("{{OVSJS}}", (f'<script src="oversold.js?v={ver["oversold.js"]}" data-d="oversold-data.js?v={ver["oversold-data.js"]}" defer></script>')
                      if oversold is not None else "")   # 试算器：进到超跌分级页才加载数据；加载失败时停在静态内容
-            .replace("{{CAL}}", icon("calendar")).replace("{{EXT}}", icon("external")).replace("{{MX}}", icon("matrix", "ic brand-i"))
+            .replace("{{EXT}}", icon("external")).replace("{{MX}}", icon("matrix", "ic brand-i"))
             .replace("{{CSSV}}", ver["style.css"]).replace("{{JSV}}", ver["app.js"])
             .replace("{{ECV}}", ver[ECHARTS]).replace("{{CDV}}", ver["chart-data.js"]).replace("{{CJV}}", ver["charts.js"])
             .replace("{{ASOF}}", asof).replace("{{REPO}}", REPO_URL)
@@ -220,11 +228,12 @@ TEMPLATE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#071420">
+<meta name="theme-color" content="#06121c">
 <meta name="description" content="按方案 v3.1 计算的 A股全市场 3×3 状态（趋势 × 温度），数据截至 {{ASOF}}，每个交易日晚上自动更新。">
 <title>A股全市场状态 · {{ASOF}}</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%2305101a%27/%3E%3Cpath d=%27M3 3h10v10H3zM3 6.33h10M3 9.67h10M6.33 3v10M9.67 3v10%27 fill=%27none%27 stroke=%27%2338bdf8%27 stroke-width=%271.2%27/%3E%3C/svg%3E">
-<link rel="preload" href="vendor/fonts/oxanium-latin-wght-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="{{FAV}}">
+<link rel="preload" href="vendor/fonts/glow-head-0.93.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/barlow-500-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css?v={{CSSV}}">
 <script>(function(d){d.classList.add("js");if(location.hash.length>1)d.classList.add("deep");if(!/[?&]static=1(&|$)/.test(location.search)&&!(window.matchMedia&&matchMedia("(forced-colors: active)").matches))d.classList.add("ec")})(document.documentElement)</script>
 </head>
@@ -232,20 +241,12 @@ TEMPLATE = """<!doctype html>
 {{SPRITE}}
 <a class="skip" href="#main">跳到正文</a>
 <div class="app">
-  <aside class="side" aria-label="导航与数据说明">
-    <div class="brand">{{MX}}<div><h1>A股全市场状态</h1><p>方案 v3.1 · 3×3&nbsp;网格</p></div></div>
-    {{NOW}}
-    <nav aria-label="视图">{{NAV}}</nav>
-    <a class="side-help" href="#help" data-guide>{{HELP}}<span>怎么看</span><kbd aria-hidden="true">?</kbd></a>
-    <div class="side-foot">
-      <p class="sf-snap">{{CAL}}截至 {{ASOF}} · 每个交易日晚上自动更新</p>
-      <p><a class="lk" href="{{REPO}}">代码与说明{{EXT}}</a></p>
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="#today">{{MX}}<h1>A股全市场状态</h1></a>
+      <nav aria-label="视图">{{NAV}}</nav>
+      <div class="top-r">{{NOW}}<span class="top-d">截至 <b>{{ASOF}}</b></span><a class="side-help" href="#help" data-guide>{{HELP}}<span>怎么看</span></a></div>
     </div>
-  </aside>
-  <header class="mtop">
-    <div class="mtop-r"><h1 class="mtop-b">{{MX}}<b>A股全市场状态</b></h1><span class="mtop-d">截至 {{ASOF}}</span></div>
-    {{NOW_M}}
-    <a class="mtop-help" href="#help" data-guide aria-label="怎么看">{{HELP}}</a>
   </header>
   <main id="main" class="main" tabindex="-1">
 {{GUIDE}}
@@ -253,6 +254,7 @@ TEMPLATE = """<!doctype html>
 {{BODY}}
   </main>
   <script>(function(){var d=document.documentElement;try{var t=document.getElementById(decodeURIComponent(location.hash.slice(1))),v=t&&t.closest(".view"),a=document.querySelector(".view.is-active");if(v&&a&&v!==a){a.classList.remove("is-active");v.classList.add("is-active")}}catch(e){}d.classList.remove("deep")})()</script>
+  <footer class="foot"><span>方案 v3.1 · 3×3 网格 · 截至 {{ASOF}} · 每个交易日晚上自动更新</span><span>只陈述状态和证据，不构成投资建议<span class="foot-l"> · <a class="lk" href="{{REPO}}">代码与说明{{EXT}}</a></span></span></footer>
   <nav class="tabbar" aria-label="视图">{{TABS}}</nav>
 </div>
 <script id="hover-data" type="application/json">{{HOVER}}</script>

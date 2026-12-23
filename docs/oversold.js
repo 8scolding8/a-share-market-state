@@ -120,7 +120,13 @@
   function hasEarly(D, d0) { var s = D.cfg.split; return d0 <= String(+s.slice(0, 4) - 1) + s.slice(4); }
 
   // ---------------------------------------------------------------- 图的几何（同 oversold_view；g = {l, r, bt, pb, nt, nb, ax, nmax, i0, w}）
-  function f1(v) { return v.toFixed(1); }
+  function fix(v, d) {   // 同 Python 的 f"{v:.df}"：恰好在一半上时取偶（toFixed 取大的，5/8 会写成 63%，生成器写 62%）
+    var a = Math.abs(v), p = Math.pow(10, d), q;
+    if (a * Math.pow(2, d + 1) % 2 !== 1) return v.toFixed(d);
+    q = Math.floor(a * p);
+    return (v < 0 ? "-" : "") + ((q + q % 2) / p).toFixed(d);
+  }
+  function f1(v) { return fix(v, 1); }
   function X(g, i) { return g.l + (g.w > 1 ? (i - g.i0) / (g.w - 1) : 0) * (g.r - g.l); }   // i 是全部历史里的下标
   function Y1(g, v) { return g.nb - Math.min(v, g.nmax) / g.nmax * (g.nb - g.nt); }
   function bands(g, lv) {   // 同 oversold_view.bands：同一级别连续的日子画成一块；一天的宽度不足 1 个单位时按 1 个单位画
@@ -188,8 +194,57 @@
     }
     return d;
   }
+  // ---------------------------------------------------------------- 字和「之后表现」的图（同 oversold_page.nice / lolli / perf）
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function pct(x, d, sign) {   // 同 fmt.pct：U+2212 负号，四舍五入为 0 的不带正负号
+    if (x == null || isNaN(x)) return "—";
+    if (Math.abs(x * 100) < 0.5 * Math.pow(10, -d)) { x = 0; sign = false; }
+    var s = fix(x * 100, d);
+    return ((sign && x > 0 ? "+" : "") + s).replace("-", "−") + "%";
+  }
+  function num(x, d) {
+    if (x == null || isNaN(x)) return "—";
+    if (Math.abs(x) < 0.5 * Math.pow(10, -d)) x = 0;
+    return fix(x, d).replace("-", "−");
+  }
+  function cls(x) { return x == null || isNaN(x) ? "" : x > 5e-4 ? "up" : x < -5e-4 ? "dn" : ""; }
+  function nice(vals) {   // 收益横轴的两头（整数百分点）：含 0，按 5（跨度大时 10）个百分点取整
+    var lo = Math.min.apply(null, [0].concat(vals)) * 100, hi = Math.max.apply(null, [0].concat(vals)) * 100, s = hi - lo <= 40 ? 5 : 10;
+    var a = Math.floor(lo / s + 1e-9) * s, b = Math.ceil(hi / s - 1e-9) * s;
+    return [a, b > a ? b : a + s];
+  }
+  function lolli(v, ref, a, b, few) {   // 点在 v，横线拉到「平时」ref 那条竖线；few 画空心
+    var p = function (q) { return (Math.min(Math.max(q, a), b) - a) / (b - a) * 100; };
+    var z = "--z:" + f1(p(0)) + "%" + (ref == null ? "" : ";--m:" + f1(p(ref)) + "%");
+    if (v == null) return '<span class="ovs-lt" style="' + z + '"></span>';
+    var s = ref == null ? "" : '<i style="left:' + f1(Math.min(p(v), p(ref))) + "%;width:" + f1(Math.abs(p(v) - p(ref))) + '%"></i>';
+    return '<span class="ovs-lt" style="' + z + '">' + s + "<b" + (few ? ' class="few"' : "") + ' style="left:' + f1(p(v)) + '%"></b></span>';
+  }
+  function perf(rows, base, hs, few) {   // rows：[[级别名, 条件, {持有期: {mean, win, n}}]]；base：{持有期: {mean, win, n}}
+    var vals = [];
+    rows.forEach(function (r) { hs.forEach(function (h) { if (r[2][h].n) vals.push(r[2][h].mean); }); });
+    hs.forEach(function (h) { if (base[h].n) vals.push(base[h].mean); });
+    var q = nice(vals), a = q[0], b = q[1], x0 = function (t) { return (t - a) / (b - a) * 100; };
+    var top = function (t, x, v) {   // 格名，「平时」写在它那条竖线的正上方
+      return '<div class="ovs-pc"><b>' + t + '</b><span class="ovs-pr">' + (x == null ? "" : '<span class="ovs-pb" style="left:' + f1(Math.min(Math.max(x, 14), 86)) + '%">平时 ' + v + "</span>") + "</span></div>";
+    };
+    var ax = function (ts) { return '<div class="ovs-pc"><span class="ovs-pr">' + ts.map(function (t) { return "<span" + (t[2] ? ' class="ovs-nr"' : "") + ' style="left:' + f1(t[0]) + '%">' + t[1] + "</span>"; }).join("") + "</span></div>"; };
+    var out = hs.map(function (h) {
+      var d0 = base[h], m0 = d0.n ? d0.mean * 100 : null, w0 = d0.n ? d0.win * 100 : null;
+      var body = rows.map(function (r) {
+        var d = r[2][h], ok = !!d.n, thin = d.n < few, c = ok ? cls(d.mean) : "";
+        return '<div class="ovs-pw"><div class="ovs-pn0"><b>' + esc(r[0]) + "</b><small>" + esc(r[1]) + "</small></div>" +
+          '<div class="ovs-pc">' + lolli(ok ? d.mean * 100 : null, m0, a, b, thin) + '<span class="ovs-pv' + (c ? " " + c : "") + '">' + (ok ? pct(d.mean, 1, true) : "—") + "</span></div>" +
+          '<div class="ovs-pc">' + lolli(ok ? d.win * 100 : null, w0, 0, 100, thin) + '<span class="ovs-pv">' + (ok ? pct(d.win, 0) : "—") + "<small>" + d.n + " 段</small></span></div></div>";
+      }).join("");
+      return '<div class="ovs-ph"><div class="ovs-pw ovs-pt"><div class="ovs-pn0"></div>' + top("之后 " + h + " 日 · 平均", m0 == null ? null : x0(m0), pct(d0.mean, 1, true)) + top("上涨概率", w0, pct(d0.win, 0)) + "</div>" + body +
+        '<div class="ovs-pw ovs-pa"><div class="ovs-pn0"></div>' + ax([a, 0, b].filter(function (t, i, l) { return l.indexOf(t) === i; }).map(function (t) { return [x0(t), pct(t / 100, 0, true), t !== 0 && Math.abs(x0(t) - x0(0)) < 30]; })) +
+        ax([0, 50, 100].map(function (t) { return [t, t + "%"]; })) + "</div></div>";
+    });
+    return '<div class="ovs-pf" role="img" aria-label="各级之后 ' + hs.join(" 日、") + ' 日的平均涨跌和上涨概率，与平时对照，数字同下表">' + out.join("") + "</div>";
+  }
   var M = { decode: decode, paths: paths, levels: levels, episodes: episodes, stats: stats, baseline: baseline, allPaths: allPaths,
-    winStart: winStart, hasEarly: hasEarly, bands: bands, bars: bars, price: price, xTicks: xTicks, overlay: overlay };
+    winStart: winStart, hasEarly: hasEarly, bands: bands, bars: bars, price: price, xTicks: xTicks, overlay: overlay, pct: pct, nice: nice, lolli: lolli, perf: perf };
   if (typeof module === "object" && module.exports) { module.exports = M; return; }
 
   // ---------------------------------------------------------------- 页面
@@ -198,9 +253,9 @@
   if (!sec || !me || /[?&]static=1(&|$)/.test(location.search)) return;
   var svg = document.getElementById("ovs-svg"), fig = document.getElementById("ovs-fig"), read = document.getElementById("ovs-read");
   var ctl = document.getElementById("ovs-ctl"), sum = document.getElementById("ovs-sum"), rg = document.getElementById("ovs-rg");
-  var statsEl = document.getElementById("ovs-stats"), epsEl = document.getElementById("ovs-eps"), xtab = document.getElementById("ovs-xtab");
+  var statsEl = document.getElementById("ovs-stats"), epsEl = document.getElementById("ovs-eps"), xtab = document.getElementById("ovs-xtab"), perfEl = document.getElementById("ovs-perf");
   var from = document.getElementById("ovs-from");
-  if (!svg || !ctl || !rg || !xtab) return;
+  if (!svg || !ctl || !rg || !xtab || !perfEl) return;
   var D, K, P, NE0, cur = null, R = null, at = -1, state = 0, MCH = null;
   var da = function (k) { return +svg.getAttribute("data-" + k); };
   // N：全部历史的天数；i0、w：所画区间的第一天和天数
@@ -208,19 +263,6 @@
   G.w = G.N - G.i0; G.e = G.N - 1;   // G.e：区间最后一天（自定义时间段可以不到最后一天，用户 12-10）；G.w = G.e − G.i0 + 1
   var cu0 = document.getElementById("ovs-d0"), cu1 = document.getElementById("ovs-d1");
 
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function pct(x, d, sign) {   // 同 fmt.pct：U+2212 负号，四舍五入为 0 的不带正负号
-    if (x == null || isNaN(x)) return "—";
-    if (Math.abs(x * 100) < 0.5 * Math.pow(10, -d)) { x = 0; sign = false; }
-    var s = (x * 100).toFixed(d);
-    return ((sign && x > 0 ? "+" : "") + s).replace("-", "−") + "%";
-  }
-  function num(x, d) {
-    if (x == null || isNaN(x)) return "—";
-    if (Math.abs(x) < 0.5 * Math.pow(10, -d)) x = 0;
-    return x.toFixed(d).replace("-", "−");
-  }
-  function cls(x) { return x == null || isNaN(x) ? "" : x > 5e-4 ? "up" : x < -5e-4 ? "dn" : ""; }
   function tp(k) { return (parseFloat(k) * 100).toFixed(0) + "%"; }
   function ret(a) {
     if (!a || !a.n) return "—";
@@ -231,8 +273,8 @@
   function seq(a, b) { var o = []; for (var i = a; i <= b; i++) o.push(i); return o; }
   function table(head, rows, k, numCols, label, region) {   // 同 fmt.table 的结构；region：滚动区的名称（默认取首列列名）
     var h = head.map(function (c, i) {
-      var p = c.split("\n");
-      return '<th scope="col"' + (numCols.indexOf(i) >= 0 ? ' class="num"' : "") + ">" + esc(p[0]) + (p[1] ? '<span class="th-s">' + esc(p[1]) + "</span>" : "") + "</th>";
+      var pre = Array.isArray(c) ? c[1] : "", p = (pre ? c[0] : c).split("\n"), t = esc(p[0]) + (p[1] ? '<span class="th-s">' + esc(p[1]) + "</span>" : "");   // [列名, 图题]：图题排在列名左边
+      return '<th scope="col"' + (numCols.indexOf(i) >= 0 ? ' class="num"' : "") + ">" + (pre ? pre + '<span class="th-w">' + t + "</span>" : t) + "</th>";
     }).join("");
     var b = rows.map(function (r) {
       return "<tr>" + r.map(function (c, i) {
@@ -242,11 +284,11 @@
         return "<" + tag + (cl ? ' class="' + cl + '"' : "") + ">" + t + "</" + tag.split(" ")[0] + ">";
       }).join("") + "</tr>";
     }).join("");
-    var fit = k.split(" ").indexOf("narrow") >= 0 ? " fit" : "";
-    return '<div class="tw' + fit + '" tabindex="0" role="region" aria-label="' + esc(region || head[0].split("\n")[0]) + '"><table class="tbl sticky1 ' + k +
+    return '<div class="tw" tabindex="0" role="region" aria-label="' + esc(region || head[0].split("\n")[0]) + '"><table class="tbl sticky1 ' + k +
       '" aria-label="' + esc(label) + '"><thead><tr>' + h + "</tr></thead><tbody>" + b + "</tbody></table></div>";
   }
   function nm(n) { return D.cfg.names[n]; }
+  function FEW() { return D.cfg.few || 10; }   // 不足几段画空心（oversold_page.FEW）
   function cond(n) {
     return n === 1 ? "任一类 ≥ " + D.cfg.l1min + " 个进 " + tp(R.tail) : n === 2 ? "三类各 ≥ 1 个进 " + tp(R.tail) : "≥ " + R.x + " 个进 " + tp(R.ext);
   }
@@ -279,20 +321,21 @@
   // 读数行里的叠加曲线（同 oversold_view._ov_read）：当天没有值时取之前最近一天的值并注明日期；OVJ[i] = 第 i 天及以前最近一个有值的下标
   var OVJ = null;
   function ovRead(i) {
-    if (!D.ov) return "";
+    if (!D.ov) return [];
     if (!OVJ) { OVJ = []; var j = -1; for (var k = 0; k < D.ov.v.length; k++) { if (D.ov.v[k] != null) j = k; OVJ.push(j); } }
     var j2 = OVJ[i];
-    if (j2 == null || j2 < 0) return "";
-    return " · " + esc(D.ov.name) + " " + pct(D.ov.v[j2], 1) + (j2 === i ? "" : "（截至 " + D.dates[j2] + "）");
+    if (j2 == null || j2 < 0) return [];
+    return [[esc(D.ov.name), pct(D.ov.v[j2], 1) + (j2 === i ? "" : "<small>（截至 " + D.dates[j2] + "）</small>")]];
   }
   function readout(i) {
     var lv = cur.lv[i], kt = K[R.tail];
-    var parts = D.cats.map(function (c, j) { return D.catName[c] + " " + kt[j][i]; }).join("、");
-    // 两行短事实（12-09 精简，与 oversold_view._readout 同一写法）；读屏念时两行之间有一个逗号停顿
-    return "<span><b>" + D.dates[i] + "</b> · 中证全指 " + num(D.close.WA[i], 0) + ovRead(i) + " · " + esc(lv ? nm(lv) : "未到一级") +
-      '</span><span><span class="sr">，</span>进入 ' + tp(R.tail) + "：" + parts + " · 进入 " + tp(R.ext) + "：" + cur.ne[i] + " 个</span>";
+    var parts = D.cats.map(function (c, j) { return '<span class="nw">' + esc(D.catName[c]) + " " + kt[j][i] + "</span>"; }).join("、");
+    // 日期和级别一行，其余一项一行（与 oversold_view._readout 同一写法）；读屏念时每项之间有一个逗号停顿
+    var sep = '<span class="sr">，</span>', rows = [["中证全指", num(D.close.WA[i], 0)]].concat(ovRead(i), [["进入 " + tp(R.tail), parts], ["进入 " + tp(R.ext), cur.ne[i] + " 个"]]);
+    return '<div class="rd-h"><b>' + D.dates[i] + "</b><b>" + esc(lv ? nm(lv) : "未到一级") + "</b>" + sep + '</div><dl class="rd-l">' +
+      rows.map(function (r) { return "<div><dt>" + r[0] + "</dt> <dd>" + r[1] + sep + "</dd></div>"; }).join("") + "</dl>";
   }
-  // 读数：图下的那行字和读屏念的滑块值（aria-valuetext）取同一份；i < 0 时收起竖线，读数停在最后一天。滑块的值从区间第一天算起
+  // 读数：图旁的那几行字和读屏念的滑块值（aria-valuetext）取同一份；i < 0 时收起竖线，读数停在最后一天。滑块的值从区间第一天算起
   function show(i) {
     var c = svg.querySelector(".ovs-cur"), j = i < 0 ? G.e : i;
     at = i;
@@ -322,19 +365,27 @@
   // 三级取不同 x 在区间里的表现（同 oversold_view._x_table）：现行的极端分位，两个标的；不跟试算器的门槛走
   function xTable(s0, ea, BASE) {
     var h1 = D.cfg.horizons[0], h2 = D.cfg.horizons[D.cfg.horizons.length - 1], y = D.cfg.split.slice(0, 4);
-    var rows = (D.cfg.xs || []).map(function (x) {
+    var ss = (D.cfg.xs || []).map(function (x) {
       var m = new Uint8Array(G.N);
       for (var i = 0; i < G.N; i++) m[i] = NE0[i] >= x ? 1 : 0;
-      var s = stats(D, P, m, s0, G.e), b = s.by;
-      var r = [["≥ " + x + " 个", x === D.cfg.x ? "ovs-cur" : ""], String(s.days), String(s.episodes), num(s.per_year, 1),
-        ret(b["WA" + h1]), ret(b["WA" + h2]), ret(b["EW" + h2])];
+      return [x, stats(D, P, m, s0, G.e)];
+    });
+    // 中证全指 60 日那一格左边一根：点 = 平均涨跌，竖线 = 平时，不足 few 段画空心（同 oversold_view._x_table）；现行、试算中选的 x 各标一下
+    var ref = BASE["WA" + h2].mean, q = nice([ref].concat(ss.map(function (a) { return a[1].by["WA" + h2].mean; })).filter(function (v) { return v != null; }));
+    var bar = function (d) { var t = ret(d), g = lolli(d.n ? d.mean * 100 : null, ref == null ? null : ref * 100, q[0], q[1], d.n < FEW()); var w = g + '<span class="ovs-xv">' + (Array.isArray(t) ? t[0] : t) + "</span>"; return Array.isArray(t) ? [w, t[1]] : w; };
+    var rows = ss.map(function (a) {
+      var x = a[0], s = a[1], b = s.by, now = x === D.cfg.x, sel = !now && x === R.x && +R.ext === D.cfg.ext;
+      var r = [["≥ " + x + " 个" + (now ? '<span class="ovs-nowx"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-check"/></svg>现行</span>' : sel ? '<span class="ovs-selx">所选</span>' : ""), now ? "ovs-cur" : sel ? "ovs-sel" : ""],
+        String(s.days), String(s.episodes), num(s.per_year, 1), ret(b["WA" + h1]), bar(b["WA" + h2]), ret(b["EW" + h2])];
       if (ea) r.push(split(b["WA" + h2].early), split(b["WA" + h2].late));
       return r;
     });
-    var base = [["平时", "base"], [String(G.w), "base"], ["—", "base"], ["—", "base"], ret(BASE["WA" + h1]), ret(BASE["WA" + h2]), ret(BASE["EW" + h2])];
+    var x0 = function (t) { return (t - q[0]) / (q[1] - q[0]) * 100; }, rb = ret(BASE["WA" + h2]);
+    var axis = '<span class="ovs-lt ovs-xa" aria-hidden="true">' + [q[0], 0, q[1]].filter(function (t, i, l) { return l.indexOf(t) === i; }).filter(function (t) { return t === 0 || Math.abs(x0(t) - x0(0)) >= 15; }).map(function (t) { return '<em style="left:' + f1(x0(t)) + '%">' + pct(t / 100, 0, true) + "</em>"; }).join("") + '</span><span class="ovs-xv">';
+    var base = [["平时", "base"], [String(G.w), "base"], ["—", "base"], ["—", "base"], ret(BASE["WA" + h1]), Array.isArray(rb) ? [axis + rb[0] + "</span>", rb[1]] : axis + rb + "</span>", ret(BASE["EW" + h2])];
     if (ea) base.push("", "");
     rows.push(base);
-    var head = ["进入 " + tp(D.cfg.ext) + "\n分位的指标", "天数", "段数", "每年\n段数", "中证全指\n" + h1 + " 日", "中证全指\n" + h2 + " 日", "等权全A\n" + h2 + " 日"];
+    var head = ["进入 " + tp(D.cfg.ext) + "\n分位的指标", "天数", "段数", "每年\n段数", "中证全指\n" + h1 + " 日", ["中证全指\n" + h2 + " 日", '<span class="ovs-xh" aria-hidden="true"><b>' + h2 + " 日平均</b>" + (ref == null ? "" : '<i style="left:' + f1(Math.min(Math.max(x0(ref * 100), 14), 86)) + '%">平时 ' + pct(ref, 1, true) + "</i>") + "</span>"], "等权全A\n" + h2 + " 日"];
     if (ea) head.push("中证全指 " + h2 + " 日\n" + y + " 年及以前", "中证全指 " + h2 + " 日\n" + (+y + 1) + " 年起");
     return table(head, rows, "ovs-xt", seq(1, ea ? 8 : 6), "三级取不同个数的历史表现");
   }
@@ -356,6 +407,8 @@
     var head = ["条件", "天数", "段数", "每年\n段数", "之后 " + h1 + " 日\n平均 · 上涨概率", "之后 " + h2 + " 日\n平均 · 上涨概率", h2 + " 日最大\n不利幅度"];
     if (ea) head.push(h2 + " 日 · " + y + " 年及以前\n段数 · 平均", h2 + " 日 · " + (+y + 1) + " 年起\n段数 · 平均");
     statsEl.innerHTML = table(head, rows, "ovs-st", seq(1, ea ? 8 : 6), "各级的历史表现");
+    var pick = function (by) { var r = {}; r[h1] = by[t + h1]; r[h2] = by[t + h2]; return r; };
+    perfEl.innerHTML = perf([1, 2, 3].map(function (k) { return [nm(k), cond(k), pick(S[k].by)]; }), pick(BASE), [h1, h2], FEW());
     epsEl.innerHTML = [3, 2].map(function (k) {
       var s = S[k], b1 = s.by[t + h1], b2 = s.by[t + h2], r = [];
       for (var i = s.eps.length - 1; i >= 0; i--) {
@@ -364,14 +417,14 @@
           b1.each[i] == null ? "未满期" : one(b1.each[i]), b2.each[i] == null ? "未满期" : one(b2.each[i]), b2.each_mae[i] == null ? "—" : one(b2.each_mae[i])]);
       }
       return '<div class="ovs-ep"><h4 class="ovs-h4">' + esc(nm(k)) + '的各段<span class="ovs-d">' + s.eps.length + " 段，新的在上</span></h4>" +
-        table(["开始", "结束", "触发\n天数", "之后 " + h1 + " 日", "之后 " + h2 + " 日", h2 + " 日最大\n不利幅度"], r, "narrow ovs-et", [2, 3, 4, 5], nm(k) + "的各段", nm(k) + "的各段") + "</div>";
+        table(["开始", "结束", "触发\n天数", "之后 " + h1 + " 日", "之后 " + h2 + " 日", h2 + " 日最大\n不利幅度"], r, "ovs-et", [2, 3, 4, 5], nm(k) + "的各段", nm(k) + "的各段") + "</div>";
     }).join("");
     xtab.innerHTML = xTable(s0, ea, BASE);
     var def = R.x === D.cfg.x && +R.ext === D.cfg.ext && +R.tail === D.cfg.tail, lv = cur.lv[G.N - 1], rn = esc(rangeName(R.r));
     // 两行短事实（12-09 精简，与 oversold_view.summary_line 同一写法，开头写区间）
     sum.innerHTML = "<span>" + rn + " · 按" + (def ? "现行门槛" : "所选门槛") + "（" + esc(cond(3)) + " · 一级、二级看 " + tp(R.tail) + " 分位）</span><span>三级 " + S[3].days + " 天 · " +
       S[3].episodes + " 段 · 每年约 " + num(S[3].per_year, 1) + " 段 · 今天为" + esc(lv ? nm(lv) : "未到一级") + "</span>" +
-      (def ? "" : '<span class="ovs-sum-x">页面上方「今天」「逐条条件」仍按现行门槛</span>');
+      (def ? "" : '<span class="ovs-sum-x">页面上方的级别和逐条条件仍按现行门槛</span>');
     // 区间的名字：图的标题旁（同 oversold_view.range_label）、x 对照表的小标题
     if (from) from.textContent = rangeName(R.r) + " · " + D.dates[s0] + (G.e < G.N - 1 ? " 至 " + D.dates[G.e] : " 起");   // 数字和单位之间用不断行空格，同生成器的 _UNIT
     Array.prototype.forEach.call(sec.querySelectorAll(".ovs-rl"), function (e) { e.textContent = rangeName(R.r); });
@@ -496,6 +549,9 @@
     s.onerror = function () { state = -1; };
     document.head.appendChild(s);
   }
+  // 窄屏上全部指标的清单先收起（不开脚本时是展开的）
+  var all = document.getElementById("ovs-all");
+  if (all && window.matchMedia && matchMedia("(max-width: 700px)").matches) all.open = false;
   function maybe() {
     if (!sec.classList.contains("is-active")) return;
     if (!state) load();

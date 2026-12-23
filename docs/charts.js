@@ -19,7 +19,7 @@
     ink: tk("--ink"), ink2: tk("--ink-2"), ink3: tk("--ink-3"), line: tk("--line"), line2: tk("--line-2"),
     bg: tk("--bg"), main: tk("--main"),
     surface: tk("--surface"), sunken: tk("--sunken"), raised: tk("--raised"), band: tk("--band"),
-    t: [tk("--t0"), tk("--t1"), tk("--t2")], m: [tk("--m0"), tk("--m1"), tk("--m2")],
+    lineB: tk("--line-b"), tb: [tk("--tb0"), tk("--tb1"), tk("--tb2")], t: [tk("--t0"), tk("--t1"), tk("--t2")], m: [tk("--m0"), tk("--m1"), tk("--m2")],
     up: tk("--up"), dn: tk("--dn"), warn: tk("--warn"), pan: tk("--ev-pan"), hot: tk("--ev-hot")
   };
   var FONT = tk("--font");
@@ -27,7 +27,6 @@
   var fmt = U.fmt, N = D.date.length, T = M.tl;
   var say = U.say || function () {};   // 读屏播报（app.js 里的 status 区）
   var TXT = { fontFamily: FONT, color: C.ink2, fontSize: 12 };
-  var all = [];   // 所有已建的图，窗口尺寸变化时一起重排
   function narrow() { return window.innerWidth <= 700; }
   function $(id) { return document.getElementById(id); }
   // 重活（整张图重画、新建图表）放到浏览器先把这一下的反馈画出来之后：按钮状态、摘要马上变，图随后跟上
@@ -41,9 +40,7 @@
   function nb(t) { return t.replace(/(\d%?) (?=[\u4e00-\u9fff])/g, "$1\u00a0"); }   // 数字与中文单位不拆行（与生成器的 _typeset 相同）
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function mk(box) {
-    var c = E.init(box, null, { renderer: "canvas" });
-    all.push(c);
-    return c;
+    return E.init(box, null, { renderer: "canvas" });
   }
 
   // ================================================================= 主图（01 市场总览、02 历史时间线、超跌分级共用；用户 12-10 要求）
@@ -89,8 +86,9 @@
     return [];
   }
   function LOG(v) { return v == null || !(v > 0) ? null : Math.log(v); }
-  // 走势图背景色的透明度：趋势档（下行 / 走平 / 上行），超跌分级（0 级不画 / 一级 / 二级 / 三级，同超跌分级页的 --ov1..3）。图例的小样按同样的浓度画（style.css 的 .mch-bt*）
-  var TB = [0.2, 0.08, 0.2], OB = [0, 0.16, 0.38, 0.72];
+  // 走势图背景色的透明度：超跌分级（0 级不画 / 一级 / 二级 / 三级，同 style.css 的 --ov1..3）。图例的小样按同样的浓度画（style.css 的 .mch-bt*）
+  // 趋势档用实色 --tb0..2（同一种蓝灰的暗 / 中 / 亮，越往上越亮）；没有数据的日子不画
+  var OB = [0, 0.07, 0.19, 0.44];
   var MCS = [];   // 已建的主图（窗口尺寸变化时重排）
 
   function mainChart(cfg) {
@@ -148,8 +146,10 @@
     // ---- 版面：走势图（主图）在上；勾了副图的项依次往下排；最下面是区间滑块。
     // 叠加的都画在走势图里（用户 12-10：不要在下面另放色带）：趋势档、超跌分级是背景色，温度档给指数线上色
     function geom() {
-      var nw = narrow(), L = nw ? 46 : 58, R = nw ? 40 : 76;
-      var y = 26, h0 = nw ? 190 : 260, P = [{ k: "main", top: y, h: h0 }], SP = [];
+      var nw = narrow(), L = nw ? 46 : 58;
+      // 右边留白只在有东西要写时才留（线尾的名字、右轴、副图的档名）
+      var need = sel.ew.o || sel.erp.o || SUBS.some(function (k) { return sel[k].s; }), R = need ? (nw ? 40 : 76) : (nw ? 10 : 18);
+      var y = 26, h0 = nw ? 190 : cfg.wide && window.innerWidth > 1100 ? cfg.wideH || 450 : 260, P = [{ k: "main", top: y, h: h0 }], SP = [];
       y += h0;
       SUBS.forEach(function (k) {
         if (!sel[k].s) return;
@@ -159,6 +159,11 @@
         P.push({ k: k, top: y, h: h, rows: rows });
         y += h;
       });
+      // 02：整张图的高度由 cfg.fill 定（占满首屏），走势图吃掉副图剩下的；勾掉副图时走势图变高，整张图不缩
+      if (cfg.fill && !nw) {
+        var d = Math.max(240 - h0, cfg.fill() - (y + 60));
+        y += d; P.forEach(function (p, i) { if (i) p.top += d; else p.h += d; });
+      }
       var sl = F.zoom ? 24 : 0, slTop = y + 26;
       return { nw: nw, L: L, R: R, P: P, SP: SP, sl: sl, slTop: slTop, H: F.zoom ? slTop + sl + 10 : y + 30 };
     }
@@ -191,9 +196,11 @@
       var ovCol = function (a) { return function (k) { return alpha(C.warn, a[k]); }; };
       var m = G.P[0];
       // 走势图的背景色（用户 12-10：趋势档、超跌分级叠加时都直接画进走势图的背景，同超跌分级页）。
-      // 趋势档：上行、下行 20%，走平 8% 的档位色；超跌分级：琥珀 16% / 38% / 72%（同超跌分级页）。两个都勾时超跌分级盖在趋势档上面
-      if (sel.trend.o) runs(function (i) { return S.tl[i]; }, m.top, m.h, function (k) { return alpha(C.t[k], TB[k]); }, full(m.h), zero);
-      if (sel.ovs.o) runs(lvKey, m.top, m.h, ovCol(OB), full(m.h), zero);
+      // 趋势档：同一种蓝灰的暗 / 中 / 亮；超跌分级：荧光黄三档（同超跌分级页）。两个都勾时超跌分级盖在趋势档上面
+      var lh = lane(), mh = m.h - (lh ? lh + 2 : 0);
+      if (lh) drawLane(g, G.L, m.top + m.h - lh, W - G.L - G.R);
+      else if (sel.trend.o) runs(function (i) { return S.tl[i]; }, m.top, m.h, function (k) { return C.tb[k]; }, full(m.h), zero);
+      if (sel.ovs.o) runs(lvKey, m.top, mh, ovCol(OB), full(mh), zero);
       // 副图里画在这一层的：情绪行、③ / ⑨ 行、超跌分级的级别底色和竖条
       G.P.forEach(function (p) {
         if (p.k === "evt") {
@@ -245,6 +252,24 @@
       }
     }
     // 时间轴刻度：年初一定标（加粗），放得下再标月初，区间很短时标周初；相邻标签留够间距，不靠图表库自动丢标签
+    // 趋势档：区间不超过约 5 年时画成走势图的背景；再长时一天不到一个像素，背景只剩密密的细条，改画在图底的一条细带里，仍是一天一格。
+    // 几天挤进一个像素时取这几天颜色的平均；截止日所在的那一段至少 3 像素宽，看得出今天是哪一档
+    var LANE = 16, laneOn = false, day1 = null;
+    function lane() { return sel.trend.o && win[1] - win[0] + 1 > 1300 ? LANE : 0; }
+    function drawLane(g, x, y, w) {
+      if (!day1) {
+        day1 = el("canvas"); day1.width = N; day1.height = 1;
+        var q = day1.getContext("2d");
+        S.tl.forEach(function (k, i) { if (k != null) { q.fillStyle = C.t[k]; q.fillRect(i, 0, 1, 1); } });
+      }
+      var n = win[1] - win[0] + 1, i = win[1], k = S.tl[i];
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+      g.drawImage(day1, win[0], 0, n, 1, x, y, w, LANE);
+      if (i !== N - 1 || k == null) return;
+      while (i > win[0] && S.tl[i - 1] === k) i--;
+      var lw = Math.max((win[1] - i + 1) / n * w, 3);
+      g.fillStyle = C.t[k]; g.fillRect(x + w - lw, y, lw, LANE);
+    }
     var ticks = {};
     function calcTicks() {
       ticks = {};
@@ -292,7 +317,8 @@
       }
       if (!(lo < hi)) { lo = lo > 0 && lo < Infinity ? lo : 1000; hi = lo * 1.2; lo /= 1.2; }
       lo *= 0.97; hi *= 1.03;
-      return { min: Math.log(lo), max: Math.log(hi), ticks: niceTicks(lo, hi).map(Math.log) };
+      var a = Math.log(lo), b = Math.log(hi), lh = lane();
+      return { min: lh ? a - (b - a) * (lh + 4) / (G.P[0].h - lh - 4) : a, max: b, ticks: niceTicks(lo, hi).map(Math.log) };   // 图底有细带时线往上让
     }
     function gridLines(pa) {
       return pa.ticks.map(function (t) { return { yAxis: t, lineStyle: { color: C.line, type: "solid", width: 1 }, label: { show: false } }; });
@@ -316,16 +342,21 @@
       var mp = M.p.temp.enter;
       return [zone(mp.high, 1, "高温", C.m[2], tint ? 0.09 : 0), zone(mp.low, mp.high, "常温"), zone(0, mp.low, "低温", C.m[0], tint ? 0.12 : 0)];
     }
+    function title(t, u, y) {
+      return { text: "{t|" + t + "}" + (u ? "{u|  " + u + "}" : ""), left: G.L, top: y - 21, padding: 0,
+        textStyle: { rich: { t: { color: C.ink, fontWeight: 600, fontSize: 12, fontFamily: FONT }, u: { color: C.ink3, fontSize: 12, fontFamily: FONT } } } };
+    }
+    function mainTitle() {
+      var u = lane() ? "图底细带 = 每天的趋势档" : "";
+      if (!G.nw) u = ["对数刻度", u, sel.temp.o ? "线色 = 温度档" : "", sel.erp.o ? "右轴 " + (cfg.erpName || "股债性价比") : ""].filter(Boolean).join(" · ");
+      return title(cfg.title0 || "中证全指", u, G.P[0].top);
+    }
     var TEMP_LINE = { color: C.ink, width: 1.3 }, TEMP_DIM = { color: C.ink3, width: 1 };
     function option() {
       G = geom();
       calcTicks();
       var s = win[0], e = win[1], P = G.P, n = P.length;
       var tp = M.p.trend.enter, mp = M.p.temp.enter;
-      var title = function (t, u, y) {
-        return { text: "{t|" + t + "}" + (u ? "{u|  " + u + "}" : ""), left: G.L, top: y - 21, padding: 0,
-          textStyle: { rich: { t: { color: C.ink, fontWeight: 600, fontSize: 12, fontFamily: FONT }, u: { color: C.ink3, fontSize: 11, fontFamily: FONT } } } };
-      };
       var line = function (id, name, xi, yi, data, st) {
         return { id: id, name: name, type: "line", xAxisIndex: xi, yAxisIndex: yi, data: data, symbol: "none", showSymbol: false, sampling: "lttb",
           animation: false, connectNulls: false, lineStyle: st, itemStyle: { color: st.color },
@@ -358,7 +389,7 @@
         axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, customValues: pa.ticks, formatter: function (v) { return fmt(Math.exp(v), 0); } } });
       yAxes.push({ id: "y1", type: "value", gridIndex: 0, position: "right", min: 0, max: 1, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
         axisLabel: { show: sel.erp.o, color: C.ink3, fontSize: 11, fontFamily: FONT, customValues: [0, 0.5, 1], formatter: pc } });
-      titles.push(title(cfg.title0 || "中证全指", G.nw ? "" : "对数刻度" + (sel.temp.o ? " · 线色 = 温度档" : "") + (sel.erp.o ? " · 右轴 " + (cfg.erpName || "股债性价比") : ""), P[0].top));
+      titles.push(mainTitle());
       var wa = line("wa", cfg.waName || "中证全指", 0, 0, WAL, waLine(s, e));
       wa.areaStyle = waArea(s, e);
       // 温度档叠加：指数线按当天的温度档上色（低温 / 常温 / 高温，温度档的三个色）。画法：白线收起，按温度档切成三条线，
@@ -387,13 +418,13 @@
       }
       // 指数线按温度档上色时，白线的数据大多是空的，线尾名字会落到别处：不写（看图例）
       if (sel.temp.o) wa.endLabel = { show: false };
-      if (sel.erp.o) series.push(line("erp", cfg.erpName || "股债性价比", 0, 1, S.erp, { color: C.main, width: 1.2 }));
+      if (sel.erp.o) series.push(line("erp", cfg.erpName || "股债性价比", 0, 1, S.erp, { color: C.lineB, width: 1.2 }));
       if (sel.evt.o) {
-        // 触发点标在指数线上（用户 12-10）：恐慌 ▲ 在线下、尖朝上指着低点（荧光黄 --ev-pan），过热 ▼ 在线上、尖朝下指着高点（红 --ev-hot）；
+        // 触发点标在指数线上（用户 12-10）：恐慌 ▲ 在线下、尖朝上指着低点（荧光黄 --ev-pan），过热 ▼ 在线上、尖朝下指着高点（杏橙 --ev-hot，同「高温」）；
         // 放大到 14px、描一圈台面色，压在背景色和线上也看得清。形状同事件行和图例
         var tri = function (id, idx, pan) {
           return { id: id, type: "scatter", xAxisIndex: 0, yAxisIndex: 0, silent: true, animation: false, symbol: "triangle", symbolRotate: pan ? 0 : 180, symbolSize: 14,
-            symbolOffset: [0, pan ? 13 : -13], itemStyle: { color: pan ? C.pan : C.hot, borderColor: C.bg, borderWidth: 1.5 }, z: 6,
+            symbolOffset: [0, pan ? 13 : -13], itemStyle: { color: pan ? C.pan : C.hot, borderColor: C.bg, borderWidth: 1.5, opacity: 1 }, z: 6,
             data: idx.filter(function (i) { return WAL[i] != null; }).map(function (i) { return [i, WAL[i]]; }) };
         };
         series.push(tri("tp", trig.pan, true), tri("th", trig.hot, false));
@@ -432,9 +463,9 @@
           titles.push(title("恐慌 / 过热与底部修复", G.nw ? "" : "连续几天只标第一天", p.top));
           series.push(
             { id: "ep", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolSize: 11,
-              itemStyle: { color: C.pan, borderColor: C.bg, borderWidth: 1 }, z: 3, data: pick(trig.pan, 1) },
+              itemStyle: { color: C.pan, borderColor: C.bg, borderWidth: 1, opacity: 1 }, z: 3, data: pick(trig.pan, 1) },
             { id: "eh", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolRotate: 180, symbolSize: 11,
-              itemStyle: { color: C.hot, borderColor: C.bg, borderWidth: 1 }, z: 3, data: pick(trig.hot, 1) },
+              itemStyle: { color: C.hot, borderColor: C.bg, borderWidth: 1, opacity: 1 }, z: 3, data: pick(trig.hot, 1) },
             { id: "er", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "emptyCircle", symbolSize: 7,
               itemStyle: { color: C.ink, borderWidth: 1.5 }, z: 3, data: pick(trig.rep, 1) });
         } else if (p.k === "cell") {
@@ -448,7 +479,7 @@
         } else if (p.k === "erp") {
           yAxes.push(yv(gi, 0, 1, [0, 0.5, 1], pc));
           titles.push(title(cfg.erpName || "股债性价比", G.nw ? "" : "0 ~ 100%，越高越偏多", p.top));
-          var r2 = line("erp2", cfg.erpName || "股债性价比", gi, yi, S.erp, { color: C.main, width: 1.2 });
+          var r2 = line("erp2", cfg.erpName || "股债性价比", gi, yi, S.erp, { color: C.lineB, width: 1.2 });
           r2.markLine = ml([bl(0.5)]);
           series.push(r2);
         }
@@ -476,8 +507,9 @@
     }
 
     // ---- 图例（用户 12-10：勾了哪些就列哪些，每种颜色、线型、符号都写明是什么）。走势图上的在前，副图的按从上到下的顺序在后；
-    // 小样的颜色、浓度与图上相同（style.css 的 .mch-* 与上面的 TB / OB 对应）
+    // 小样的颜色、浓度与图上相同（style.css 的 .mch-* 与上面的 OB、--tb* 对应）
     function legend() {
+      laneOn = !!lane();
       if (!cfg.lg) return;
       var tp = M.p.trend.enter, mp = M.p.temp.enter, wn = cfg.waName || "中证全指", en = cfg.erpName || "股债性价比";
       var lvn = cfg.ovsNames || { 1: "一级", 2: "二级", 3: "三级" };
@@ -490,8 +522,8 @@
       g.push([sel.temp.o ? "走势图 · " + wn + "（线色 = 温度档）" : "走势图", main]);
       if (sel.ew.o) g[0][1].push([ln("ew"), "等权全A（与" + wn + "同起点）"]);
       if (sel.erp.o) g[0][1].push([ln("erp"), en + "（按右轴 0–100% 读）"]);
-      if (sel.trend.o) g.push(["背景 · 趋势档", [[sw("mch-bt2"), "上行"], [sw("mch-bt1"), "走平"], [sw("mch-bt0"), "下行"]]]);
-      if (sel.ovs.o) g.push(["背景 · 超跌分级" + (sel.trend.o ? "（盖在趋势档上）" : ""), [1, 2, 3].map(function (k) { return [sw("mch-bo" + k), lvn[k]]; })]);
+      if (sel.trend.o) g.push([lane() ? "图底细带 · 趋势档" : "背景 · 趋势档", [2, 1, 0].map(function (k) { return [sw((lane() ? "f-t" : "mch-bt") + k), ["下行", "走平", "上行"][k]]; })]);
+      if (sel.ovs.o) g.push(["背景 · 超跌分级" + (sel.trend.o && !lane() ? "（盖在趋势档上）" : ""), [1, 2, 3].map(function (k) { return [sw("mch-bo" + k), lvn[k]]; })]);
       if (sel.evt.o) g.push(["触发点（连续几天只标第一天）", [[tri(true), "恐慌 override（线下，尖朝上）"], [tri(false), "过热 override（线上，尖朝下）"]]]);
       SUBS.forEach(function (k) {
         if (!sel[k].s) return;
@@ -529,7 +561,7 @@
       var s = win[0], e = win[1], pa = priceAxis(s, e);
       var ser = [{ id: "wa", lineStyle: waLine(s, e), areaStyle: waArea(s, e), markLine: { data: gridLines(pa).concat(splitLine()) } }];
       if (sel.ew.o) ser.push({ id: "ew", data: ewData(s) });
-      var o = { series: ser, yAxis: [{ id: "y0", min: pa.min, max: pa.max, axisLabel: { customValues: pa.ticks } }],
+      var o = { series: ser, title: [mainTitle()], yAxis: [{ id: "y0", min: pa.min, max: pa.max, axisLabel: { customValues: pa.ticks } }],
         xAxis: G.P.map(function (p, gi) { return xAxis(gi, gi === G.P.length - 1); }) };
       if (zoom) o.dataZoom = [{ id: "dzi", startValue: s, endValue: e }].concat(F.zoom ? [{ id: "dzs", startValue: s, endValue: e }] : []);
       return o;
@@ -549,6 +581,7 @@
       soon(function () {
         wPend = false;
         chart.setOption(windowPatch(true));
+        if (laneOn !== !!lane()) legend();   // 趋势档从背景换成图底细带（或换回）时，图例跟着改
         drawBands();
         readout(shownDay());
         if (pin < 0 && document.activeElement === box) point(Math.max(win[0], Math.min(win[1], cur)));   // 键盘操作时十字线跟到当前这一天
@@ -586,12 +619,11 @@
         if (pin === i && evName[i]) read.appendChild(el("p", "rd-e", "事件：" + evName[i]));
         var dl = el("dl", "rd-l");
         var rows = o.rows.slice(0, 3).concat([["热 / 恐慌合成", fmt(S.heat[i], 2) + " / " + fmt(S.panic[i], 2)]]);
-        // 指数那一行用这张图上的名字（01 叫中证全指，02 沿用方案的加权全A；是同一个指数）
-        o.rows.slice(3).forEach(function (r) { rows.push([r[0] === "加权全A" && cfg.waName ? cfg.waName : r[0], r[1].replace("起点 = 100", "区间起点 = 100")]); });
+        o.rows.slice(3).forEach(function (r) { rows.push([r[0], r[1].replace("起点 = 100", "区间起点 = 100")]); });
         // 勾了超跌分级、股债性价比（叠加或副图）时，读数行也写它们
         if (sel.ovs.o || sel.ovs.s) rows.push(["超跌分级", S.lv[i] == null ? "—" : OVN[S.lv[i]] + " · 进入 " + om.ext + "：" + S.ne[i] + " 个"]);
         if (sel.erp.o || sel.erp.s) rows.push([cfg.erpName || "股债性价比", S.erp[i] == null ? "—" : fmt(S.erp[i] * 100, 1) + "%"]);
-        rows.forEach(function (r) { var d = el("div"); d.appendChild(el("dt", "", r[0])); d.appendChild(el("dd", "", r[1])); dl.appendChild(d); });
+        rows.forEach(function (r) { var d = el("div"); d.appendChild(el("dt", "", r[0])); var q = /^(.*?)(（区间起点.*）)$/.exec(r[1]), dd = el("dd", "", q ? q[1] : r[1]); if (q) dd.appendChild(el("small", "", q[2])); d.appendChild(dd); dl.appendChild(d); });
         read.appendChild(dl);
         vt = U.valueText(i) + (pin === i ? "，已固定" : "");
       }
@@ -599,13 +631,15 @@
       if (F.zoom) box.setAttribute("aria-valuenow", String(i + 1));
       else { box.setAttribute("aria-valuemax", String(win[1] - win[0] + 1)); box.setAttribute("aria-valuenow", String(i - win[0] + 1)); }
       if (vt) box.setAttribute("aria-valuetext", vt);
+      // 指着、固定着图上某一天时，01 的状态平面、02 的年历把那天标出来（app.js 听 ms:day；没有指着时 i = −1）
+      if (F.zoom) window.dispatchEvent(new CustomEvent("ms:day", { detail: { view: view.id, i: pin >= 0 || hover >= 0 || document.activeElement === box ? i : -1 } }));
     }
     function count(f) { var k = 0; for (var i = win[0]; i <= win[1]; i++) if (f(i)) k++; return k; }
     function summary() {
       if (!sum) return;
       var s = win[0], e = win[1];
       var lv = function (a, k) { return count(function (i) { return a[i] === k; }); };
-      sum.textContent = nb("当前区间：" + S.date[s] + " ~ " + S.date[e] + " 共 " + (e - s + 1) + " 个交易日。以区间起点 = 100 计，加权全A 到 "
+      sum.textContent = nb("当前区间：" + S.date[s] + " ~ " + S.date[e] + " 共 " + (e - s + 1) + " 个交易日。以区间起点 = 100 计，中证全指到 "
         + fmt(S.wa[e] / S.wa[s] * 100, 1) + "，等权全A 到 " + fmt(S.ew[e] / S.ew[s] * 100, 1) + "。恐慌 override "
         + count(function (i) { return S.ov[i] === 1; }) + " 天，过热 override " + count(function (i) { return S.ov[i] === 2; })
         + " 天，③ / ⑨ 经二次确认（不含 override）" + count(function (i) { return S.cf[i] === 1 && !S.ov[i] && (S.c[i] === 3 || S.c[i] === 9); })
@@ -659,6 +693,7 @@
       if (!bar) return;
       var r = which();
       Array.prototype.forEach.call(bar.querySelectorAll("[data-r]"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-r") === r ? "true" : "false"); });
+      window.dispatchEvent(new CustomEvent("ms:win", { detail: { view: view.id, s: win[0], e: win[1] } }));   // 02 的年历：正好是某一年时那一年的按钮亮起
     }
     function defRange() { return cfg.def ? cfg.def() : (narrow() ? "1y" : "all"); }
     // ---- 地址栏（02）：区间、固定的日期、标出的格（不新增历史记录）
@@ -680,7 +715,7 @@
       else if (a != null && b != null && b - a >= 20) win = [a, b];
       if (idxOf[q.get("d")] != null) { pin = cur = idxOf[q.get("d")]; }
       var c = +q.get("cell");
-      if (c >= 1 && c <= 9) { hl = c; showCellPanel(); }
+      if (c >= 1 && c <= 9) { hl = c; showCellPanel(); cellEvent(); }
     }
     // ---- 固定某天、标出某一格
     // 没有固定、鼠标和键盘也都没指着某一天时，读数回到截止日（区间不含截止日时是区间最后一天，并标明），十字线收起。
@@ -702,9 +737,9 @@
       url();
       if (!quiet) say(pin >= 0 ? "已固定 " + U.valueText(pin) + (evName[pin] ? "。事件：" + evName[pin] : "") : "已解除固定");
     }
-    // 上一个 / 下一个事件：从固定的那天（没固定就从正在看的那天）往前或往后找
+    // 上一个 / 下一个事件：从固定的那天（没固定就从读数行写着的那天）往前或往后找
     function jump(dir) {
-      var from = pin >= 0 ? pin : cur, k = -1, i;
+      var from = pin >= 0 ? pin : Math.min(cur, win[1]), k = -1, i;
       if (dir > 0) { for (i = 0; i < evs.length; i++) if (evs[i] > from) { k = evs[i]; break; } }
       else { for (i = evs.length - 1; i >= 0; i--) if (evs[i] < from) { k = evs[i]; break; } }
       if (k >= 0) setPin(k); else say(dir > 0 ? "后面没有事件了" : "前面没有事件了");
@@ -718,9 +753,11 @@
     function setCell(c) {
       hl = c;
       if (c) showCellPanel();
+      cellEvent();
       build();
       say(c ? "已在时间线的「所选格」一行标出 " + "①②③④⑤⑥⑦⑧⑨".charAt(c - 1) + " 的日子" : "已清除所选格");
     }
+    function cellEvent() { window.dispatchEvent(new CustomEvent("ms:cell", { detail: { c: hl } })); }   // 02 的年历：所选格以外的日子变淡
     function point(i) {
       // 键盘移动时让十字线跟到那一天
       var x = chart.convertToPixel({ xAxisIndex: 0 }, i);
@@ -746,7 +783,7 @@
       if (boxMode) setBox(false);
       // 其余（纵轴、等权全A 的起点、刻度、摘要、地址栏）等手停下来再做一次：连续拖动或缩放时图表库每一步只画一遍
       clearTimeout(zt);
-      zt = setTimeout(function () { chart.setOption(windowPatch(false)); after(); }, 90);
+      zt = setTimeout(function () { chart.setOption(windowPatch(false)); if (laneOn !== !!lane()) legend(); after(); }, 90);
     });
     chart.on("updateAxisPointer", function (ev) {
       var a = ev.axesInfo && ev.axesInfo[0];
@@ -858,13 +895,14 @@
       win = [s0, Math.min(N - 1, s0 + sp0)];
     }
     build();
-    var api = { chart: chart, build: build, view: view,
+    var api = { chart: chart, build: build, view: view, url: url,   // url：回到这一页时把地址里的区间写成图上正在看的
       go: function (g) {
         if (!g) return;
         if (g.cell && +g.cell >= 1 && +g.cell <= 9) setCell(+g.cell);
         if (g.date && idxOf[g.date] != null) setPin(idxOf[g.date]);
       },
       cell: setCell,
+      span: function (s, e, d) { if (d >= 0) setPin(d); else if (pin >= 0 && (pin < s || pin > e)) setPin(-1, true); setWindow(s, e, true); },   // 固定的那天不在新区间里就解除
       // 超跌分级页：区间按钮换区间、试算器换门槛后重画
       setWindow: function (s, e) { setWindow(s, e, true); },
       setOvs: function (lv, ne, x, ext) {
@@ -894,7 +932,8 @@
       cellNote: $("tlx-cell"), dateIn: $("tlx-date"), cu: [$("tlx-d0"), $("tlx-d1")], lg: $("tlx-lg"), ovsNames: M.ovs && M.ovs.names, S: v31Data(),
       ovs: M.ovs ? { nmax: M.ovs.nmax, x: M.ovs.x, ext: Math.round(M.ovs.ext * 100) + "%" } : null,
       feat: { zoom: true, pin: true, url: true, split: true, box: true, layerHp: true, events: true },
-      label: "历史时间线，逐日读数", desc: "tl-sum-x tlx-help", title0: "指数", waName: "加权全A", erpName: M.erpName });
+      fill: function () { return window.innerWidth > 960 ? Math.max(566, Math.min(826, window.innerHeight - (window.innerWidth > 1420 ? 204 : 250))) : 566; },   // 与 style.css 的 #tlx-chart 同一条式子
+      label: "历史时间线，逐日读数", desc: "tl-sum-x tlx-help", title0: "中证全指", waName: "中证全指", erpName: M.erpName });
     return TL;
   }
   function initToday() {
@@ -902,270 +941,16 @@
     OVM = mainChart({ box: $("ovm-chart"), view: $("today"), read: $("ovm-read"), bar: $("ovm-bar"), ly: $("ovm-ly"), cu: [$("ovm-d0"), $("ovm-d1")],
       lg: $("ovm-lg"), ovsNames: M.ovs && M.ovs.names, S: v31Data(),
       ovs: M.ovs ? { nmax: M.ovs.nmax, x: M.ovs.x, ext: Math.round(M.ovs.ext * 100) + "%" } : null, feat: { zoom: true, pin: true },
-      def: function () { return narrow() ? "1y" : "3y"; }, label: "中证全指与各维指标，逐日读数", desc: "ovm-help", title0: "中证全指", waName: "中证全指", erpName: M.erpName });
+      wide: true, def: function () { return narrow() ? "1y" : "3y"; }, label: "中证全指与各维指标，逐日读数", desc: "ovm-help", title0: "中证全指", waName: "中证全指", erpName: M.erpName });
     return OVM;
   }
 
-  // ================================================================= 状态矩阵（03 依据与验证）：所选格 20 日后收益的分布（直方图）
+  // ================================================================= 几张图共用：带号的整数、提示框的样子
   function sgn(v) { return v > 0 ? "+" + v : v < 0 ? "−" + (-v) : "0"; }
   function tipStyle() {
     // 实色底、冰蓝细边加一圈淡外晕（同页面上的 .tip），不用模糊滤镜
     return { backgroundColor: C.raised, borderColor: alpha(C.main, 0.45), borderWidth: 1, padding: [6, 10], textStyle: { color: C.ink, fontSize: 12, fontFamily: FONT },
       extraCssText: "box-shadow: 0 0 12px " + alpha(C.main, 0.18) + ", 0 6px 18px " + alpha(C.bg, 0.55) + "; border-radius: 6px;" };
-  }
-  var dist = {};
-  // 上下两个小图共用横轴：上面是空心的一组（前段 / 未确认），下面是实心的一组（后段 / 经确认）。
-  // 纵轴是「占本组天数的百分比」，两组各自归一：两组天数差很多时（如 56 天对 227 天）比的是分布形状，不是样本量；天数写在各自的小标题里
-  // fewH / fewS：这一组样本少（与表里的「样本少」同一套标记）。各自归一后，几天的一组每根柱都很高，
-  // 画成淡色虚线框并在小标题里写明，不让它成为图上最重的一块（与 05 分组收益图的画法一致）
-  function drawDist(box, hollow, solid, nameH, nameS, fewH, fewS) {
-    if (!box || !box.offsetParent) return;   // 这一格的详情没显示
-    var d = M.dist, lo = Math.round(d.lo * 100), st = Math.round(d.step * 100), hi = lo + d.n * st;
-    var sum = function (a) { return a.reduce(function (p, q) { return p + q; }, 0); }, nH = sum(hollow), nS = sum(solid);
-    var share = function (v, n) { return n ? v / n * 100 : 0; };
-    var pts = function (a, n) { return a.map(function (v, i) { return { value: [lo + i * st + st / 2, share(v, n)], days: v }; }); };
-    var c = dist[box.id];
-    if (!c) c = dist[box.id] = mk(box); else c.resize();
-    var x0 = Math.floor(lo / 10) * 10, x1 = Math.ceil(hi / 10) * 10;   // 横轴取整十，刻度正好落在 −20%、−10%、0…
-    var bw = Math.max(2, (box.clientWidth - 34 - 10) / ((x1 - x0) / st) * 0.84);
-    // 两个小图默认共用同一个纵轴上限，形状可以直接比。只有一组样本少时，上限按样本充足的那组定，样本少的那组另用自己的上限
-    // （几天的一组每根柱都很高，按它定上限会把另一组压扁）；各自的刻度都标在轴上
-    var topOf = function (a, n) { return Math.max.apply(null, a.map(function (v) { return share(v, n); })); };
-    var up = function (t) { return Math.max(10, Math.ceil(t / 10) * 10); };
-    var tH = topOf(hollow, nH), tS = topOf(solid, nS), shared = up(!fewH === !fewS ? Math.max(tH, tS) : fewH ? tS : tH);
-    var ymH = fewH && !fewS ? up(tH) : shared, ymS = fewS && !fewH ? up(tS) : shared;
-    var ph = Math.floor((box.clientHeight - 22 - 2 * 16 - 8) / 2), t1 = 16, t2 = t1 + ph + 8 + 16;
-    var grid = function (t) { return { left: 34, right: 10, top: t, height: ph }; };
-    var xa = function (gi, lab) {
-      return { type: "value", gridIndex: gi, min: x0, max: x1, interval: 10, axisLine: { lineStyle: { color: C.line2 } }, axisTick: { show: false }, splitLine: { show: false },
-        axisLabel: { show: lab, color: C.ink3, fontSize: 11, fontFamily: FONT, formatter: function (v) { return sgn(v) + "%"; } } };
-    };
-    var ya = function (gi, ymax) {
-      return { type: "value", gridIndex: gi, min: 0, max: ymax, interval: ymax, splitLine: { lineStyle: { color: C.line } },
-        axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, formatter: function (v) { return v + "%"; } } };
-    };
-    var FEW = { color: "transparent", borderColor: C.ink3, borderWidth: 1, borderType: "dashed" };
-    var ttl = function (t, n, y, few) {
-      return { text: "{t|" + t + "}{u|  " + n + " 天" + (few ? "（样本少）" : "") + "，纵轴为占这 " + n + " 天的比例}", left: 34, top: y, padding: 0,
-        textStyle: { rich: { t: { color: C.ink2, fontWeight: 600, fontSize: 11, fontFamily: FONT }, u: { color: C.ink3, fontSize: 11, fontFamily: FONT } } } };
-    };
-    var zero = { silent: true, symbol: "none", animation: false, label: { show: false }, lineStyle: { color: C.ink3, type: "solid", width: 1 }, data: [{ xAxis: 0 }] };
-    c.setOption({
-      animation: false, backgroundColor: "transparent", textStyle: TXT,
-      title: [ttl(nameH, nH, 0, fewH), ttl(nameS, nS, t2 - 16, fewS)],
-      grid: [grid(t1), grid(t2)],
-      tooltip: Object.assign({ trigger: "item", formatter: function (q) {
-        var a = Math.round(q.value[0] - st / 2);
-        return q.seriesName + "：" + sgn(a) + "% ~ " + sgn(a + st) + "%<br>" + q.data.days + " 天，占 " + fmt(q.value[1], 1) + "%";
-      } }, tipStyle()),
-      xAxis: [xa(0, false), xa(1, true)], yAxis: [ya(0, ymH), ya(1, ymS)],
-      series: [
-        { name: nameS, type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: pts(solid, nS), barWidth: bw, itemStyle: fewS ? FEW : { color: C.ink2 }, emphasis: { disabled: true }, markLine: zero },
-        { name: nameH, type: "bar", xAxisIndex: 0, yAxisIndex: 0, data: pts(hollow, nH), barWidth: bw, itemStyle: fewH ? FEW : { color: "transparent", borderColor: C.ink, borderWidth: 1 }, emphasis: { disabled: true }, markLine: zero }
-      ]
-    }, true);
-  }
-  function cellDist(n) {
-    var d = M.dist;
-    if (!d.cells[n]) return;
-    drawDist($("dist-" + n), d.cells[n]["前段"], d.cells[n]["后段"], "前段", "后段");
-    if (d.groups[n]) {
-      // 样本少的判断沿用评估那一套（chart-data 里的 x.small 是组名清单，如「③ 经确认（含过热 override）」）
-      var pre = "①②③④⑤⑥⑦⑧⑨".charAt(n - 1) + " ", sm = (M.x && M.x.small) || [];
-      var few = function (name) { return sm.some(function (g) { return g.indexOf(pre + name) === 0; }); };
-      drawDist($("distg-" + n), d.groups[n]["未确认"], d.groups[n]["经确认"], "未确认", "经确认", few("未确认"), few("经确认"));
-    }
-  }
-  function selectedCell() { var m = document.querySelector('.mx .mc[aria-checked="true"]'); return m ? +m.getAttribute("data-cell") : 0; }
-
-  // ================================================================= 模型验证（03 依据与验证）：把下面几张表画成图（数值都取自评估结果，表格仍在图下面）
-  var evalDone = false, semChart = null, semNarrow = null, semDraw = null;
-  // 05 的图重新量宽度；分组收益图的宽窄版式变了就整张重画（手机横竖屏切换、在别的视图里改过窗口大小之后回来）
-  function evalResize() {
-    all.forEach(function (c) { var d = c.getDom(); if (d && d.id && d.id.indexOf("ch-") === 0 && d.offsetParent) c.resize(); });
-    var sb = $("ch-sem");
-    if (semDraw && sb && sb.offsetParent && (sb.clientWidth < 560) !== semNarrow) semDraw();
-  }
-  function pctS(v, d) { return fmt(v * 100, d == null ? 1 : d, true) + "%"; }
-  function axisV(extra) {
-    return Object.assign({ type: "value", axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: C.line } },
-      axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT } }, extra || {});
-  }
-  function axisC(data, extra) {
-    return Object.assign({ type: "category", data: data, axisLine: { lineStyle: { color: C.line2 } }, axisTick: { show: false },
-      axisLabel: { color: C.ink2, fontSize: 11, fontFamily: FONT, interval: 0 } }, extra || {});
-  }
-  function legendS(data) {
-    return { show: true, top: 0, right: 0, itemWidth: 10, itemHeight: 10, itemGap: 12, selectedMode: false, textStyle: { color: C.ink2, fontSize: 11, fontFamily: FONT }, data: data };
-  }
-  var HOLLOW = function (c) { return { color: "rgba(0,0,0,0)", borderColor: c || C.ink, borderWidth: 1 }; };
-  var HATCH = { dashArrayX: [1, 0], dashArrayY: [2, 3], rotation: -Math.PI / 4, color: alpha(C.ink, 0.55) };
-  function bar(name, data, style, extra) {
-    return Object.assign({ name: name, type: "bar", data: data, itemStyle: style, emphasis: { disabled: true }, barGap: "12%", barCategoryGap: "32%" }, extra || {});
-  }
-  function base(o) { return Object.assign({ animation: false, backgroundColor: "transparent", textStyle: TXT }, o); }
-  function tipAxis(f) { return Object.assign({ trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: alpha(C.main, 0.07) } }, formatter: f }, tipStyle()); }
-  function initEval() {
-    if (evalDone) return;
-    var ev = M.ev, X = M.x || {};
-    var small = {}; (X.small || []).forEach(function (g) { small[g] = 1; });
-    var c, box;
-
-    // ---- 分组收益：③ / ⑨ 确认与否、底部修复（全样本），旁边放「单用 60 日线」基准（分前段、后段）
-    // 这张图的版式（左右留白、组名长短）按容器宽窄分两套：窗口从宽变窄或反过来时要整张重画，所以写成可以重复调用的函数
-    semDraw = function () {
-      var box = $("ch-sem");
-      if (!box || !box.offsetParent) return;
-      var tg = X.today_group || "";
-      var rows = ev.semantic.map(function (g) { return { name: g.group, v: g.mean20, win: g.win20, n: g.days + " 天 / " + g.episodes + " 段", few: !!small[g.group], kind: "g",
-        mine: !!tg && g.group.indexOf(tg) === 0 }; });
-      ["前段", "后段"].forEach(function (seg) {
-        (ev.base[seg] || []).forEach(function (b) { rows.push({ name: "基准 " + b.state + "（" + seg + "）", v: b.mean20, win: b.win20, n: b.days + " 天", kind: "b" }); });
-      });
-      var narrowBox = box.clientWidth < 560;
-      // 窄屏：组名用短写，条的右边只标收益，胜率和天数点一下看提示（下面的表里也有）
-      var shortName = function (r) { return r.kind === "b" ? r.name.replace("基准 60日", "").replace("（", "·").replace("）", "").replace("段", "") : r.name.split("（")[0].replace("期间", ""); };
-      // 横轴只按样本充足的组定范围：样本少的组（几天到二十几天）均值往往最大，按它们定范围会把样本多的组压成短桩，第一眼也落在它们身上。
-      // 样本少的条画成淡色虚线框；超出横轴的截到边上，加一个小三角，数值照写。
-      var ok = rows.filter(function (r) { return !r.few && r.v != null; }), ref = ok.length ? ok : rows;
-      var vmax = Math.max.apply(null, ref.map(function (r) { return r.v || 0; })) * 100, vmin = Math.min.apply(null, ref.map(function (r) { return r.v || 0; })) * 100;
-      var x0 = Math.min(-3, Math.floor(vmin / 3) * 3), x1 = Math.max(3, Math.ceil(vmax * (narrowBox ? 1.4 : 1) / 3) * 3);
-      var pv = function (r) { return r.v == null ? null : Math.round(r.v * 10000) / 100; };
-      var cut = function (r) { var v = pv(r); return v != null && (v > x1 || v < x0); };
-      var yName = function (r) { return narrowBox ? shortName(r) : r.name; };
-      semNarrow = narrowBox;
-      if (!semChart) semChart = mk(box);
-      semChart.setOption(base({
-        grid: { left: narrowBox ? 76 : 236, right: narrowBox ? 8 : 214, top: 6, bottom: 24, containLabel: false },
-        tooltip: Object.assign({ trigger: "item", formatter: function (q) { var r = rows[q.dataIndex];
-          return r.name + (r.mine ? "（截止日属此组）" : "") + "<br>20 日后 " + pctS(r.v, 2) + "，胜率 " + fmt(r.win * 100, 0) + "%，" + r.n + (r.few ? "（样本少" + (cut(r) ? "，条已截断" : "") + "）" : ""); } }, tipStyle()),
-        xAxis: axisV({ min: x0, max: x1,
-          axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, formatter: function (v) { return sgn(v) + "%"; } } }),
-        yAxis: axisC(rows.map(yName), { inverse: true, axisLine: { show: false },
-          axisLabel: { color: C.ink2, fontSize: 11, fontFamily: FONT, interval: 0, width: narrowBox ? 70 : 224, overflow: "truncate",
-            // 截止日所属的组：行名加粗，宽屏另写「截止日属此组」
-            formatter: function (v, i) { var r = rows[i]; return r && r.mine ? "{b|" + v + (narrowBox ? "" : " · 截止日属此组") + "}" : v; },
-            rich: { b: { color: C.ink, fontWeight: 600, fontSize: 11, fontFamily: FONT } } } }),
-        series: [{
-          type: "bar", barWidth: 12, emphasis: { disabled: true },
-          data: rows.map(function (r) {
-            var col = r.kind === "b" ? C.ink3 : r.v >= 0 ? C.up : C.dn, v = pv(r);
-            return { value: v == null ? null : Math.max(x0, Math.min(x1, v)),
-              itemStyle: r.few ? { color: "transparent", borderColor: C.ink3, borderWidth: 1, borderType: "dashed" } : { color: col },
-              // 数值一律写在 0 线右侧（负值的条向左伸，右边正好空着），不和左边的组名挤在一起
-              // 样本少的组不在图上写胜率（几天的胜率没有参考意义，表里有），只写收益、样本量和「样本少」
-              // 窄屏右边没有留白：截断到右边缘的条，数值写在条里面（靠右，让开小三角）
-              label: { show: true, position: narrowBox && cut(r) && v > 0 ? "insideRight" : "right", color: r.few ? C.ink3 : C.ink2, fontSize: 11, fontFamily: FONT,
-                distance: narrowBox && cut(r) && v > 0 ? 16 : 6,
-                formatter: function () { return pctS(r.v, 1) + (narrowBox ? "" : (r.few ? "" : " · 胜率 " + fmt(r.win * 100, 0) + "%") + " · " + r.n) + (r.few ? " · 样本少" : ""); } } };
-          }),
-          markLine: { silent: true, symbol: "none", animation: false, label: { show: false }, lineStyle: { color: C.ink3, type: "solid", width: 1 }, data: [{ xAxis: 0 }] }
-        }, {
-          // 截断记号：条超出横轴时，在条的末端里面画一个朝外的小三角（画在里面，不压住左边的组名和右边的数值）
-          type: "scatter", silent: true, symbol: "triangle", symbolSize: 7, itemStyle: { color: C.ink2 }, emphasis: { disabled: true }, clip: false, z: 5,
-          data: rows.filter(cut).map(function (r) { var hi = pv(r) > 0; return { value: [hi ? x1 : x0, yName(r)], symbolRotate: hi ? -90 : 90, symbolOffset: [hi ? -7 : 7, 0] }; })
-        }]
-      }), true);
-    };
-    semDraw();
-
-    // ---- η²：九格 vs 基准，以及在 60 日线同一侧内部九格还能解释多少
-    if ((box = $("ch-info")) && box.offsetParent) {
-      var cats = [], s1 = [], s2 = [], s3 = [], s4 = [];
-      ["前段", "后段"].forEach(function (seg) { ["5", "20"].forEach(function (h) {
-        var d = ev.info[seg][h];
-        cats.push(seg + " · " + h + " 日"); s1.push(d.eta2_model); s2.push(d.eta2_base);
-        s3.push(d.within_base["60日线上"].eta2); s4.push(d.within_base["60日线下"].eta2);
-      }); });
-      var names = ["九格", "基准：60 日线", "九格｜60 日线上", "九格｜60 日线下"];
-      c = mk(box);
-      c.setOption(base({
-        grid: { left: 40, right: 8, top: 44, bottom: 24 },
-        legend: Object.assign(legendS(names), { left: 0, right: "auto", itemGap: 10 }),
-        tooltip: tipAxis(function (ps) { return ps[0].axisValue + "<br>" + ps.map(function (q) { return q.seriesName + " " + fmt(q.value, 3); }).join("<br>"); }),
-        xAxis: axisC(cats), yAxis: axisV({ min: 0, axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, formatter: function (v) { return fmt(v, 2); } } }),
-        series: [bar(names[0], s1, { color: C.ink }), bar(names[1], s2, HOLLOW(C.ink2)),
-          bar(names[2], s3, { color: C.ink3 }), bar(names[3], s4, { color: C.ink3, decal: HATCH })]
-      }));
-    }
-    if ((box = $("ch-ic")) && box.offsetParent) {
-      var hs = Object.keys(ev.oos_ic);
-      // 数值标在柱的外端：正值在上，负值在下
-      var icPts = function (k) { return hs.map(function (h) { var v = ev.oos_ic[h][k];
-        return { value: v, label: { show: true, position: v >= 0 ? "top" : "bottom", color: C.ink2, fontSize: 11, fontFamily: FONT, formatter: function (q) { return fmt(q.value, 3, true); } } }; }); };
-      c = mk(box);
-      c.setOption(base({
-        grid: { left: 48, right: 8, top: 30, bottom: 24 },
-        legend: legendS(["九格", "基准：60 日线"]),
-        tooltip: tipAxis(function (ps) { var h = hs[ps[0].dataIndex]; return ps[0].axisValue + "（后段 " + ev.oos_ic[h].n + " 天）<br>" + ps.map(function (q) { return q.seriesName + " " + fmt(q.value, 3, true); }).join("<br>"); }),
-        xAxis: axisC(hs.map(function (h) { return h + " 日"; })),
-        yAxis: axisV({ axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, formatter: function (v) { return fmt(v, 2, true); } } }),
-        series: [bar("九格", icPts("ic_model"), { color: C.ink }, { barWidth: 22,
-            markLine: { silent: true, symbol: "none", animation: false, label: { show: false }, lineStyle: { color: C.ink3, type: "solid", width: 1 }, data: [{ yAxis: 0 }] } }),
-          bar("基准：60 日线", icPts("ic_base"), HOLLOW(C.ink2), { barWidth: 22 })]
-      }));
-    }
-
-    // ---- 切换稳定性：四种做法 × 前段 / 后段 / 全段
-    var meth = Object.keys(ev.stability), mshort = meth.map(function (k) { return k.split("（")[0]; });
-    var segs = ["前段", "后段", "全段"], segStyle = [HOLLOW(C.ink2), { color: C.ink3 }, { color: C.ink }];
-    // 「5 日内切回次数」是区间累计数：只画前段、后段（副标题写明两段各多长），不画「全段」——它只是两段相加，摆在一起会被当成第三个可比的量
-    [["ch-sw", "per_year", 1, segs], ["ch-fb", "flip_back_5d", 0, segs.slice(0, 2)]].forEach(function (cfg) {
-      if (!(box = $(cfg[0])) || !box.offsetParent) return;
-      c = mk(box);
-      c.setOption(base({
-        grid: { left: 36, right: 8, top: 30, bottom: 24 },
-        legend: legendS(cfg[3]),
-        tooltip: tipAxis(function (ps) { return meth[ps[0].dataIndex] + "<br>" + ps.map(function (q) { return q.seriesName + " " + fmt(q.value, cfg[2]) + (cfg[2] ? "" : " 次"); }).join("<br>"); }),
-        xAxis: axisC(mshort), yAxis: axisV({ min: 0, minInterval: 1 }),
-        series: cfg[3].map(function (sg, i) { return bar(sg, meth.map(function (k) { return ev.stability[k][sg][cfg[1]]; }), segStyle[i]); })
-      }));
-    });
-
-    // ---- 参数敏感性：保存下来的各组（前段）每年切换次数与 η²；原参数与前段最优从前段到后段
-    var sn = ev.sensitivity;
-    if (sn && (box = $("ch-grid")) && box.offsetParent) {
-      var best = sn.best, isBest = function (g) { return g.g === best.g && g.m === best.m && g.kt === best.kt && g.km === best.km; };
-      var label = function (g) { return "阈值带 ×" + g.g + "，映射常数 ×" + g.m + "，K = " + g.kt + "/" + g.km; };
-      c = mk(box);
-      c.setOption(base({
-        grid: { left: 46, right: 14, top: 46, bottom: 38 },
-        legend: legendS(["保存的各组", "前段最优", "方案原参数"]),
-        tooltip: Object.assign({ trigger: "item", formatter: function (q) { return (q.data.t || q.seriesName) + "<br>前段每年切换 " + fmt(q.value[0], 1) + " 次，前段 η² " + fmt(q.value[1], 3); } }, tipStyle()),
-        xAxis: axisV({ name: "前段每年切换次数", nameLocation: "middle", nameGap: 24, nameTextStyle: { color: C.ink3, fontSize: 11, fontFamily: FONT }, scale: true }),
-        yAxis: axisV({ name: box.clientWidth < 420 ? "" : "前段 η²（20 日）", nameTextStyle: { color: C.ink3, fontSize: 11, fontFamily: FONT, align: "left" }, min: 0,
-          axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, formatter: function (v) { return fmt(v, 2); } } }),
-        series: [
-          { name: "保存的各组", type: "scatter", symbolSize: 8, itemStyle: { color: C.ink3 }, emphasis: { scale: 1.3 },
-            data: sn.grid.filter(function (g) { return !isBest(g); }).map(function (g) { return { value: [g.sw_train, g.eta2_train], t: label(g) }; }),
-            markLine: { silent: true, symbol: "none", animation: false, lineStyle: { color: C.ink3, type: [3, 3], width: 1 },
-              label: { show: true, formatter: box.clientWidth < 420 ? "原参数" : "原参数的切换次数", position: "end", color: C.ink3, fontSize: 11, fontFamily: FONT, distance: 4 }, data: [{ xAxis: sn.orig_train.sw }] } },
-          { name: "前段最优", type: "scatter", symbol: "diamond", symbolSize: 13, itemStyle: { color: C.ink },
-            data: [{ value: [best.sw_train, best.eta2_train], t: "前段最优：" + label(best) }] },
-          { name: "方案原参数", type: "scatter", symbol: "circle", symbolSize: 11, itemStyle: HOLLOW(C.ink),
-            data: [{ value: [sn.orig_train.sw, sn.orig_train.eta2], t: "方案原参数" }] }]
-      }));
-    }
-    if (sn && (box = $("ch-wf")) && box.offsetParent) {
-      // 两条线的数值标在点的外侧：前段标左边，后段标右边；后段两个数很近时一上一下错开
-      var close = Math.abs(sn.test.orig.eta2 - sn.test.best.eta2) < 0.02, up = sn.test.orig.eta2 >= sn.test.best.eta2 ? -1 : 1;
-      var ln = function (name, a, b, st, sym, dir) {
-        var lab = function (pos, off) { return { show: true, color: C.ink2, fontSize: 11, fontFamily: FONT, formatter: function (q) { return fmt(q.value, 3); }, position: pos, offset: off, distance: 8 }; };
-        return { name: name, type: "line", symbol: sym, symbolSize: 9, lineStyle: st, itemStyle: { color: C.ink, borderColor: C.ink }, emphasis: { disabled: true },
-          data: [{ value: a, label: lab("left", [0, 0]) }, { value: b, label: lab("right", [0, close ? dir * 7 : 0]) }] };
-      };
-      c = mk(box);
-      c.setOption(base({
-        grid: { left: 46, right: 46, top: 30, bottom: 24 },
-        legend: legendS(["方案原参数", "前段最优参数"]),
-        tooltip: tipAxis(function (ps) { return ps[0].axisValue + " η²（20 日）<br>" + ps.map(function (q) { return q.seriesName + " " + fmt(q.value, 3); }).join("<br>"); }),
-        xAxis: axisC(["前段", "后段"], { boundaryGap: true }),
-        yAxis: axisV({ min: 0, axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, formatter: function (v) { return fmt(v, 2); } } }),
-        series: [ln("方案原参数", sn.orig_train.eta2, sn.test.orig.eta2, { color: C.ink, width: 1.5 }, "emptyCircle", up),
-          ln("前段最优参数", sn.best.eta2_train, sn.test.best.eta2, { color: C.ink2, width: 1.5, type: [5, 3] }, "diamond", -up)]
-      }));
-    }
-    evalDone = true;
   }
 
   // ================================================================= 对外
@@ -1174,23 +959,20 @@
     clearTimeout(rs);
     rs = setTimeout(function () {
       MCS.forEach(function (m) { if (m.view && m.view.classList.contains("is-active")) m.build(); });
-      if ($("grid").classList.contains("is-active")) cellDist(selectedCell());
-      evalResize();
     }, 150);
   }, { passive: true });
 
   window.MSCharts = {
-    // 进到有图的视图、换一格：视图和详情先切过去，图随后画（新建图表是重活）
+    // 进到有图的视图：视图先切过去，图随后画（新建图表是重活）
     enter: function (view, go) {
       soon(function () {
         if (!$(view).classList.contains("is-active")) return;   // 这一会儿又切走了
-        if (view === "timeline") { var t = initTimeline(); if (t) { if (t.chart.getWidth() !== $("tlx-chart").clientWidth) t.build(); t.go(go); } }
+        if (view === "timeline") { var t = initTimeline(); if (t) { if (t.chart.getWidth() !== $("tlx-chart").clientWidth) t.build(); t.go(go); t.url(); } }
         else if (view === "today") { var o = initToday(); if (o && o.chart.getWidth() !== $("ovm-chart").clientWidth) o.build(); }
-        else if (view === "grid") cellDist(selectedCell());
-        else if (view === "eval") { if (evalDone) evalResize(); else initEval(); }
       });
     },
-    cell: function () { soon(function () { if ($("grid").classList.contains("is-active")) cellDist(selectedCell()); }); },
+    // 02 的年历：主图切到第 s 天至第 e 天（某一年）；d ≥ 0 时顺带固定那一天
+    span: function (s, e, d) { var t = initTimeline(); if (t) t.span(s, e, d); },
     // 超跌分级页的主图：docs/oversold.js 在试算器的数据加载好之后调用。日期轴是超跌分级页自己的（2004 年起），方案 v3.1 的列按日期对上
     ovs: function (o) {
       if (OVSC) return OVSC;
@@ -1198,7 +980,7 @@
       var S = alignV31(o.date);
       S.date = o.date; S.wa = o.wa; S.ew = o.ew || []; S.erp = o.erp || []; S.lv = o.lv; S.ne = o.ne;
       OVSC = mainChart({ box: $("ovs-mc"), view: $("oversold"), ly: $("ovs-ly"), lg: $("ovs-lg"), ovsNames: o.names, S: S, feat: {}, win: [o.i0, o.e != null ? o.e : o.date.length - 1],
-        ovs: { nmax: o.nmax, x: o.x, ext: o.ext }, onDay: o.onDay, label: "超跌级别走势：选中的交易日", desc: o.desc, title0: "中证全指", waName: "中证全指",
+        ovs: { nmax: o.nmax, x: o.x, ext: o.ext }, wide: true, wideH: 350, onDay: o.onDay, label: "超跌级别走势：选中的交易日", desc: o.desc, title0: "中证全指", waName: "中证全指",
         erpName: o.erpName });
       return OVSC;
     }

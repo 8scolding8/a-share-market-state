@@ -13,6 +13,7 @@ import pytest
 
 from mstate.lib import oversold as O
 from mstate.lib.evidence import target_paths
+from mstate.site import oversold_page as P
 from mstate.site import oversold_view as OV
 from mstate.site.views import view_header
 
@@ -157,14 +158,16 @@ def test_overlay_on_the_price_chart():
     assert re.search(r'class="ovs-ov" d="([^"]*)"', svg).group(1).count("M") == 2   # 中间 10 天没有值：断成两段
     assert svg.index('class="ovs-ov"') < svg.index('class="ovs-px"')                  # 画在价格线下面
     assert [t for t in re.findall(r'class="ovs-yr"[^>]*>([^<]*)<', svg)] == ["0%", "50%", "100%"]
+    def rd(i):   # 读数是 dl（一项一行）：去掉标签再比，看到的仍是「名字 值（截至 日期）」；读屏用的逗号换成「 · 」，每项到哪里为止也查得到
+        return re.sub(r"<[^>]+>", "", OV._readout(o, i).replace('<span class="sr">，</span>', " · "))
     h = OV.view_oversold(o, "", view_header)
     assert "股债性价比（右侧刻度 0–100%）" in h and "股债性价比（右侧刻度）" in h and "12-10 会议要求" in h
     i_last, i_on, i_before = len(o.dates) - 1, int(o.dates.get_loc(d[200])), int(o.dates.get_loc(d[50]))
-    assert f"股债性价比 {OV.pct(0.9, 1)}（截至 {d[299].date()}）" in OV._readout(o, i_last)
-    assert f"股债性价比 {OV.pct(float(ov[d[200]]), 1)} · " in OV._readout(o, i_on)
+    assert f"股债性价比 {OV.pct(0.9, 1)}（截至 {d[299].date()}） · " in rd(i_last)
+    assert f"股债性价比 {OV.pct(float(ov[d[200]]), 1)} · " in rd(i_on)
     gap = int(o.dates.get_loc(d[155]))                                               # 缺口里的一天：写缺口前最后一天
-    assert f"（截至 {d[149].date()}）" in OV._readout(o, gap)
-    assert "股债性价比" not in OV._readout(o, i_before)
+    assert f"（截至 {d[149].date()}） · " in rd(gap)
+    assert "股债性价比" not in rd(i_before)
     p = OV.payload(o)
     assert p["ov"]["name"] == "股债性价比" and len(p["ov"]["v"]) == len(o.dates) and sum(v is not None for v in p["ov"]["v"]) == 190
 
@@ -340,3 +343,78 @@ def test_script_chart_matches_python(tmp_path):
             a, b = _nums(got[k]), _nums(v)
             assert len(a) == len(b) and np.allclose(a, b, rtol=0, atol=0.1 + 1e-9), (r, k, len(a), len(b))
         assert re.sub(r"[\d.]+", "", got["xt"]) == re.sub(r"[\d.]+", "", want["xt"]), r   # 刻度的写法（年份、「M月」）相同
+
+
+# ---------------------------------------------------------------- 第三版的画法（mstate/site/oversold_page.py）
+def _rows(html: str) -> list[str]:
+    return re.findall(r'<td class="ovs-rt">(.*?)</td>', html, re.S)
+
+
+def test_ruler_dots_sit_where_the_data_says():
+    """分位尺：每个指标一个点，位置由分位算出（0–5% 放大到 ZONE 宽）；统一方向后进 5% 的变黄、写名字，进 1% 的加圈。"""
+    t = 0.05
+    assert [round(P.rx(q, t), 6) for q in (0, t, 1, -0.2, 1.3)] == [0, round(P.ZONE * 100, 6), 100, 0, 100]
+    assert np.all(np.diff([P.rx(q, t) for q in np.linspace(0, 1, 201)]) > 0)          # 越大越靠右，过门槛处不折回
+    pc, close = _data()
+    day = pc.index[-1]
+    _hit(pc, day, low=["OS-01-05"], high=["OS-02-03"])                               # 0.005 与 1 − 0.995：两个方向都进 1%
+    pc.loc[day, "OS-01-06"] = 0.03                                                   # 只进 5%
+    o = O.compute(pc, close, O.load_cfg(), _items())
+    u = o.U.iloc[-1]
+    rows = _rows(P.matrix(o))
+    assert len(rows) == len(o.cats) + 1                                              # 每类一行，加合计
+    for c, h in zip(o.cats, rows):
+        want = sorted(float(u[m["code"]]) for m in o.mem if m["cat"] == c)
+        dots = re.findall(r'class="ovs-dot([^"]*)" style="left:([\d.]+)%', h)
+        assert np.allclose(sorted(float(x) for _, x in dots), [P.rx(v, t) for v in want], atol=0.006), c
+        assert sum("hot" in k for k, _ in dots) == int(o.k[t][c].iloc[-1]) and sum("ex" in k.split() for k, _ in dots) == int(o.k[0.01][c].iloc[-1]), c
+        assert h.count('class="ovs-fl"') == sum(v <= t for v in want), c
+    assert [int(o.k[t][c].iloc[-1]) for c in o.cats] == [2, 1, 0, 0]
+
+
+def test_ruler_with_no_hits_or_missing_values():
+    """一个都没进、整类没有值、一类进了很多个：不崩；没有值的写「缺数据」，不当 0 画成点。"""
+    pc, close = _data()
+    o = O.compute(pc, close, O.load_cfg(), _items())
+    n = len(o.mem)
+    h = P.matrix(o) + P.matrix_section(o) + P.all_list(o) + P.answer(o) + P.ladder(o)
+    assert "未到一级" in P.answer(o) and "ovs-fl" not in h and "ovs-dot hot" not in h and "缺数据" not in h
+    assert '<b class="">0</b> 个' in P.matrix_section(o)
+    cat = o.cats[2]
+    gone = [m["code"] for m in o.mem if m["cat"] == cat]
+    o.U.loc[o.U.index[-1], gone] = np.nan
+    row = _rows(P.matrix(o))[2]
+    assert "ovs-dot" not in row and "缺数据" in row and "nan" not in row.lower()
+    assert P.matrix(o).count("ovs-dot") == n - len(gone)
+    assert P.all_list(o).count("<b>—</b>") == len(gone)
+    many = [(0.001 * i, {"code": f"X{i}", "name": f"名{i}"}) for i in range(60)]
+    r = P._row_plot(many, 0.05, 0.01, ())
+    assert r.count("ovs-dot") == 60 and r.count('class="ovs-fl"') == P.N_FLAG and f"另 {51 - P.N_FLAG} 个" in r
+    none = {h: {"mean": None, "win": None, "n": 0} for h in (20, 60)}                 # 还没有满期的段，平时也没有：只写「—」，不画点
+    q = P.perf([("一级", "条件", none)], none, [20, 60])
+    assert "—" in q and "<b style=" not in q and "平时 " not in q and "nan" not in q.lower()
+
+
+@needs_lib
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_script_draws_the_same_performance_chart():
+    """「之后表现」：同一批数交给脚本和生成器，画出来的 HTML 一字不差（各区间、两个标的，另加没有满期的段、恰好一半的舍入）。"""
+    o = O.load(DER)
+    hs = [o.cfg["horizons"][0], o.cfg["horizons"][-1]]
+    part = lambda d: {k: d[k] for k in ("mean", "win", "n")}  # noqa: E731
+    cases = []
+    for r, _ in OV.RANGES:
+        w = OV.window(o, r)
+        for t in o.cfg["targets"]:
+            pick = lambda by: {h: part(by[f"{t}{h}"]) for h in hs}  # noqa: E731, B023
+            cases.append(([[OV.lv_name(o.cfg, k), OV.cond_short(o.cfg, k), pick(w["st"][k]["by"])] for k in (1, 2, 3)], pick(w["base"])))
+    none, half = {"mean": None, "win": None, "n": 0}, {"mean": -0.0625, "win": 0.625, "n": 8}
+    cases += [([["<甲>", "a & b", {h: d for h in hs}]], {h: b for h in hs}) for d in (none, half) for b in (none, half)]
+    pcts = [(k / 8, d) for k in range(-9, 10) for d in (0, 1)] + [(k / 800, d) for k in range(-9, 10) for d in (0, 1)]
+    js = (f"const M=require({json.dumps(str(ROOT / 'docs' / 'oversold.js'))});const I=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+          "process.stdout.write(JSON.stringify({h:I.c.map(c=>M.perf(c[0],c[1],I.hs,I.few)),p:I.p.map(a=>M.pct(a[0],a[1],true))}));")
+    res = json.loads(subprocess.run(["node", "-e", js], input=json.dumps({"c": cases, "hs": hs, "few": P.FEW, "p": pcts}),
+                                    capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    assert res["p"] == [OV.pct(v, d, True) for v, d in pcts]
+    for (rows, base), got in zip(cases, res["h"]):
+        assert got == P.perf(rows, base, hs)

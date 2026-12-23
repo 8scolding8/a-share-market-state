@@ -9,7 +9,7 @@
 - 三级指标数据状态（138 个独立指标逐条）：[docs/三级指标数据状态.md](docs/三级指标数据状态.md)
 - 产品背景（用户、用途、硬约束）：[PRODUCT.md](PRODUCT.md)
 - 看板设计规范（令牌、语义色、组件、交互与无障碍）：[DESIGN.md](DESIGN.md)
-- 第一次看：打开 <https://8scolding8.github.io/a-share-market-state/#help>，一屏导览写了看板回答什么、先看哪页、每页回答的问题和颜色的意思（侧栏「怎么看」或按 `?` 也能打开）。
+- 第一次看：打开 <https://8scolding8.github.io/a-share-market-state/#help>，一屏导览写了看板回答什么、先看哪页、每页回答的问题和颜色的意思（顶栏「怎么看」或按 `?` 也能打开）。
 
 页面上只放名称、数字、单位、短标签和紧凑的数字事实；说明收在 ⓘ 提示和折叠里，「方法与数据」页是口径的唯一出处（用户 2026-12-09 定，规则见 DESIGN.md「文字规则」，`tests/test_words.py` 检查）。
 
@@ -150,14 +150,14 @@ export ASHARE_DATA_DIR=<qe 目录>/data TUSHARE_TOKEN=<token>
 
 `run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`。
 
-交互图（市场总览和历史时间线的主图、超跌分级页的主图、状态矩阵详情的分布图、模型验证页的图）：
+交互图（市场总览、历史时间线、超跌分级三页的主图；其余的图都由生成器直接画进网页，不用图表库）：
 - 主图（用户 2026-12-10 要求）：中证全指配趋势档、温度档、恐慌 / 过热、超跌分级、股债性价比，每项都能勾「叠加」（画在走势图上）或「副图」（走势图下面单独一格）。三页共用 `docs/charts.js` 的 `mainChart`；勾选框和默认勾哪几项由 `mstate/site/mainchart.py` 写进页面；超跌分级、股债性价比两列由 `mstate/site/payload.py` 的 `main_cols` 写进 `docs/chart-data.js`（超跌分级页用它自己的 `oversold-data.js`）。画法见 [DESIGN.md](DESIGN.md)「主图」。
 - 图表库是 Apache ECharts 6.1.0 的 common 包，放在 `docs/vendor/echarts.common.min.js`，同源加载，不走 CDN；协议（Apache-2.0）和 NOTICE 在同一目录。这个文件不要改，测试里记着它的 SHA-256。
-- `docs/charts.js` 是手写的图表配置；`docs/chart-data.js` 由生成器写出，是这些图要用的模型输出和评估结果。
+- `docs/charts.js` 是手写的图表配置；`docs/chart-data.js` 由生成器写出，是这些图要用的模型输出。
 - 改了 `docs/` 下任何一个样式、脚本或数据文件，都要重新运行 `mstate site`：页面按文件内容的哈希引用它们，测试会核对。
 - 图表库只在进到有图的视图时才加载。关掉脚本、图表库加载失败、强制颜色模式，或在地址后加 `?static=1`，页面都退回生成时画好的静态图和表格。
 
-字体：数字和西文用 Oxanium（SIL OFL 1.1），是 npm 包 `@fontsource-variable/oxanium` 5.3.1 里的拉丁子集可变字重文件，放在 `docs/vendor/fonts/`，协议文件在同一目录；中文用系统字体。这个文件同样不要改，测试里记着它的 SHA-256。配色、发光和动效的规则见 [DESIGN.md](DESIGN.md)（用户 2026-12-08 定的冰蓝·荧光黄风格）。
+字体：三种随站字体都是 SIL OFL 1.1，放在 `docs/vendor/fonts/`，协议文件在同一目录，同源加载。大字答案用未来荧黑 Condensed Heavy，页名和段名用朱雀仿宋，数字和西文用 Barlow Semi Condensed；正文中文用系统黑体。前两种只带用得到的字，字表在 `chars.json`；标题里要用新字时，先重新生成网页，再跑 `scripts/site_fonts.py` 补字（需要三种字体的原始文件和 fontTools，平时和每晚的更新都不用跑）。配色和画法的规则见 [DESIGN.md](DESIGN.md)（配色是用户 2026-12-08 定的冰蓝·荧光黄）。
 
 `scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`；第 4 节（三级指标与 v0.3 逐列对照）另需 `derived/lib_values.parquet`，没有时不出这一节。
 

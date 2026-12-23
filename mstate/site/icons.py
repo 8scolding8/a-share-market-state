@@ -13,7 +13,7 @@ _PATHS = {
     "oversold": '<path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5"/><path d="M2.5 13.5h11"/>',   # 超跌分级：下探到底
     "signal": '<path d="M1.5 9h2.6l1.6-4.5 2.8 8 1.8-5.5 1 2h3.2"/>',   # 低频信号
     "folder": '<path d="M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/>',   # 03 依据与验证（市场状态里收了四页的组，用户 12-09）
-    # 三级指标的工具条与抽屉
+    # 三级指标的工具条与展开的详情
     "search": '<circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2l3.3 3.3"/>',
     "filter": '<path d="M2.5 3.5h11L9.3 8.4v3.9l-2.6 1.2V8.4z"/>',
     "close": '<path d="M4 4l8 8M12 4l-8 8"/>',
@@ -29,6 +29,8 @@ _PATHS = {
     "external": '<path d="M9.5 2.5h4v4M13.5 2.5l-6 6M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>',
     "arrow": '<path d="M3 8h9.5M9 4.5 12.5 8 9 11.5"/>',
     "calendar": '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+    "copy": '<rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 3.5v-1h-8v8h1"/>',
+    "print": '<path d="M4.5 6V2.5h7V6M4.5 11.5h-2V6h11v5.5h-2"/><path d="M4.5 9.5h7v4h-7z"/>',
     # 「怎么看」导览（12-09；手机底栏的「更多」随分四块去掉）
     "help": '<circle cx="8" cy="8" r="6"/><path d="M6.2 6.3a1.9 1.9 0 0 1 3.7.5c0 1.3-1.9 1.6-1.9 2.8"/><path d="M8 11.4v.1"/>',
 }
@@ -58,11 +60,3 @@ TREND_GLYPH = {2: "t-up", 1: "t-flat", 0: "t-down"}
 def trend_mark(lvl: int) -> str:
     """趋势档：形状 + 颜色（class tc-0/1/2）。"""
     return f'<svg class="ic tg tc-{lvl}" aria-hidden="true" focusable="false"><use href="#i-{TREND_GLYPH[lvl]}"/></svg>'
-
-
-def temp_mark(lvl: int) -> str:
-    """温度档：三格刻度，点亮 1 / 2 / 3 格 + 颜色（class mc-0/1/2）。"""
-    on = ' class="on"'
-    bars = "".join(f'<rect x="{1 + 4.5 * k:.1f}" y="{9 - 3 * k}" width="3" height="{4 + 3 * k}" rx="0.8"'
-                   f'{on if k <= lvl else ""} />' for k in range(3))
-    return f'<svg class="ic mg mc-{lvl}" viewBox="0 0 14 14" aria-hidden="true" focusable="false">{bars}</svg>'

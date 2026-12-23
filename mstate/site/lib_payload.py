@@ -1,11 +1,11 @@
-"""三级指标页用的数据：读 derived/lib_*（`python -m mstate lib` 的结果），整理成卡片模型，写出按需加载的数据文件。
+"""三级指标页用的数据：读 derived/lib_*（`python -m mstate lib` 的结果），整理成每个指标一份的模型，写出按需加载的数据文件。
 
 - 分类、名称、公式、方向一律取 config/p01_catalog.json（由 P0-1 最终版生成）；单位、数据状态、来源取 config/p01_status.yaml。
 - 读数、分位、各档统计一律取 derived/lib_values.parquet、lib_pct.parquet、lib_eval.json，这里只做格式化和挑选，不另算口径。
 - 写出的文件：
-  docs/lib-index.js   每张卡片在 2 个标的 × 3 个持有期下的短事实、星级、是否极端（切换持有期和标的时用），以及各组数据文件的版本戳；
-  docs/lib/_base.js   交易日历和两个统计标的的收盘价（抽屉里「同一档的日子」那张图用）；
-  docs/lib/<二级>.js  这一组每个独立指标的逐日读数、分位、分档和各档统计（点开抽屉时才加载）。
+  docs/lib-index.js   每个指标在 2 个标的 × 3 个持有期下的短事实、星级、是否极端（切换持有期和标的时用），以及各组数据文件的版本戳；
+  docs/lib/_base.js   交易日历和两个统计标的的收盘价（详情里「同一档的日子」那张图用）；
+  docs/lib/<二级>.js  这一组每个独立指标的逐日读数、分位、分档和各档统计（展开详情时才加载）。
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ __all__ = ["Lib", "load_lib", "card_models", "write_lib_assets", "fmt_value", "L
 
 LIB_ASSETS = ("lib.js", "lib-index.js")
 STALE_DAYS = 10      # 最后一个读数早于截止日 10 个交易日以上：标「数据到 …」（设计说明 R3，我定）
-SPARK_N = 250        # 卡片上的迷你走势线：近 250 个交易日
+SPARK_N = 250        # 清单里的小走势线：近 250 个交易日
 DEFAULT = ("WA", 20)  # 默认标的和持有期：中证全指、20 日（与旧看板一致）
 # 触发型取值（设计说明 R2）：右侧确认的「确认」、A/D 背离的顶背离 / 底背离
 TRIGGER = {**{k: {1} for k in ("OS-09-01", "OS-10-02", "OS-11-01", "OS-12-02", "OS-13-03", "OS-14-01")}, "MS-08-03": {-1, 1}}
@@ -55,12 +55,6 @@ class Lib:
 def boot_asof(lib: Lib) -> str:
     """两端分档 bootstrap 检验（及据此的 FDR、星级）的统计截至日（用户 12-14 定：每周算）；旧结果没有这个字段时与 asof 相同。"""
     return (lib.ev.get("meta") or {}).get("boot_asof") or lib.asof
-
-
-def boot_note(lib: Lib) -> str:
-    """bootstrap 统计截至日早于数据截至日时的一句说明；同一天时为空串。"""
-    b = boot_asof(lib)
-    return "" if b == lib.asof else f"两端分档的 bootstrap 检验（及据此的多重检验校正、星级）统计截至 {b}，每周重算；其余统计截至 {lib.asof}。"
 
 
 def load_lib(der: Path, v31_cols=()) -> Lib | None:
@@ -133,14 +127,14 @@ def _sig(x, n=5):
 
 
 def short_dir(text: str) -> str:
-    """方向标签：取表里「方向」列第一句（到第一个逗号或分号），不改写原意。"""
+    """方向标签：取表里「方向」列第一句（到第一个逗号或分号），不改写原意；断在括号里的把括号补上。"""
     t = str(text or "").strip()
     for sep in ("，", "；", "。", ",", ";"):
         t = t.split(sep)[0]
-    return t
+    return t + "）" if t.count("（") > t.count("）") else t
 
 
-# ---------------------------------------------------------------------- 卡片模型
+# ---------------------------------------------------------------------- 每个指标一份的模型
 def _fact(now: dict | None) -> dict:
     """一条短事实（文字由页面拼，数字在这里定好）。now 为 lib_eval.json 的 now.{标的}_{h}。"""
     if not now or now.get("bucket") is None:
@@ -272,7 +266,7 @@ def group_payload(lib: Lib, l2_code: str, cards: list[dict]) -> dict:
             continue
         code = c["code"]
         it = cat[code]
-        # 抽屉「公式与口径」一节：照 P0-1 原文；复用行另外到被复用指标所在的组文件取数据
+        # 详情「公式与口径」一节：照 P0-1 原文；复用行另外到被复用指标所在的组文件取数据
         d = {k: it.get(k, "") for k in ("name", "dim", "l1", "l2", "formula", "formula_text", "params", "freq", "pct_window", "direction", "available")}
         d.update({"status": c["status"], "status_cn": c["status_cn"], "note": c["note"], "source": c["source"], "reuse_of": it.get("reuse_of"),
                   "src_g": cat[c["src"]]["l2_code"], "unit": c["unit"], "cover": c.get("cover", {})})

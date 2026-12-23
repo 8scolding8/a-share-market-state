@@ -22,6 +22,8 @@ import json
 import math
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -30,8 +32,10 @@ import pytest
 
 from mstate.lib import catalog as C
 from mstate.lib import evidence as EV
+from mstate.site import lib_page as LG
 from mstate.site import lib_payload as LP
 from mstate.site import lib_view as LV
+from mstate.site.fmt import num, pct
 from mstate.site.views import view_header
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +116,7 @@ def test_scale_position():
 
 
 def test_fact_text():
-    assert LV.fact_text({"k": 0, "win": 71, "base": 53, "ep": 6}, 20) == "20日后涨 71% · 平时 53% · 6次"
+    assert LV.fact_text({"k": 0, "win": 71, "base": 53, "ep": 6}, 20) == "20日后涨 71% · 平时 53% · 6 次"
     assert LV.fact_text({"k": None}, 20) == "—"
     assert LV.fact_text({}, 5, no_eval=True) == "不做统计"
 
@@ -241,6 +245,94 @@ def test_view_header_cells_and_map(lib, cards):
     assert sum(int(x) for x in re.findall(r'data-n>(\d+)<', outline)) == 9
     # 页面上不出现 NaN / None 这类漏网值
     assert not re.search(r"\bnan\b|NaN|\bNone\b|\binf\b", h)
+
+
+def test_map_dots_sit_on_their_percentile(lib, cards):
+    """总图：有分位的点落在自己的分位上；没有分位的、待接入的排在行尾，不当 0 画；极端档的名字和分位直接写出来。"""
+    fig = re.search(r'<figure class="pm".*?</figure>', _view(lib, cards), re.S).group(0)
+    at = {m[1]: m[2] for m in re.finditer(r'<a class="pm-s[^"]*" href="#lib/([A-Z0-9-]+)"[^>]*?(?: style="left:([\d.]+)%[^"]*")? aria-label', fig)}
+    assert set(at) == FIX
+    for c in cards:
+        x = at[c["code"]]
+        assert (x is None) == (c["pending"] or c["pos"] is None)
+        assert x is None or abs(float(x) - c["pos"] * 100) < 0.006
+    tail = "".join(re.findall(r'<span class="pm-nv">(.*?)</span>', fig))
+    assert set(re.findall(r'data-code="([^"]+)"', tail)) == {c for c, x in at.items() if x is None} >= {"MS-31-01", "MS-02-01"}
+    named = dict(re.findall(r'<span class="pm-nm[^"]*" data-for="([^"]+)">.*?<b>([^<]*)</b>', fig))
+    assert named["MS-03-01"] == "3.1" and named["MS-01-03"] == "97.2" and named["MS-30-01"] == "3.0" and "MS-15-01" not in named
+    # 挨着的点换道错开：同一道里圆心距不小于间隔
+    assert LG.lanes([1, 1.5, 2, 9], 2) == [0, 1, 2, 0]
+
+
+def test_list_is_ordered_by_distance_to_the_edge(lib, cards):
+    """清单默认按极端程度：分段先后、段内离两端由近到远，复用的一行紧跟原来那一行；没有分位的在最后，待接入垫底。"""
+    h = _view(lib, cards)
+    rows = re.findall(r'<li id="lib/([^"]+)"[^>]*data-b="(\d)"', h)
+    assert [c for c, _ in rows] == [c["code"] for b in LG.by_extreme(cards) for c in b] and len(rows) == len(cards)
+    assert [int(b) for _, b in rows] == sorted(int(b) for _, b in rows)
+    order = [c for c, _ in rows]
+    assert order[:4] == ["MS-01-03", "MS-30-01", "MS-03-01", "OS-01-17"] and order[-1] == "MS-31-01"
+    by = {c["code"]: c for c in cards}
+    for b in LG.by_extreme(cards)[:4]:
+        d = [round(LG.edge_dist(by[c["code"]]["pos"]), 6) for c in b]
+        assert d == sorted(d)
+
+
+@pytest.mark.parametrize("k,pos,ep", [(3, .5, 9), (0, .01, 9), (6, .99, 1), (None, None, 0)])
+def test_view_survives_any_number_of_extremes(lib, cards, k, pos, ep):
+    """0 个极端、全是极端、全是样本少、全都没有当前档：页面都要能生成，页头个数跟着变，不出现 None、NaN。"""
+    many = []
+    for i in range(6):                     # 同一批卡片重复几份，凑出一行里挤很多点的情形
+        for c in cards:
+            hot = LP._hot(c["code"], "pct", {"k": k, "enough": ep >= EV.MIN_EP}, None)
+            fs = {} if c["pending"] else {key: {**f, "k": k, "ep": ep, "hot": hot, "win": f.get("win") if ep else None} for key, f in c["facts"].items()}
+            many.append({**c, "code": f'{c["code"][:-2]}{int(c["code"][-2:]) + 10 * i:02d}', "facts": fs, "hot": hot if fs else "",
+                         "pos": None if c["pending"] else pos, "pct": None if c["pending"] else pos, "spark": [None, 1.0, None] if i else []})
+    h = LV.view_lib(lib, many, ASOF, view_header)
+    kv = dict(re.findall(r'data-k="(\w+)".*?<b data-kv>(\d+)</b>', h))
+    n_ok = sum(1 for c in many if c["hot"] == "hot" and not c["reuse"])
+    assert int(kv["hot"]) == n_ok and (n_ok > 0) == (k == 0)
+    assert h.count('<li id="lib/') == len(many) and not re.search(r"\bnan\b|NaN|\bNone\b|\binf\b", h)
+    if n_ok > LG.MANY:                     # 到极端的很多时每行每侧只写一个名字，其余写「另几个」
+        assert max(r.count('class="pm-nm') for r in re.findall(r'<span class="pm-nl".*?<span class="pm-ax">', h)) == 1 and "另 " in h
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_script_rounds_like_the_generator():
+    """同一个数在清单上由生成器写、切换持有期和展开详情时由脚本写：恰好在一半上的（52.5、−2.25）两边要写成同一个字。"""
+    src = (ROOT / "docs" / "lib.js").read_text(encoding="utf-8")
+    fn = src[src.index("  function minus(s)"):src.index("  function loadJs(")]
+    vals = [x / 400 * s for x in range(0, 401) for s in (1, -1)] + [0.625, 0.125, 2.5, 3.5, 1e-9, 1234.5]
+    shares = [i / 12 for i in range(13)] + [i / 16 for i in range(17)]
+    js = (fn + f"const v={json.dumps(vals)},q={json.dumps(shares)};process.stdout.write(JSON.stringify({{p:[0,1,2].map(d=>v.map(x=>fpct(x,d,d>0))),"
+          "n:[0,1,2,3].map(d=>v.map(x=>fnum(x,d,true))),u:['frac6','frac8'].map(u=>q.map(x=>fmtV(u,x))),c:v.map(x=>fmtV('count',Math.abs(x)))}));")
+    got = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    assert got["p"] == [[pct(x, d, d > 0) for x in vals] for d in (0, 1, 2)] and "52%" in got["p"][0]
+    assert got["n"] == [[num(x, d, True) for x in vals] for d in (0, 1, 2, 3)]
+    assert got["u"] == [[LP.fmt_value(x, u) for x in shares] for u in ("frac6", "frac8")]
+    assert got["c"] == [LP.fmt_value(abs(x), "count") for x in vals]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_script_fact_matches_the_generator():
+    """切换持有期后脚本重写的那几格，和生成器写的是同一段 HTML；次数写成「7 次」；组名只横跨「这一档、平时」两列。"""
+    src = (ROOT / "docs" / "lib.js").read_text(encoding="utf-8")
+    fn = src[src.index("  function factText(f)"):src.index("  function paintTag(")]
+    facts = [{"k": 0, "win": w, "base": b, "ep": n} for w, b, n in ((71, 53, 6), (40, 53, 2), (100, 45, 167), (53, 53, 7), (0, 50, 3))]
+    js = (f"const S={{h:20}},IDX={{min_ep:{EV.MIN_EP}}};" + fn + f"process.stdout.write(JSON.stringify({json.dumps([[f['k'], f['win'], f['base'], f['ep']] for f in facts])}"
+          ".map(f=>{const b={};paintFact(b,f);return [b.className,b.title,b.innerHTML]})));")
+    got = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    for f, (cls, title, inner) in zip(facts, got):
+        assert LG.fact_html(f, 20) == f'<span class="{cls}" data-fact title="{title}">{inner}</span>'
+        assert f'<u>{f["ep"]} 次</u>' in inner
+    head = LG.head_html()
+    assert re.search(r'<i class="lh-fg"><span data-lh-h>20</span> 日后上涨 %</i>.*?<b>这一档</b><em>平时</em><u>次数</u>', head) and "各自缩放" in head
+
+
+def test_spark_breaks_where_data_is_missing():
+    d = re.search(r'<path d="([^"]*)"', LG.spark([1.0, 2.0, None, float("nan"), 3.0, 1.0])).group(1)
+    assert d.count("M") == 2 and d.startswith("M0 ") and "M4 " in d   # 断成两段，缺的两天不画，也不当 0
+    assert "<path" not in LG.spark([None, 1.0]) and "<path" not in LG.spark([])
 
 
 def _l1_blocks(h):

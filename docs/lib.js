@@ -1,7 +1,7 @@
-/* 三级指标页：搜索、筛选、持有期和标的切换、分位地图和卡片的键盘操作、详情抽屉。
-   卡片由生成器写进 HTML，没有这段脚本时照样能读（每张卡片的公式可展开）。ES2017，无依赖。
-   数据：lib-index.js（切换用的短事实，进到本页时加载）、lib/_base.js 和 lib/<二级>.js（点开抽屉时加载）。
-   图：抽屉里的三张图用已内置的 ECharts（与历史时间线同一份，按需加载）；?static=1、强制颜色模式或加载失败时画简单的 SVG，表格始终直接显示。
+/* 三级指标页：搜索、筛选、排序、持有期和标的切换，总图和清单的键盘操作，在行下面就地展开的详情。
+   清单由生成器写进 HTML，没有这段脚本时照样能读（每行的公式可展开）。ES2017，无依赖。
+   数据：lib-index.js（切换用的短事实，进到本页时加载）、lib/_base.js 和 lib/<二级>.js（展开一行时加载）。
+   图：详情里的三张图用已内置的 ECharts（与历史时间线同一份，按需加载）；?static=1、强制颜色模式或加载失败时画简单的 SVG，表格始终直接显示。
    颜色、字体全部读 style.css 的令牌，不写色值。 */
 (function () {
   "use strict";
@@ -12,14 +12,12 @@
   var doc = document.documentElement;
   var D = window.MSLibD = window.MSLibD || {};
   var IDX = null, BASE = null;
-  var cards = [].slice.call(view.querySelectorAll(".lc"));
-  var byCode = Object.create(null);
-  cards.forEach(function (c) { byCode[c.getAttribute("data-code")] = c; });
-  var squares = [].slice.call(view.querySelectorAll(".pm-s[data-code]"));
-  var sqBy = Object.create(null);
-  squares.forEach(function (s) { sqBy[s.getAttribute("data-code")] = s; });
-  var heads = [].slice.call(view.querySelectorAll(".lb-g"));
-  var l1Blocks = [].slice.call(view.querySelectorAll(".lb-l1"));
+  function all(sel, root) { return [].slice.call((root || view).querySelectorAll(sel)); }
+  function by(list, attr) { var o = Object.create(null); list.forEach(function (x) { o[x.getAttribute(attr)] = x; }); return o; }
+  var cards = all(".lc");                    // 生成器排好的顺序：离两端近的在前
+  var byCode = by(cards, "data-code");
+  var dots = all(".pm-b .pm-s"), dotBy = by(dots, "data-code"), nameBy = by(all(".pm-nm"), "data-for");
+  var bands = all(".lb-bd"), bandBy = by(bands, "data-b"), secs = all(".lb-g"), secBy = by(secs, "data-g"), l1Blocks = all(".lb-l1");
   var reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   var noEc = /[?&]static=1(&|$)/.test(location.search) || !!(window.matchMedia && window.matchMedia("(forced-colors: active)").matches) || !appJs;
 
@@ -27,32 +25,40 @@
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function minus(s) { return s.replace(/-/g, "−"); }
+  // 同 Python 的 f"{v:.df}" 和 round()：恰好在一半上时取偶。toFixed、Math.round 取大的，52.5 会写成 53，清单上生成器写的是 52（与 oversold.js 的 fix 同一写法）
+  function fix(v, d) {
+    var a = Math.abs(v), p = Math.pow(10, d), q;
+    if (a * Math.pow(2, d + 1) % 2 !== 1) return v.toFixed(d);
+    q = Math.floor(a * p);
+    return (v < 0 ? "-" : "") + ((q + q % 2) / p).toFixed(d);
+  }
+  function rint(x) { return +fix(x, 0); }
   function fpct(x, d, sign) {
     if (x == null || isNaN(x)) return "—";
     if (Math.abs(x * 100) < 0.5 * Math.pow(10, -d)) { x = 0; sign = false; }
-    var s = (x * 100).toFixed(d) + "%";
+    var s = fix(x * 100, d) + "%";
     return minus(sign && x > 0 ? "+" + s : s);
   }
   function fnum(x, d, sign) {
     if (x == null || isNaN(x)) return "—";
     if (Math.abs(x) < 0.5 * Math.pow(10, -d)) { x = 0; sign = false; }
-    var s = x.toFixed(d);
+    var s = fix(x, d);
     return minus(sign && x > 0 ? "+" + s : s);
   }
   function labKeys(labels) { return labels && labels.length === 2 ? [0, 1] : labels && labels.length === 3 ? [-1, 0, 1] : null; }
   // 与 lib_payload.fmt_value 同一套写法
   function fmtV(unit, x, labels) {
     if (x == null || isNaN(x)) return "—";
-    if (unit === "label") { var ks = labKeys(labels), i = ks ? ks.indexOf(Math.round(x)) : -1; return i >= 0 ? labels[i] : fnum(x, 0); }
-    if (unit === "frac6") return Math.round(x * 6) + "/6";
-    if (unit === "frac8") return Math.round(x * 8) + "/8";
+    if (unit === "label") { var ks = labKeys(labels), i = ks ? ks.indexOf(rint(x)) : -1; return i >= 0 ? labels[i] : fnum(x, 0); }
+    if (unit === "frac6") return rint(x * 6) + "/6";
+    if (unit === "frac8") return rint(x * 8) + "/8";
     if (unit === "share" || unit === "vol") return fpct(x, 1);
     if (unit === "ret") return fpct(x, 2, true);
     if (unit === "pctnum") return fnum(x, 2, true) + "%";
     if (unit === "corr" || unit === "mult") return fnum(x, 2);
     if (unit === "yuan") return fnum(x / 1e8, 1, x < 0) + " 亿元";
     if (unit === "yi") return fnum(x, 1, x < 0) + " 亿";
-    if (unit === "count") return String(Math.round(x));
+    if (unit === "count") return String(rint(x));
     if (unit === "z") return fnum(x, 2, true);
     return fnum(x, 2);
   }
@@ -71,7 +77,7 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
   function nameOf(code) { var c = byCode[code], n = c && c.querySelector(".lc-n"); return n ? n.textContent : ""; }
   function active() { return view.classList.contains("is-active"); }
-  // 导览、提示、「更多」菜单开着时，Esc 先关它们，不连抽屉一起关（12-09 复核 B）
+  // 导览、提示、「更多」菜单开着时，Esc 先关它们，不连详情一起关（12-09 复核 B）
   function overlayOpen() {
     if (document.querySelector("dialog[open]")) return true;
     try { return !!document.querySelector(":popover-open"); } catch (e) { return false; }
@@ -91,7 +97,7 @@
       q.forEach(function (f) { if (f[1]) f[1](); });
     });
   }
-  // 卡片切换数据（lib-index.js）加载失败时走 fail（12-09 L5：原来不传失败回调，抽屉骨架条一直在扫、几个筛选静默失效）
+  // 切换用的数据（lib-index.js）加载失败时走 fail（12-09 L5）
   function withIdx(cb, fail) {
     need("idx", me.getAttribute("data-idx"), function () { IDX = window.MSLibIdx || null; return !!IDX; }, cb, fail);
   }
@@ -110,21 +116,22 @@
   var IDX_FAIL = "指标数据没有加载成功";
 
   // ---------------------------------------------------------------- 状态与地址栏（刷新、分享后还原）
-  var S = { q: "", h: "20", t: "WA", dim: "", l1: "", star: "0", only: "", dens: "std" };
-  var KEYS = { q: "lq", h: "lh", t: "lt", dim: "ld", l1: "l1", star: "ls", only: "lo", dens: "lz" };
-  var DEF = { q: "", h: "20", t: "WA", dim: "", l1: "", star: "0", only: "", dens: "std" };
-  var drawn = { h: DEF.h, t: DEF.t };   // 卡片上现在画的是哪个持有期、标的（生成器按默认画）；加载失败时按钮退回这里（12-09 复核 B）
+  var DEF = { q: "", h: "20", t: "WA", dim: "", l1: "", star: "0", only: "", sort: "x" }, S = Object.assign({}, DEF);
+  var KEYS = { q: "lq", h: "lh", t: "lt", dim: "ld", l1: "l1", star: "ls", only: "lo", sort: "lv" };
+  var drawn = { h: DEF.h, t: DEF.t };   // 清单上现在画的是哪个持有期、标的（生成器按默认画）；加载失败时按钮退回这里（12-09 复核 B）
   var OK = { h: { 5: 1, 20: 1, 60: 1 }, t: { WA: 1, EW: 1 }, dim: { "": 1, "市场状态": 1, "超跌反弹": 1 }, star: { 0: 1, 1: 1, 2: 1, 3: 1 },
-    only: { "": 1, hot: 1, strong: 1, sub: 1, pending: 1 }, dens: { std: 1, cmp: 1 } };
+    only: { "": 1, hot: 1, sub: 1, pending: 1 }, sort: { x: 1, g: 1 } };
   (function readUrl() {
     var u;
     try { u = new URLSearchParams(location.search); } catch (e) { return; }
     Object.keys(KEYS).forEach(function (k) {
       var v = u.get(KEYS[k]);
       if (v == null) return;
+      if (k === "only" && v === "strong") { S.star = "2"; return; }   // 旧链接里的「证据 ≥ 2 星」：与证据筛选合成一个
       if (OK[k] && !OK[k][v]) return;   // 不合法的参数按默认显示
       S[k] = v.slice(0, 40);
     });
+    if (S.l1) S.dim = "";
   })();
   function writeUrl() {
     if (!history.replaceState) return;
@@ -138,53 +145,55 @@
   function key() { return S.t + "_" + S.h; }
   function filtering() { return !!(S.q || S.dim || S.l1 || S.star !== "0" || S.only); }
 
-  // ---------------------------------------------------------------- 卡片上的短事实：持有期、标的切换时原位更新，位置不动
+  // ---------------------------------------------------------------- 清单上的数：持有期、标的切换时原位更新，位置不动
   function factText(f) {
     if (!f || f[0] == null || f[1] == null) return "—";
-    return S.h + "日后涨 " + f[1] + "% · 平时 " + f[2] + "% · " + f[3] + "次";
+    return S.h + "日后涨 " + f[1] + "% · 平时 " + f[2] + "% · " + f[3] + " 次";
+  }
+  // 与 lib_page.fact_html 同一套写法：小尺的中线是平时，左右各 25 个百分点
+  function paintFact(box, f) {
+    var t = factText(f), none = t === "—", few = !none && (f[3] || 0) < IDX.min_ep;
+    box.className = "lc-f" + (none ? " lc-f0" : few ? " few" : "");
+    if (none) { box.removeAttribute("title"); box.textContent = t; return; }
+    var x = 50 + Math.max(-25, Math.min(25, f[1] - f[2])) / 25 * 46;
+    box.title = t;
+    box.innerHTML = '<span class="sr">' + t + '</span><i class="lc-lo" aria-hidden="true" style="--x:' + x.toFixed(1) + "%;--a:" + Math.min(50, x).toFixed(1) + "%;--w:" + Math.abs(x - 50).toFixed(1)
+      + '%"></i><span aria-hidden="true"><b>' + f[1] + "</b><em>" + f[2] + "</em><u>" + f[3] + " 次</u></span>";
+  }
+  function paintTag(tags, attr, text, on) {
+    var t = tags.querySelector("[" + attr + "]");
+    if (on && !t) { t = el("span", "lb-t lb-tq", text); t.setAttribute(attr, ""); tags.appendChild(t); }
+    if (!on && t) t.remove();
   }
   function paintCard(code) {
     var c = byCode[code], r = IDX.rows[code];
     if (!c || !r || !r.f) return;
     var f = r.f[key()], hot = f ? f[5] : 0;
     c.classList.toggle("is-hot", hot === 2);
-    var ft = c.querySelector("[data-fact]");
-    if (ft && !r.no_eval) ft.textContent = factText(f);
-    var pp = c.querySelector(".pips");
-    if (pp && f) {
+    var box = c.querySelector("[data-fact]"), pp = c.querySelector(".pips"), tags = c.querySelector(".lc-tags");
+    if (box && !r.no_eval) paintFact(box, f);
+    if (pp && f && !r.no_eval) {
       var n = f[4] || 0;
       pp.setAttribute("aria-label", "证据 " + n + " 星（共 3 星）");
       pp.title = "证据 " + n + " 星（共 3 星）· 依据见详情";
       [].forEach.call(pp.children, function (i, j) { i.classList.toggle("on", j < n); });
     }
-    var tier = c.querySelector("[data-tier]");
-    if (tier && f && f[0] != null && r.labels) {
-      tier.classList.toggle("tier-hot", hot === 2);
-      tier.classList.toggle("tier-thin", hot === 1);
-      if (!tier.classList.contains("tier-v")) tier.innerHTML = esc(r.labels[f[0]]) + (hot === 1 ? '<span class="q">样本少</span>' : "");
-      else { var q = tier.querySelector(".q"); if (hot === 1 && !q) tier.insertAdjacentHTML("beforeend", '<span class="q">样本少</span>'); if (hot !== 1 && q) q.remove(); }
-    }
-    var tags = c.querySelector(".lc-tags"), dq = tags && tags.querySelector("[data-dirq]");
-    var bad = f && f[6] === "相反·存疑";
-    if (bad && !dq && tags) { var t = el("span", "lb-t lb-tq", "方向存疑"); t.setAttribute("data-dirq", ""); tags.insertBefore(t, tags.querySelector(".lb-td")); }
-    if (!bad && dq) dq.remove();
-    var sq = sqBy[code];
-    if (sq) { sq.classList.toggle("pm-hot", hot === 2); sq.classList.toggle("pm-thin", hot === 1); }
+    paintTag(tags, "data-dirq", "方向存疑", !!f && f[6] === "相反·存疑");
+    paintTag(tags, "data-few", "样本少", !!f && f[1] != null && (f[3] || 0) < IDX.min_ep);
+    [dotBy[code], nameBy[code]].forEach(function (x) { if (x) { x.classList.toggle("pm-hot", hot === 2); x.classList.toggle("pm-thin", hot === 1); } });
   }
   function paintKpis() {
     var k = IDX.counts[key()];
     if (!k) return;
-    var set = function (name, v, s) {
-      var cell = view.querySelector('.lb-kc[data-k="' + name + '"]');
-      if (!cell) return;
-      cell.querySelector("[data-kv]").textContent = v;
-      cell.querySelector("[data-ks]").textContent = s;
-    };
-    set("hot", k.hot, "低端 " + k.hot_lo + " · 高端 " + k.hot_hi + " · 触发 " + (k.hot - k.hot_lo - k.hot_hi));
-    var hc = view.querySelector('.lb-kc[data-k="hot"]');
-    if (hc) hc.classList.toggle("is-hot", k.hot > 0);   // 与生成器同一条件（12-09）
-    set("strong", k.strong, "共 " + k.n + " 个独立指标");
-    // 侧栏和底部导航的 08 角标跟着持有期、标的一起变（与上面「极端档」同一个数）
+    var cell = function (n) { return view.querySelector('.lb-kc[data-k="' + n + '"]'); }, hc = cell("hot"), st = cell("strong");
+    hc.querySelector("[data-kv]").textContent = k.hot;
+    hc.querySelector("[data-ks]").textContent = "低端 " + k.hot_lo + " · 高端 " + k.hot_hi + " · 触发 " + (k.hot - k.hot_lo - k.hot_hi);
+    hc.classList.toggle("is-hot", k.hot > 0);   // 与生成器同一条件（12-09）
+    st.querySelector("[data-kv]").textContent = k.strong;
+    view.querySelector("[data-lo]").textContent = k.hot_lo;
+    view.querySelector("[data-hi]").textContent = k.hot_hi;
+    view.querySelector("[data-lh-h]").textContent = S.h;
+    // 导航角标跟着持有期、标的一起变（与上面「几个到了极端」同一个数）
     [].forEach.call(document.querySelectorAll('.nv-b[data-badge="lib"]'), function (b) {
       b.classList.toggle("is-hot", k.hot > 0);
       b.firstChild.textContent = k.hot;
@@ -196,13 +205,30 @@
     drawn.h = S.h; drawn.t = S.t;
     Object.keys(IDX.rows).forEach(paintCard);
     paintKpis();
-    if (drawer.code) renderDrawer(drawer.code, false);
+    if (det.code) render(det.code);
   }
 
-  // ---------------------------------------------------------------- 筛选（只隐藏，不打乱顺序）
-  var qInput = $("lib-q"), cnt = $("lib-cnt"), l1Sel = $("lib-l1"), clr = $("lib-clr"), empty = $("lib-empty");
-  var ft = $("lib-ft"), ftn = $("lib-ftn");
-  if (ft) ft.addEventListener("click", function () {
+  // ---------------------------------------------------------------- 排序：同一批行在「分位段」和「二级」两套组之间搬，不另写一份
+  var rowsX = cards, rowsG = [];
+  secs.forEach(function (s) {   // 组里的先后照 P0-1（编号从小到大）
+    var g = s.getAttribute("data-g");
+    rowsG = rowsG.concat(cards.filter(function (c) { return c.getAttribute("data-g") === g; }).sort(function (a, b) { return a.getAttribute("data-code") < b.getAttribute("data-code") ? -1 : 1; }));
+  });
+  var placed = "x";
+  function rows() { return S.sort === "g" ? rowsG : rowsX; }
+  function arrange() {
+    var g = S.sort === "g", f = document.activeElement;
+    if (placed === S.sort) return;
+    placed = S.sort;
+    view.classList.toggle("lib-by-g", g);
+    rows().forEach(function (c) { (g ? secBy[c.getAttribute("data-g")] : bandBy[c.getAttribute("data-b")]).querySelector(".lb-cards").appendChild(c); });
+    if (f && f !== document.activeElement && grid.contains(f)) f.focus({ preventScroll: true });   // 搬动会丢焦点
+  }
+
+  // ---------------------------------------------------------------- 筛选（清单里藏起，总图上变淡；不打乱顺序）
+  var qInput = $("lib-q"), cnt = $("lib-cnt"), l1Sel = $("lib-l1"), onlySel = $("lib-only"), starSel = $("lib-star"), clr = $("lib-clr"), empty = $("lib-empty");
+  var ft = $("lib-ft"), ftn = $("lib-ftn"), dir = view.querySelector(".lb-o"), dirBox = dir.querySelector("details");
+  ft.addEventListener("click", function () {
     var on = ft.getAttribute("aria-expanded") !== "true";
     ft.setAttribute("aria-expanded", on ? "true" : "false");
     ft.closest(".lb-tools").classList.toggle("is-open", on);
@@ -211,85 +237,72 @@
     var code = c.getAttribute("data-code");
     if (S.q) {
       var q = S.q.toLowerCase().replace(/\s+/g, "");
-      var hay = (code + (c.querySelector(".lc-n") || {}).textContent).toLowerCase().replace(/\s+/g, "");
-      if (hay.indexOf(q) < 0) return false;
+      if ((code + nameOf(code)).toLowerCase().replace(/\s+/g, "").indexOf(q) < 0) return false;
     }
     if (S.dim && c.getAttribute("data-dim") !== S.dim) return false;
     if (S.l1 && c.getAttribute("data-l1") !== S.l1) return false;
     var st = c.getAttribute("data-st");
     if (S.only === "sub" && st !== "substitute" && st !== "partial") return false;
     if (S.only === "pending" && st !== "pending" && st !== "fetching") return false;
-    if ((S.only === "hot" || S.only === "strong" || S.star !== "0") && IDX) {
+    if ((S.only === "hot" || S.star !== "0") && IDX) {
       var r = IDX.rows[code], f = r && r.f && r.f[key()];
-      if (!f) return false;
-      if (S.only === "hot" && f[5] !== 2) return false;
-      if (S.only === "strong" && (f[4] || 0) < 2) return false;
-      if ((f[4] || 0) < +S.star) return false;
+      if (!f || (S.only === "hot" && f[5] !== 2) || (f[4] || 0) < +S.star) return false;
     }
     return true;
   }
+  // 组头的个数：筛选时写「剩几 / 共几 个」，不筛选时恢复生成器写的原文
+  function headCount(e, m) {
+    if (e.__t0 == null) e.__t0 = e.textContent;   // 数字和「个」之间是不换行空格，第一次改写前存下
+    e.textContent = filtering() ? m + " / " + e.getAttribute("data-tot") + " 个" : e.__t0;
+  }
   function applyFilters(announce) {
-    if ((S.only === "hot" || S.only === "strong" || S.star !== "0") && !IDX) {
-      withIdx(function () { applyFilters(announce); }, function () {   // 这几个筛选要用卡片切换数据；没加载成功就撤回，并说一声
+    if ((S.only === "hot" || S.star !== "0") && !IDX) {
+      withIdx(function () { applyFilters(announce); }, function () {   // 这几个筛选要用切换数据；没加载成功就撤回，并说一声
         S.only = ""; S.star = "0"; syncControls(); applyFilters(false); say(IDX_FAIL + "，这个筛选暂时用不了");
       });
       return;
     }
-    var n = 0, byG = Object.create(null);
+    var n = 0, byG = Object.create(null), byB = Object.create(null), keep = Object.create(null);
     cards.forEach(function (c) {
-      var on = match(c);
-      c.hidden = !on;
-      var g = c.getAttribute("data-g");
-      byG[g] = (byG[g] || 0) + (on ? 1 : 0);
-      if (on) n++;
-      var sq = sqBy[c.getAttribute("data-code")];
-      if (sq) sq.classList.toggle("pm-off", !on);
+      var on = match(c), code = c.getAttribute("data-code"), g = c.getAttribute("data-g"), b = c.getAttribute("data-b");
+      if (code === det.code) { keep["g" + g] = 1; keep["b" + b] = 1; }   // 正展开的那一行筛掉了也先留着，收起后再藏
+      c.hidden = !on && code !== det.code;
+      if (on) { n++; byG[g] = (byG[g] || 0) + 1; byB[b] = (byB[b] || 0) + 1; }
+      if (dotBy[code]) dotBy[code].classList.toggle("pm-off", !on);
+      if (nameBy[code]) nameBy[code].classList.toggle("pm-off", !on);
     });
-    // 组头的个数：筛选时写「剩几 / 共几 个」，不筛选时恢复生成器写的原文；一个组都不剩的一级块整块藏起
-    var fl = filtering();
-    heads.forEach(function (h) {
-      var m = byG[h.getAttribute("data-g")] || 0, gn = h.querySelector(".lb-gn");
-      h.hidden = !m;
-      if (!gn) return;
-      if (gn.__t0 == null) gn.__t0 = gn.textContent;   // 生成器写的原文（数字和「个」之间是不换行空格），第一次改写前存下
-      gn.textContent = fl && m ? m + " / " + gn.getAttribute("data-tot") + " 个" : gn.__t0;
-    });
+    secs.forEach(function (s) { var g = s.getAttribute("data-g"), m = byG[g] || 0; s.hidden = !m && !keep["g" + g]; headCount(s.querySelector(".lb-gn"), m); });
+    bands.forEach(function (s) { var b = s.getAttribute("data-b"), m = byB[b] || 0; s.hidden = !m && !keep["b" + b]; headCount(s.querySelector(".lb-bn"), m); });
     l1Blocks.forEach(function (b) { b.hidden = !b.querySelector(".lb-g:not([hidden])"); });
-    [].forEach.call(view.querySelectorAll(".lb-o a[data-g]"), function (a) {
-      var g = a.getAttribute("data-g"), m = byG[g] || 0;
+    all("a[data-g]", dir).forEach(function (a) {
+      var m = byG[a.getAttribute("data-g")] || 0;
       a.querySelector("[data-n]").textContent = m;
       a.classList.toggle("is-empty", !m);
       // 筛掉后空的组：点了也跳不过去，标成不可用并移出 Tab 顺序（L15）
       if (m) { a.removeAttribute("aria-disabled"); a.removeAttribute("tabindex"); } else { a.setAttribute("aria-disabled", "true"); a.tabIndex = -1; }
     });
     cnt.textContent = n + " / " + cards.length;
-    if (drawer && drawer.code && $("ldr-i")) {   // 抽屉开着时改筛选：「第几 / 共几」跟着变（12-09 复核 B）
-      var vl = visibleCodes(), di = vl.indexOf(drawer.code);
-      $("ldr-i").textContent = di >= 0 ? (di + 1) + " / " + vl.length : "";
-    }
-    if (ftn) {   // 手机上「筛选」按钮旁写收起的几组里有几项在起作用（L14）
-      var k = (S.dim ? 1 : 0) + (S.l1 ? 1 : 0) + (S.star !== "0" ? 1 : 0);
-      ftn.textContent = k ? String(k) : "";
-      ft.setAttribute("aria-label", "筛选" + (k ? "，" + k + " 项起作用" : ""));
-    }
+    if (det.code) paintIndex();
+    var k = (S.dim || S.l1 ? 1 : 0) + (S.star !== "0" ? 1 : 0) + (S.only ? 1 : 0);   // 手机上「筛选」按钮旁写收起的几组里有几项在起作用（L14）
+    ftn.textContent = k ? String(k) : "";
+    ft.setAttribute("aria-label", "筛选" + (k ? "，" + k + " 项起作用" : ""));
     empty.hidden = n > 0;
     clr.hidden = !filtering();
-    [].forEach.call(view.querySelectorAll(".lb-kb"), function (b) { b.setAttribute("aria-pressed", S.only === b.getAttribute("data-filter") ? "true" : "false"); });
-    resetRove();
+    all(".lb-kb").forEach(function (b) { var f = b.getAttribute("data-filter"); b.setAttribute("aria-pressed", (f === "strong" ? S.star === "2" : S.only === f) ? "true" : "false"); });
+    all(".lb-sel select").forEach(function (s) { s.classList.toggle("is-on", s.selectedIndex > 0); });
+    resetMap(); resetRows();
     writeUrl();
     if (announce) say("显示 " + n + " 个指标（共 " + cards.length + " 个）");
   }
   function setSeg(name, v) {
-    var g = view.querySelector('.seg[data-ctl="' + name + '"]');
-    if (!g) return;
-    [].forEach.call(g.querySelectorAll("button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === v ? "true" : "false"); });
+    all('.seg[data-ctl="' + name + '"] button').forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === v ? "true" : "false"); });
   }
   function syncControls() {
     qInput.value = S.q;
-    l1Sel.value = S.l1;
-    if (l1Sel.value !== S.l1) { S.l1 = ""; l1Sel.value = ""; }   // 地址里的一级不在下拉框里：按全部显示（L15：原来下拉框空白、结果为 0）
-    ["h", "t", "dim", "star", "dens"].forEach(function (k) { setSeg(k, S[k]); });
-    view.classList.toggle("lib-cmp", S.dens === "cmp");
+    l1Sel.value = S.l1 || (S.dim ? "@" + S.dim : "");
+    if (l1Sel.selectedIndex < 0) { S.l1 = S.dim = ""; l1Sel.value = ""; }   // 地址里的一级不在下拉框里：按全部显示（L15）
+    onlySel.value = S.only; starSel.value = S.star;
+    ["h", "t", "sort"].forEach(function (k) { setSeg(k, S[k]); });
   }
   var qt = 0;
   qInput.addEventListener("input", function () {
@@ -299,8 +312,10 @@
   qInput.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && qInput.value) { e.stopPropagation(); qInput.value = ""; S.q = ""; applyFilters(true); }
   });
-  l1Sel.addEventListener("change", function () { S.l1 = l1Sel.value; applyFilters(true); });
-  [].forEach.call(view.querySelectorAll(".lb-tools .seg[data-ctl]"), function (g) {
+  l1Sel.addEventListener("change", function () { var v = l1Sel.value; S.dim = v[0] === "@" ? v.slice(1) : ""; S.l1 = S.dim ? "" : v; applyFilters(true); });
+  onlySel.addEventListener("change", function () { S.only = onlySel.value; applyFilters(true); });
+  starSel.addEventListener("change", function () { S.star = starSel.value; applyFilters(true); });
+  all(".lb-tools .seg[data-ctl]").forEach(function (g) {
     var name = g.getAttribute("data-ctl");
     g.addEventListener("click", function (e) {
       var b = e.target.closest("button[data-v]");
@@ -309,35 +324,37 @@
       if (S[name] === v) return;
       S[name] = v;
       setSeg(name, v);
-      if (name === "h" || name === "t") {
-        withIdx(function () { paintAll(); applyFilters(false); say((name === "h" ? "持有期改为 " + v + " 日" : "统计标的改为 " + IDX.targets[v]) + "，卡片上的数已更新"); },
-          function () {   // 按下状态退回卡片上实际画着的那一组（连点几下再失败时，不退到中间某一下）
-            if (S.h === drawn.h && S.t === drawn.t) return;
-            S.h = drawn.h; S.t = drawn.t; setSeg("h", S.h); setSeg("t", S.t);
-            say(IDX_FAIL + "，" + (name === "h" ? "持有期" : "统计标的") + "没有改");
-          });
-      } else if (name === "dens") {
-        view.classList.toggle("lib-cmp", v === "cmp");
-        writeUrl();
-        say(v === "cmp" ? "紧凑显示" : "标准显示");
-      } else applyFilters(true);
+      if (name === "sort") { resort(); say(v === "g" ? "按二级分组" : "按极端程度排"); return; }
+      withIdx(function () { paintAll(); applyFilters(false); say((name === "h" ? "持有期改为 " + v + " 日" : "统计标的改为 " + IDX.targets[v]) + "，清单上的数已更新"); },
+        function () {   // 按下状态退回清单上实际画着的那一组（连点几下再失败时，不退到中间某一下）
+          if (S.h === drawn.h && S.t === drawn.t) return;
+          S.h = drawn.h; S.t = drawn.t; setSeg("h", S.h); setSeg("t", S.t);
+          say(IDX_FAIL + "，" + (name === "h" ? "持有期" : "统计标的") + "没有改");
+        });
     });
   });
-  [].forEach.call(view.querySelectorAll(".lb-kb"), function (b) {
+  // 换排序：正展开着就让那一行留在眼前；没展开、又已经翻到清单里时，回到清单开头
+  function resort() {
+    var c = det.code && byCode[det.code], y = c && c.getBoundingClientRect().top, past = view.querySelector(".lb-main").getBoundingClientRect().top < stuck();
+    arrange(); applyFilters(false); pick();
+    if (c) { window.scrollBy(0, c.getBoundingClientRect().top - y); scrollIn(c); }
+    else if (past) window.scrollBy(0, view.querySelector(".lb-main").getBoundingClientRect().top - stuck() + (lh.offsetHeight || 0));
+  }
+  all(".lb-kb").forEach(function (b) {
     b.addEventListener("click", function () {
       var f = b.getAttribute("data-filter");
-      S.only = S.only === f ? "" : f;
+      if (f === "strong") S.star = S.star === "2" ? "0" : "2"; else S.only = S.only === f ? "" : f;
+      syncControls();
       applyFilters(true);
     });
   });
   function clearAll() {
-    S.q = ""; S.dim = ""; S.l1 = ""; S.star = "0"; S.only = "";
+    S.q = S.dim = S.l1 = S.only = ""; S.star = "0";
     syncControls();
     applyFilters(true);
-    qInput.focus();
+    qInput.focus({ preventScroll: true });
   }
-  clr.addEventListener("click", clearAll);
-  [].forEach.call(view.querySelectorAll("[data-clear]"), function (b) { b.addEventListener("click", clearAll); });
+  [clr].concat(all("[data-clear]")).forEach(function (b) { b.addEventListener("click", clearAll); });
   // 「/」聚焦搜索框（不在输入框里、本页正显示时）
   document.addEventListener("keydown", function (e) {
     if (e.key !== "/" || !active() || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -348,189 +365,196 @@
     qInput.select();
   });
 
-  // ---------------------------------------------------------------- 键盘：分位地图、卡片网格各只占一个 Tab 停留点，方向键按位置移动，Enter 打开
-  function visibleIn(list) { return list.filter(function (x) { return x.offsetParent !== null && !x.closest("[hidden]"); }); }
+  // ---------------------------------------------------------------- 键盘：总图、清单各只占一个 Tab 停留点。总图方向键按位置移动；清单上下换行；Enter 打开
+  function visibleIn(list) { return list.filter(function (x) { return x.offsetParent !== null; }); }
   function geoNext(items, cur, key) {
     var r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, best = null, bd = Infinity;
     items.forEach(function (x) {
       if (x === cur) return;
-      var q = x.getBoundingClientRect(), qx = q.left + q.width / 2, qy = q.top + q.height / 2, dy = qy - cy, dx = qx - cx;
-      var ok = key === "ArrowDown" ? dy > r.height / 2 : key === "ArrowUp" ? dy < -r.height / 2 : false;
-      if (!ok) return;
+      var q = x.getBoundingClientRect(), dy = q.top + q.height / 2 - cy, dx = q.left + q.width / 2 - cx;
+      if (key === "ArrowDown" ? dy <= r.height / 2 : dy >= -r.height / 2) return;
       var d = Math.abs(dy) * 4 + Math.abs(dx);
       if (d < bd) { bd = d; best = x; }
     });
     return best;
   }
-  function rove(box, getItems) {
-    function items() { return visibleIn(getItems()); }
+  function rove(box, getItems, list) {
     function reset() {
-      var all = getItems(), vis = items(), cur = all.filter(function (x) { return x.tabIndex === 0 && vis.indexOf(x) >= 0; })[0] || vis[0];
-      all.forEach(function (x) { x.tabIndex = x === cur ? 0 : -1; });
+      var its = getItems(), vis = visibleIn(its), cur = its.filter(function (x) { return x.tabIndex === 0 && vis.indexOf(x) >= 0; })[0] || vis[0];
+      its.forEach(function (x) { x.tabIndex = x === cur ? 0 : -1; });
     }
     box.addEventListener("keydown", function (e) {
-      var vis = items(), i = vis.indexOf(document.activeElement);
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var vis = visibleIn(getItems()), i = vis.indexOf(document.activeElement), k = e.key, j = null;
       if (i < 0) return;
-      var j = null;
-      if (e.key === "ArrowRight") j = vis[Math.min(i + 1, vis.length - 1)];
-      else if (e.key === "ArrowLeft") j = vis[Math.max(i - 1, 0)];
-      else if (e.key === "Home") j = vis[0];
-      else if (e.key === "End") j = vis[vis.length - 1];
-      else if (e.key === "ArrowDown" || e.key === "ArrowUp") j = geoNext(vis, vis[i], e.key);
+      if (k === "Home") j = vis[0];
+      else if (k === "End") j = vis[vis.length - 1];
+      else if (k === (list ? "ArrowDown" : "ArrowRight")) j = vis[i + 1];
+      else if (k === (list ? "ArrowUp" : "ArrowLeft")) j = vis[i - 1];
+      else if (!list && (k === "ArrowDown" || k === "ArrowUp")) j = geoNext(vis, vis[i], k);
       else return;
       e.preventDefault();
-      if (!j) return;
-      vis[i].tabIndex = -1; j.tabIndex = 0; j.focus();
+      if (j) { vis[i].tabIndex = -1; j.tabIndex = 0; j.focus(); }
     });
     box.addEventListener("focusin", function (e) {
-      var all = getItems();
-      if (all.indexOf(e.target) < 0) return;
-      all.forEach(function (x) { x.tabIndex = x === e.target ? 0 : -1; });
+      var its = getItems();
+      if (its.indexOf(e.target) >= 0) its.forEach(function (x) { x.tabIndex = x === e.target ? 0 : -1; });
     });
-    reset();
     return reset;
   }
-  var pmBox = view.querySelector(".pm-b"), grid = $("lib-grid");
-  var resetMap = rove(pmBox, function () { return squares; });
-  var cardLinks = cards.map(function (c) { return c.querySelector(".lc-a"); });
-  var resetCards = rove(grid, function () { return cardLinks; });
-  function resetRove() { resetMap(); resetCards(); }
+  var pm = view.querySelector(".pm"), grid = $("lib-grid"), lh = view.querySelector(".lh"), tools = view.querySelector(".lb-tools");
+  function rowLink(c) { return c.querySelector(".lc-a"); }
+  var resetMap = rove(view.querySelector(".pm-b"), function () { return dots; });
+  var resetRows = rove(grid, function () { return rows().map(rowLink); }, true);
 
-  // ---------------------------------------------------------------- 详情抽屉
-  var host = $("lib-drawer-host");
-  var drawer = { code: null, el: null, charts: [], range: "5y", ret: null };   // 走势图默认近 5 年，可切回全部（12-09 L13）
-  function visibleCodes() { return cards.filter(function (c) { return !c.hidden; }).map(function (c) { return c.getAttribute("data-code"); }); }
+  // ---------------------------------------------------------------- 总图：指着或聚焦一个点，旁边写出是哪个指标、读数和分位；点名字和点那个点一样
+  (function () {
+    var tip = el("p", "pm-tip"), cur = null;
+    tip.hidden = true; tip.setAttribute("aria-hidden", "true");
+    pm.appendChild(tip);
+    function hide() { if (cur) [dotBy[cur], nameBy[cur]].forEach(function (x) { if (x) x.classList.remove("is-hv"); }); cur = null; tip.hidden = true; }
+    function show(code) {
+      if (code === cur) return;
+      hide();
+      cur = code;
+      var d = dotBy[code], t = d.getAttribute("aria-label"), i = t.indexOf("："), nm = nameOf(code);
+      [d, nameBy[code]].forEach(function (x) { if (x) x.classList.add("is-hv"); });
+      tip.innerHTML = "<b>" + esc(nm) + "</b> " + esc(t.slice(i + 1)) + '<span class="lc-c">' + esc(code) + "</span>";
+      tip.hidden = false;
+      var r = d.getBoundingClientRect(), p = pm.getBoundingClientRect(), w = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(p.width - w, r.left + r.width / 2 - p.left - w / 2)) + "px";
+      tip.style.top = r.top - p.top - tip.offsetHeight - 4 + "px";
+    }
+    function codeOf(e) { var x = e.target.closest && e.target.closest(".pm-b .pm-s, .pm-nm"); return x && (x.getAttribute("data-code") || x.getAttribute("data-for")); }
+    pm.addEventListener("pointerover", function (e) { if (e.pointerType === "touch") return; var c = codeOf(e); if (c) show(c); else hide(); });
+    pm.addEventListener("pointerleave", hide);
+    pm.addEventListener("focusin", function (e) { var c = codeOf(e); if (c) show(c); });
+    pm.addEventListener("focusout", hide);
+    pm.addEventListener("click", function (e) {
+      var g = e.target.closest(".pm-l2"), c = codeOf(e);
+      if (g) {
+        if (plain(e)) return;
+        e.preventDefault();
+        if (history.pushState) history.pushState(null, "", location.pathname + location.search + g.getAttribute("href"));
+        jump(g.getAttribute("data-jump"));
+        return;
+      }
+      if (!c || plain(e)) return;
+      e.preventDefault(); hide();
+      push(c); open(c, { focus: true }); det.ret = dotBy[c];
+    });
+  })();
+  function plain(e) { return e.ctrlKey || e.metaKey || e.shiftKey || e.button; }   // 新标签页打开这类点击交还浏览器
+
+  // ---------------------------------------------------------------- 详情：在那一行下面就地展开，同一时刻只展开一行
+  var det = { code: null, el: null, charts: [], range: "5y", ret: null, h: 0 };   // 走势图默认近 5 年，可切回全部（12-09 L13）
+  function visibleCodes() { return rows().filter(match).map(function (c) { return c.getAttribute("data-code"); }); }
   function build() {
-    var a = el("div", "ldr");   // role=dialog 不能放在 aside 上（axe aria-allowed-role）
-    a.setAttribute("role", "dialog");
-    a.setAttribute("aria-modal", "false");
+    var a = el("div", "ldr");
+    a.id = "lib-det";
+    a.setAttribute("role", "region");
     a.setAttribute("aria-labelledby", "ldr-t");
-    a.innerHTML = '<header class="ldr-h"><p class="ldr-p" id="ldr-p"></p><h3 id="ldr-t" tabindex="-1"></h3>'
+    a.innerHTML = '<header class="ldr-h"><h4 id="ldr-t"></h4><p class="ldr-int" id="ldr-int"></p>'
       + '<div class="ldr-nav"><button type="button" class="ib" data-go="-1" aria-label="上一个指标（←）">' + icon("prev") + '</button>'
       + '<span class="ldr-i" id="ldr-i"></span>'
       + '<button type="button" class="ib" data-go="1" aria-label="下一个指标（→）">' + icon("chevron") + '</button>'
-      + '<button type="button" class="ib" data-close aria-label="关闭（Esc）">' + icon("close") + '</button></div></header>'
+      + '<button type="button" class="ib" data-close aria-label="收起（Esc）">' + icon("close") + '</button></div></header>'
       + '<div class="ldr-b" id="ldr-b"></div>';
-    host.appendChild(a);
     a.addEventListener("click", function (e) {
-      var b = e.target.closest("button");
+      var b = e.target.closest("button, a[data-go-code]");
       if (!b) return;
       if (b.hasAttribute("data-close")) close(true);
       else if (b.hasAttribute("data-go")) step(+b.getAttribute("data-go"));
-      else if (b.hasAttribute("data-range")) { drawer.range = b.getAttribute("data-range"); zoomRange(); }
-    });
-    a.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { if (overlayOpen()) return; e.preventDefault(); close(true); return; }
-      var t = e.target;
-      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      if (t && t.closest && t.closest(".seg, .ldr-rg, .tw")) return;   // 按钮组自己用方向键；可横向滚动的表格（.tw）留给浏览器滚动（L2）
-      if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+      else if (b.hasAttribute("data-range")) { det.range = b.getAttribute("data-range"); zoomRange(); }
+      else if (b.hasAttribute("data-go-code") && !plain(e)) { e.preventDefault(); go(b.getAttribute("data-go-code"), { focus: true }); }
     });
     return a;
   }
-  // 12-09 L6：当前指标被筛掉了（或从变淡的地图竖条打开）时，往后取第一个、往前取最后一个，不再失效。
-  // L15：焦点在抽屉头部（上一个 / 下一个按钮、标题）时留在原处，连按 Enter 照样能翻；焦点在会被重画的正文里才移到标题
+  // 吸顶的几层（顶栏、工具条、列名）一共占到哪；底部标签栏占多高
+  function stuck() {
+    return [document.querySelector(".top"), tools, lh].reduce(function (h, x) { return h + (x && getComputedStyle(x).position === "sticky" && x.offsetParent !== null ? x.offsetHeight : 0); }, 0);
+  }
+  function scrollIn(c) {
+    var tb = document.querySelector(".tabbar"), r = c.getBoundingClientRect(), T = stuck() + 4, B = window.innerHeight - (tb && getComputedStyle(tb).display !== "none" ? tb.offsetHeight : 0) - 8, d = 0;
+    if (r.top < T) d = r.top - T; else if (r.bottom > B) d = Math.min(r.bottom - B, r.top - T);
+    if (Math.abs(d) > 1) window.scrollBy({ top: d, behavior: reduce || Math.abs(d) > 1200 ? "auto" : "smooth" });
+  }
+  function mark(c, on) {
+    c.classList.toggle("is-sel", on);
+    var a = rowLink(c);
+    a.setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) a.setAttribute("aria-controls", "lib-det"); else a.removeAttribute("aria-controls");
+  }
+  function push(code) { if (history.pushState && location.hash !== "#lib/" + code) history.pushState(null, "", location.pathname + location.search + "#lib/" + code); }
+  // o.at：这一行打开后停在视口里的哪个高度（翻上一个 / 下一个时按钮留在指针下面）；不给就停在原处
+  function open(code, o) {
+    var c = byCode[code], old = det.code && byCode[det.code], y = o && o.at != null ? o.at : c.hidden || c.offsetParent === null ? null : c.getBoundingClientRect().top;
+    if (!det.el) det.el = build();
+    if (old === c) { scrollIn(c); if (o && o.focus) rowLink(c).focus({ preventScroll: true }); return; }
+    if (old) mark(old, false);
+    det.code = code; det.ret = null;
+    if (old || c.hidden) applyFilters(false);   // 筛掉的那一行也能打开（从总图变淡的点、同簇链接过来）；上一行该藏的藏回去
+    mark(c, true);
+    det.el.hidden = false;
+    det.el.style.minHeight = det.h ? det.h + "px" : "";   // 数据到之前先占住上一次的高度，页面不跳
+    c.appendChild(det.el);
+    render(code);
+    if (y != null) window.scrollBy(0, c.getBoundingClientRect().top - y);
+    scrollIn(c);
+    if (o && o.focus) rowLink(c).focus({ preventScroll: true });
+    say("已展开 " + nameOf(code));
+  }
+  // 12-09 L6：当前指标被筛掉了时，往后取第一个、往前取最后一个，不再失效。L15：焦点在上一个 / 下一个按钮上时留在原处，连按 Enter 照样能翻
   function step(d) {
-    var list = visibleCodes(), i = list.indexOf(drawer.code);
+    var list = visibleCodes(), i = list.indexOf(det.code), f = document.activeElement;
     if (!list.length) return;
     var j = i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length;
-    var f = document.activeElement, hd = drawer.el && drawer.el.querySelector(".ldr-h");
-    go(list[j], !(hd && f && hd.contains(f)));
+    var hd = det.el.querySelector(".ldr-h").contains(f);
+    go(list[j], { at: byCode[det.code].getBoundingClientRect().top, focus: !hd });
+    if (hd) f.focus({ preventScroll: true });
   }
-  function go(code, focus) {
+  function go(code, o) {
     if (history.replaceState) history.replaceState(history.state, "", location.pathname + location.search + "#lib/" + code);
-    open(code, focus);
+    open(code, o);
   }
-  // 从关着的状态打开详情时，卡片「变成」抽屉头部（View Transitions）：给被点的卡片和抽屉头部先后设同一个 view-transition-name。
-  // 浏览器不支持、开了减弱动效、或抽屉已经开着（上一个 / 下一个）时照常直接打开
-  function open(code, focus) {
-    var c = byCode[code];
-    if (!c) return;
-    var fresh = !drawer.el || drawer.el.hidden;
-    if (fresh && !reduce && document.startViewTransition && active() && c.offsetParent !== null) {
-      c.style.viewTransitionName = "lib-card";
-      var t = document.startViewTransition(function () {
-        c.style.viewTransitionName = "";
-        doOpen(code, focus);
-        var h = drawer.el && drawer.el.querySelector(".ldr-h");
-        if (h) h.style.viewTransitionName = "lib-card";
-      });
-      var done = function () { var h = drawer.el && drawer.el.querySelector(".ldr-h"); if (h) h.style.viewTransitionName = ""; c.style.viewTransitionName = ""; };
-      t.finished.then(done, done);
-      if (t.ready) t.ready.catch(function () {});   // 过渡被中止（如手机上视口尺寸变化）时抽屉照常打开，不留未处理的报错
-
-      return;
-    }
-    doOpen(code, focus);
-  }
-  // 窄于 1200px 时抽屉盖在页面上：被盖住的部分（本页除抽屉外的各块、手机顶栏、「跳到正文」链接）设 inert，Tab 和读屏都进不去，样式上压暗；
-  // 侧栏和底部标签栏不被盖，照常可用，所以抽屉仍是非模态（aria-modal=false）。≥ 1200px 页面让位并排，不设 inert。
-  var wide = window.matchMedia ? window.matchMedia("(min-width: 1200px)") : null;
-  var inerted = [];
-  function setInert(on) {
-    inerted.forEach(function (n) { n.inert = false; });
-    inerted = [];
-    if (!on) return;
-    var list = [].slice.call(view.children).filter(function (n) { return n !== host; });
-    [].forEach.call(document.querySelectorAll(".mtop, a.skip"), function (n) { list.push(n); });
-    list.forEach(function (n) { if (!n.inert) { n.inert = true; inerted.push(n); } });
-  }
-  function syncInert() { setInert(!!(drawer.el && !drawer.el.hidden) && !(wide && wide.matches)); }
-  if (wide) {
-    var onWide = function () {
-      var f = document.activeElement;
-      syncInert();
-      if (drawer.code && f && f.closest && f.closest("[inert]")) $("ldr-t").focus({ preventScroll: true });   // 变窄时焦点若落在被盖住的地方，移回抽屉
-    };
-    if (wide.addEventListener) wide.addEventListener("change", onWide); else if (wide.addListener) wide.addListener(onWide);
-  }
-  // 点压暗的地方（inert 的块不接收点击，点击落到本页容器上）关闭抽屉
-  view.addEventListener("click", function (e) {
-    if (inerted.length && drawer.code && e.target === view) close(true);
-  });
-  function doOpen(code, focus) {
-    var c = byCode[code];
-    if (!drawer.el) drawer.el = build();
-    if (!drawer.code) {   // 从关着的状态打开：记下关上后焦点回哪（L15：从分位地图的竖条打开的，回那根竖条）
-      var f0 = document.activeElement, sq = f0 && f0.closest && f0.closest(".pm-s[data-code]");
-      drawer.ret = sq && sq.getAttribute("data-code") === code ? sq : c.querySelector(".lc-a");
-    } else if (drawer.code !== code) drawer.ret = (drawer.ret && drawer.ret.closest && drawer.ret.closest(".pm-s") && sqBy[code]) || c.querySelector(".lc-a");
-    drawer.code = code;
-    cards.forEach(function (x) { x.classList.toggle("is-sel", x === c); });
-    doc.classList.add("ldr-open");
-    drawer.el.hidden = false;
-    syncInert();
-    renderDrawer(code, true);
-    // 卡片滚到可见处（抽屉盖住右侧时留在左边可见的部分）
-    var r = c.getBoundingClientRect();
-    if (r.top < 0 || r.bottom > window.innerHeight) c.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-    // 焦点移到标题时读屏会读标题，不再另外播报（L15：原来两样都做，读两遍）；焦点留在原处时才播报
-    if (focus !== false) $("ldr-t").focus({ preventScroll: true });
-    else say("详情：" + code + " " + nameOf(code));
-  }
-  function close(restore) {
-    if (!drawer.el || drawer.el.hidden) return;
+  // back：浏览器「返回」关上的，滚动位置由 app.js 还原，焦点回到打开它的那个点或那一行
+  function close(restore, back) {
+    if (!det.code) return;
+    var c = byCode[det.code], to = back && det.ret ? det.ret : rowLink(c);
     disposeCharts();
-    drawer.el.hidden = true;
-    doc.classList.remove("ldr-open");
-    setInert(false);   // 先解除 inert，焦点才能回到原卡片
-    cards.forEach(function (x) { x.classList.remove("is-sel"); });
-    var back = drawer.ret;
-    drawer.code = null;
+    det.el.hidden = true;
+    mark(c, false);
+    det.code = null; det.ret = null;
     if (history.replaceState && /^#lib\//.test(location.hash)) history.replaceState(history.state, "", location.pathname + location.search + "#lib");
-    // 要回去的卡片或竖条已被筛掉（看不见）时，焦点回搜索框，不掉到 body（L6）
-    if (restore) (back && back.offsetParent !== null ? back : qInput).focus({ preventScroll: false });
+    if (filtering()) applyFilters(false);
+    if (!restore) return;
+    // 要回去的行已被筛掉（看不见）时，焦点回搜索框，不掉到 body（L6）
+    (to.offsetParent !== null ? to : qInput).focus({ preventScroll: true });
+    if (!back && to.offsetParent !== null) scrollIn(c);
   }
+  grid.addEventListener("click", function (e) {
+    var a = e.target.closest(".lc-a");
+    if (!a || plain(e)) return;
+    e.preventDefault();
+    var code = a.closest(".lc").getAttribute("data-code");
+    if (det.code === code) close(true); else { push(code); open(code, { focus: true }); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!det.code || !active() || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (e.key === "Escape") { if (!overlayOpen() && !dirBox.open) { e.preventDefault(); close(true); } return; }
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    // 焦点在展开的那一行里才翻；按钮组自己用方向键，可横向滚动的表格（.tw）留给浏览器滚动（L2）
+    if (!t.closest || !byCode[det.code].contains(t) || t.closest(".seg, .tw, input, select, textarea")) return;
+    e.preventDefault(); step(e.key === "ArrowLeft" ? -1 : 1);
+  });
 
-  function interp(code, r, row, f) {
-    // 一句只陈述数据的解读（不加判断）
+  function interp(r, f) {
+    // 只陈述数据，不加判断
     if (!f || f[0] == null) return "";
-    var lab = r.labels ? r.labels[f[0]] : "";
-    var t = IDX.targets[S.t];
-    var head = r.kind === "pct" ? "读数处在分位窗口内的「" + lab + "」档" : "读数属「" + lab + "」档";
-    if (f[1] == null) return head + "。";
-    return head + "；历史上这一档 " + f[3] + " 次（相隔不超过 " + IDX.ep_gap + " 个交易日算一次），之后 " + S.h + " 日" + t + "上涨的概率 " + f[1] + "%，全部日子 " + f[2] + "%。";
+    var head = "「" + (r.labels ? r.labels[f[0]] : "") + "」档";
+    if (f[1] == null) return head;
+    return head + " · 历史上到过 " + f[3] + " 次（相隔不超过 " + IDX.ep_gap + " 个交易日算一次） · 之后 " + S.h + " 日" + IDX.targets[S.t] + "上涨的概率 " + f[1] + "%，全部日子 " + f[2] + "%";
   }
   function checksHtml(res) {
     if (!res || res.ic == null) return "";
@@ -543,7 +567,7 @@
       + item(ck.extreme, "极端档上涨概率比平时高或低 ≥ 8 个百分点，且事件 ≥ " + IDX.min_ep + " 次：" + (res.extreme_diff == null ? "—" : fnum(res.extreme_diff * 100, 1, true) + " 个百分点"))
       + "</ul>";
   }
-  function pv(p) { return p == null ? "—" : p < 0.001 ? "< 0.001" : p.toFixed(3); }
+  function pv(p) { return p == null ? "—" : p < 0.001 ? "< 0.001" : fix(p, 3); }
   function evidenceHtml(code, meta, d, res, dc) {
     var dir = meta.direction || "—";
     var icTxt = "—", read = "";
@@ -552,7 +576,7 @@
       read = "读数越高，之后 " + S.h + " 日" + IDX.targets[S.t] + (res.ic > 0 ? "涨得越多" : "涨得越少") + (res.corrected ? "；校正后显著" : "；校正后不显著");
     }
     var stars = res ? res.stars || 0 : 0;
-    return '<section class="ldr-s"><h4>常规理解与历史证据</h4><dl class="ldr-dl">'
+    return '<section class="ldr-s"><h5>常规理解与历史证据</h5><dl class="ldr-dl">'
       + "<div><dt>常规理解</dt><dd>" + esc(dir) + "</dd></div>"
       + "<div><dt>历史证据</dt><dd>" + esc(icTxt) + (read ? '<span class="ldr-sub">' + esc(read) + "</span>" : "") + "</dd></div>"
       + "<div><dt>两者是否一致</dt><dd>" + esc(dc || "—") + "</dd></div>"
@@ -569,7 +593,7 @@
       var cur = x.k === kNow ? ' class="cur"' : "";
       var thin = x.n && !x.enough ? ' <span class="lb-t lb-tq">样本少</span>' : "";
       return "<tr" + cur + '><th scope="row">' + esc(x.label) + (x.k === kNow ? ' <span class="lb-t">当前</span>' : "") + thin + "</th>"
-        + '<td class="num">' + (x.n || 0) + '</td><td class="num">' + (x.ep || 0) + '</td><td class="num">' + fpct(x.win, 0) + "</td>"
+        + '<td class="num">' + (x.n || 0) + '</td><td class="num">' + (x.ep || 0) + '</td><td class="num"><b>' + fpct(x.win, 0) + "</b></td>" + ciHtml(x)
         + '<td class="num">' + (x.lo == null ? "—" : fpct(x.lo, 0) + " ~ " + fpct(x.hi, 0)) + "</td>"
         + '<td class="num ' + rc(x.median) + '">' + fpct(x.median, 2, true) + "</td>"
         + '<td class="num">' + (x.p25 == null ? "—" : fpct(x.p25, 1, true) + " ~ " + fpct(x.p75, 1, true)) + "</td>"
@@ -577,19 +601,27 @@
         + '<td class="num">' + (x.dwin == null ? "—" : fnum(x.dwin * 100, 1, true)) + "</td></tr>";
     }).join("");
     var foot = '<tr class="base"><th scope="row">全部日子</th><td class="num">' + (base.n || 0) + '</td><td class="num">—</td><td class="num">' + fpct(base.win, 0)
-      + '</td><td class="num">—</td><td class="num ' + rc(base.median) + '">' + fpct(base.median, 2, true) + '</td><td class="num">—</td><td class="num">'
+      + '</td><td class="ldr-ci"></td><td class="num">—</td><td class="num ' + rc(base.median) + '">' + fpct(base.median, 2, true) + '</td><td class="num">—</td><td class="num">'
       + fpct(base.mae, 2, true) + '</td><td class="num">—</td></tr>';
-    return '<div class="tw" tabindex="0" role="region" aria-label="各档之后的统计"><table class="tbl sticky1"><caption class="sr">各档之后 ' + S.h + " 日"
+    return '<div class="tw" tabindex="0" role="region" aria-label="各档之后的统计"><table class="tbl sticky1"' + (base.win == null ? "" : ' style="--m:' + (base.win * 100).toFixed(1) + '%"') + ">"
+      + '<caption class="sr">各档之后 ' + S.h + " 日"
       + esc(IDX.targets[S.t]) + '的统计</caption><thead><tr><th scope="col">档</th><th scope="col" class="num">天数</th><th scope="col" class="num">事件</th>'
-      + '<th scope="col" class="num">上涨概率</th><th scope="col" class="num">95% 区间</th><th scope="col" class="num">中位收益</th>'
+      + '<th scope="col" class="num">上涨概率</th><th scope="col" class="ldr-ci"><span class="sr">区间图</span><i>0</i><i>50%</i><i>100%</i></th><th scope="col" class="num">95% 区间</th><th scope="col" class="num">中位收益</th>'
       + '<th scope="col" class="num">四分位</th><th scope="col" class="num">中位最大浮亏</th><th scope="col" class="num">相对平时<span class="th-s">百分点</span></th></tr></thead>'
       + "<tbody>" + rows + foot + "</tbody></table></div>";
+  }
+  // 每档一条：点 = 上涨概率，横线 = 95% 区间；事件少于 3 次的空心。平时的竖虚线画在格子背景上，上下连成一根
+  function ciHtml(x) {
+    if (x.win == null) return '<td class="ldr-ci"></td>';
+    var q = function (v) { return (v * 100).toFixed(1) + "%"; };
+    return '<td class="ldr-ci' + (x.enough ? "" : " few") + '"><span style="--x:' + q(x.win) + (x.lo == null ? "" : ";--a:" + q(x.lo) + ";--b:" + q(1 - x.hi)) + '">'
+      + (x.lo == null ? "" : "<s></s>") + "<b></b></span></td>";
   }
   function rc(x) { return x == null ? "" : x > 5e-5 ? "up" : x < -5e-5 ? "dn" : ""; }
   function formulaHtml(meta, d) {
     var row = function (k, v) { return v ? "<div><dt>" + k + "</dt><dd>" + esc(v) + "</dd></div>" : ""; };
     var cov = d && d.cover && d.cover.first ? d.cover.first + " ~ " + d.cover.last + "（" + d.cover.n + " 个交易日）" : "";
-    return '<section class="ldr-s"><h4>公式与口径（P0-1 最终版原文）</h4><dl class="ldr-dl">'
+    return '<section class="ldr-s"><h5>公式与口径（P0-1 最终版原文）</h5><dl class="ldr-dl">'
       + '<div><dt>公式</dt><dd class="fx">' + esc(meta.formula) + "</dd></div>"
       + row("文字描述", meta.formula_text) + row("参数", meta.params) + row("频率", meta.freq) + row("分位窗口", meta.pct_window)
       + row("方向", meta.direction) + row("数据可得时间", meta.available)
@@ -599,7 +631,7 @@
   function clusterHtml(d) {
     var cl = (d && d.clusters) || [];
     if (!cl.length) return "";
-    return '<section class="ldr-s"><h4>同簇指标<span class="ldr-h4s">分档序列的相关系数绝对值 ≥ 0.7</span></h4><ul class="ldr-cl">'
+    return '<section class="ldr-s"><h5>同簇指标<span class="ldr-h4s">分档序列的相关系数绝对值 ≥ 0.7</span></h5><ul class="ldr-cl">'
       + cl.slice(0, 8).map(function (x) {
         return '<li><a href="#lib/' + esc(x[0]) + '" data-go-code="' + esc(x[0]) + '"><span class="lc-c">' + esc(x[0]) + "</span>" + esc(nameOf(x[0]))
           + '</a><span class="num">' + fnum(x[1], 2, true) + "</span></li>";
@@ -607,92 +639,60 @@
   }
 
   // 每次重画领一个令牌，数据回来时令牌已经过时（期间又换了指标、持有期或标的，包括 A → B → A 连按）就不再写入（12-09 L6）
-  function renderDrawer(code, fresh) {
+  function paintIndex() { var l = visibleCodes(), i = l.indexOf(det.code); $("ldr-i").textContent = i >= 0 ? (i + 1) + " / " + l.length : ""; }
+  function render(code) {
     var c = byCode[code], r = IDX ? IDX.rows[code] : null;
-    if (!c) return;
-    var tok = drawer.tok = (drawer.tok || 0) + 1;
-    var isCur = function () { return tok === drawer.tok && drawer.code === code; };
-    var a = drawer.el, body = $("ldr-b");
-    var list = visibleCodes(), i = list.indexOf(code);
-    $("ldr-t").innerHTML = '<span class="lc-c">' + esc(code) + "</span>" + esc(nameOf(code));
-    $("ldr-p").textContent = c.getAttribute("data-dim") + " · " + c.getAttribute("data-l1") + " · " + c.getAttribute("data-g");
-    $("ldr-i").textContent = i >= 0 ? (i + 1) + " / " + list.length : "";
+    var tok = det.tok = (det.tok || 0) + 1;
+    var isCur = function () { return tok === det.tok && det.code === code; };
     disposeCharts();
-    // 先放卡片上已有的读数（不等数据文件），数据到了再补全
-    // 读数块是普通的块，不是链接（L1：原来复制的是卡片的 <a>，去掉 href 后仍带链接的下划线，看着能点其实点不了）
-    var src = c.querySelector(".lc-a").cloneNode(true);
-    [].forEach.call(src.querySelectorAll(".lc-c, .lc-n, .lc-sp"), function (x) { x.remove(); });
-    var top = document.createElement("div");
-    top.className = "ldr-cardin";
-    while (src.firstChild) top.appendChild(src.firstChild);
-    body.innerHTML = '<section class="ldr-s ldr-now"><div class="ldr-card"></div><p class="ldr-int" id="ldr-int"></p></section>'
-      + '<div class="ldr-load" id="ldr-load"><p class="ldr-sk"></p><p class="ldr-sk"></p><p class="ldr-sk"></p></div>';
-    var box = body.querySelector(".ldr-card");
-    box.appendChild(top);
-    box.classList.toggle("is-hot", c.classList.contains("is-hot"));   // 极端档：与卡片同一种荧光黄描边
-    if (fresh) body.scrollTop = 0;
+    $("ldr-t").innerHTML = '<span class="sr">' + esc(nameOf(code)) + '</span><span class="lc-c">' + esc(code) + "</span> " + esc(["data-dim", "data-l1"].map(function (a) { return c.getAttribute(a); }).concat(c.querySelector(".lc-g").textContent).join(" · "));
+    $("ldr-int").textContent = "";
+    paintIndex();
+    $("ldr-b").innerHTML = '<div class="ldr-load" id="ldr-load"><p class="ldr-sk"></p><p class="ldr-sk"></p><p class="ldr-sk"></p></div>';
     var fail = function () {
       if (!isCur()) return;
-      var ld = $("ldr-load");
-      if (ld) ld.innerHTML = '<p class="ldr-err">' + icon("alert") + '<span>详情数据没有加载成功。</span><button type="button" class="lb-clr" id="ldr-retry">重试</button></p>';
-      var rb = $("ldr-retry");
-      if (rb) rb.addEventListener("click", function () {
-        var t = $("ldr-t");   // 重画会删掉「重试」按钮：焦点先放到抽屉标题上，不掉到页面最前（12-09 复核 B）
-        if (t) t.focus({ preventScroll: true });
-        renderDrawer(code, false);
+      $("ldr-load").innerHTML = '<p class="ldr-err">' + icon("alert") + '<span>详情数据没有加载成功</span><button type="button" class="lb-clr" id="ldr-retry">重试</button></p>';
+      $("ldr-retry").addEventListener("click", function () {
+        rowLink(c).focus({ preventScroll: true });   // 重画会删掉「重试」按钮：焦点先放回这一行，不掉到页面最前（12-09 复核 B）
+        render(code);
       });
       say("详情数据没有加载成功，可以点「重试」");
     };
-    if (!IDX) { withIdx(function () { if (isCur()) renderDrawer(code, fresh); }, fail); return; }   // L5：索引没加载成功也给「重试」
-    var g = r.g, sg = r.src_g, src = r.src;
-    withGroup(g, function () {
-      withGroup(sg, function () {
-        withBase(function () {
-          if (!isCur()) return;
-          fill(code, r, D[g][code], D[sg][src]);
-        }, fail);
+    if (!IDX) { withIdx(function () { if (isCur()) render(code); }, fail); return; }   // L5：索引没加载成功也给「重试」
+    withGroup(r.g, function () {
+      withGroup(r.src_g, function () {
+        withBase(function () { if (isCur()) fill(code, r, D[r.g][code], D[r.src_g][r.src]); }, fail);
       }, fail);
     }, fail);
   }
   function fill(code, r, meta, d) {
-    var body = $("ldr-b"), ld = $("ldr-load");
-    if (ld) ld.remove();
-    var f = r.f ? r.f[key()] : null;
-    var dc = f ? f[6] : null;
-    var res = d && d.res ? d.res[S.t][S.h] : null;
-    $("ldr-int").textContent = r.s === "pending" ? "待接入：" + (meta.note || "")
-      : r.s === "fetching" ? "补抓中：" + (meta.note || "") : interp(code, r, null, f);
-    var html = "";
-    if (r.s !== "pending" && d && d.v) {
-      html += '<section class="ldr-s"><h4>读数与分位走势<span class="ldr-h4s" id="ldr-ra"></span></h4>'
+    var f = r.f ? r.f[key()] : null, has = r.s !== "pending" && d && d.v, res = has && d.res ? d.res[S.t][S.h] : null, L = "", M = "";
+    $("ldr-int").textContent = r.s === "pending" ? "待接入：" + (meta.note || "") : r.s === "fetching" ? "补抓中：" + (meta.note || "") : interp(r, f);
+    if (has) {
+      L = '<section class="ldr-s"><h5>读数与分位走势<span class="ldr-h4s" id="ldr-ra"></span></h5>'
         + '<div class="seg ldr-rg" role="group" aria-label="区间">'
         + [["all", "全部"], ["5y", "近 5 年"], ["1y", "近 1 年"]].map(function (x) {
-          return '<button type="button" data-range="' + x[0] + '" aria-pressed="' + (drawer.range === x[0]) + '">' + x[1] + "</button>";
+          return '<button type="button" data-range="' + x[0] + '" aria-pressed="' + (det.range === x[0]) + '">' + x[1] + "</button>";
         }).join("") + "</div>"
         + '<div class="ldr-ch" id="ldr-c1" aria-hidden="true"></div><p class="ldr-sum" id="ldr-s1"></p></section>';
       if (d.res && f && f[0] != null) {
-        html += '<section class="ldr-s"><h4>' + esc(IDX.targets[S.t]) + "：读数在「" + esc(r.labels[f[0]]) + "」档的日子</h4>"
+        L += '<section class="ldr-s"><h5>' + esc(IDX.targets[S.t]) + "：读数在「" + esc(r.labels[f[0]]) + "」档的日子</h5>"
           + '<div class="ldr-ch ldr-ch2" id="ldr-c2" aria-hidden="true"></div><p class="ldr-sum" id="ldr-s2"></p></section>';
       }
       if (d.res) {
-        html += '<section class="ldr-s"><h4>各档之后 ' + S.h + " 日" + esc(IDX.targets[S.t]) + "上涨的概率"
-          + '<span class="ldr-h4s">点 = 上涨概率，横线 = 95% 区间，空心 = 事件少于 ' + IDX.min_ep + ' 次，竖虚线 = 全部日子</span></h4>'
-          + '<div class="ldr-ch ldr-ch3" id="ldr-c3" aria-hidden="true"></div>' + tableHtml(res, f ? f[0] : null, r.labels) + "</section>";
-        html += evidenceHtml(code, meta, d, res, dc);
-      } else if (r.no_eval) {
-        html += '<section class="ldr-s"><h4>历史证据</h4><p class="ldr-int">这类水平值（累计线、家数）不做分档统计，与旧看板相同。</p></section>';
-      }
-      html += clusterHtml(d);
+        M = '<section class="ldr-s"><h5>各档之后 ' + S.h + " 日" + esc(IDX.targets[S.t]) + "上涨的概率"
+          + '<span class="ldr-h4s">点 = 上涨概率，横线 = 95% 区间，空心 = 事件少于 ' + IDX.min_ep + ' 次，竖虚线 = 全部日子</span></h5>'
+          + tableHtml(res, f ? f[0] : null, r.labels) + "</section>";
+      } else if (r.no_eval) M = '<section class="ldr-s"><h5>历史证据</h5><p class="ldr-sum">这类水平值（累计线、家数）不做分档统计，与旧看板相同</p></section>';
     }
-    html += formulaHtml(meta, d || {});
-    body.insertAdjacentHTML("beforeend", html);
-    [].forEach.call(body.querySelectorAll("[data-go-code]"), function (x) {
-      x.addEventListener("click", function (e) { e.preventDefault(); go(x.getAttribute("data-go-code"), true); });
-    });
-    if (r.s !== "pending" && d && d.v) drawCharts(code, r, d, f);
+    var part = function (k, x) { return x ? '<div class="ldr-' + k + '">' + x + "</div>" : ""; };
+    $("ldr-b").innerHTML = part("l", L) + part("m", M) + part("e", res ? evidenceHtml(code, meta, d, res, f ? f[6] : null) : "") + part("k", has ? clusterHtml(d) : "") + part("f", formulaHtml(meta, d || {}));
+    if (has) drawCharts(code, r, d, f);
+    det.el.style.minHeight = "";
+    det.h = det.el.offsetHeight;
   }
 
-  // ---------------------------------------------------------------- 抽屉里的图
+  // ---------------------------------------------------------------- 详情里的图
   var cs = getComputedStyle(doc);
   function tk(n) { return cs.getPropertyValue(n).trim(); }
   var C = null;
@@ -730,29 +730,30 @@
       q.forEach(function (x) { x[1](); });
     });
   }
-  function disposeCharts() { drawer.charts.forEach(function (c) { try { c.dispose(); } catch (e) { /* 已释放 */ } }); drawer.charts = []; }
+  function disposeCharts() { det.charts.forEach(function (c) { try { c.dispose(); } catch (e) { /* 已释放 */ } }); det.charts = []; }
   function rangeStart(n) {
-    if (drawer.range === "1y") return Math.max(0, n - 250);
-    if (drawer.range === "5y") return Math.max(0, n - 1260);
+    if (det.range === "1y") return Math.max(0, n - 250);
+    if (det.range === "5y") return Math.max(0, n - 1260);
     return 0;
   }
   function zoomRange() {
-    var bs = drawer.el.querySelectorAll(".ldr-rg button");
-    [].forEach.call(bs, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-range") === drawer.range ? "true" : "false"); });
-    if (drawer.code) {
-      var r = IDX.rows[drawer.code], d = D[r.src_g][r.src];
+    var bs = det.el.querySelectorAll(".ldr-rg button");
+    [].forEach.call(bs, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-range") === det.range ? "true" : "false"); });
+    if (det.code) {
+      var r = IDX.rows[det.code], d = D[r.src_g][r.src];
       var f = r.f ? r.f[key()] : null;
       disposeCharts();
-      drawCharts(drawer.code, r, d, f);
+      drawCharts(det.code, r, d, f);
     }
-    say("区间：" + { all: "全部", "5y": "近 5 年", "1y": "近 1 年" }[drawer.range]);
+    say("区间：" + { all: "全部", "5y": "近 5 年", "1y": "近 1 年" }[det.range]);
   }
   function summary(dates, v, unit, labels) {
     var lo = Infinity, hi = -Infinity, il = -1, ih = -1, last = null, id = -1;
     v.forEach(function (x, i) { if (x == null) return; if (x < lo) { lo = x; il = i; } if (x > hi) { hi = x; ih = i; } last = x; id = i; });
     if (id < 0) return "";
-    return dates[0] + " ~ " + dates[dates.length - 1] + "：最高 " + fmtV(unit, hi, labels) + "（" + dates[ih] + "），最低 " + fmtV(unit, lo, labels) + "（" + dates[il]
-      + "），最后 " + fmtV(unit, last, labels) + "（" + dates[id] + "）。";
+    return [["最高", hi, ih], ["最低", lo, il], ["最后", last, id]].map(function (x) {
+      return '<span class="ldr-nb">' + x[0] + " " + esc(fmtV(unit, x[1], labels)) + "（" + dates[x[2]] + "）</span>";
+    }).join("");
   }
   function drawCharts(code, r, d, f) {
     var cal = BASE.cal, i0 = d.i0, n = d.v.length;
@@ -762,12 +763,12 @@
     var kNow = f ? f[0] : null;
     var unit = r.unit, labels = r.labels;
     $("ldr-ra").textContent = dates.length ? dates[0] + " ~ " + dates[dates.length - 1] : "";
-    $("ldr-s1").textContent = summary(dates, v, unit, labels);
+    $("ldr-s1").innerHTML = summary(dates, v, unit, labels);
     var same = 0;
     b.forEach(function (x) { if (x === kNow) same++; });
-    if ($("ldr-s2")) $("ldr-s2").textContent = kNow == null ? "" : "区间内读数在这一档的有 " + same + " 天（点），线为" + IDX.targets[S.t] + "收盘。";
+    if ($("ldr-s2")) $("ldr-s2").textContent = kNow == null ? "" : "区间内读数在这一档的有 " + same + " 天（点），线为" + IDX.targets[S.t] + "收盘";
     // 图表库第一次加载期间又换了指标：旧指标的回调不再画（12-09 复核 B：原来会画进新指标的图框、和新图的配置合在一起）
-    var tk = drawer.tok, cur = function () { return tk === drawer.tok && drawer.code === code; };
+    var tk = det.tok, cur = function () { return tk === det.tok && det.code === code; };
     withEc(function (E) { if (cur()) ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r); },
       function () { if (cur()) svgCharts(dates, v, p, b, close, kNow, r.kind === "value" && unit === "share"); });
   }
@@ -789,7 +790,7 @@
   }
   function ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r) {
     var c = colors();
-    ["ldr-c1", "ldr-c2", "ldr-c3"].forEach(function (id) { var x = $(id), o = x && E.getInstanceByDom(x); if (o) o.dispose(); });   // 同一个图框上不留旧实例
+    ["ldr-c1", "ldr-c2"].forEach(function (id) { var x = $(id), o = x && E.getInstanceByDom(x); if (o) o.dispose(); });   // 同一个图框上不留旧实例
 
     var hasP = r.kind === "pct" && p.length;
     // 读数本身就是 0–1 的指标（直接按读数分档的那几个，如股债性价比）：纵轴固定 0–100%，不让图表库自动放到 120%（12-10 会议：「实际上这个上限是百分百的」）
@@ -799,7 +800,7 @@
     if (box1) {
       box1.style.height = hasP ? "300px" : "200px";
       var ch = E.init(box1, null, { renderer: "canvas" });
-      drawer.charts.push(ch);
+      det.charts.push(ch);
       var o = baseOpt();
       var vf = function (x) { return fmtV(unit, x, labels); };
       o.grid = hasP ? [{ left: 64, right: 16, top: 12, height: 150 }, { left: 64, right: 16, top: 192, height: 80 }] : [{ left: 64, right: 16, top: 12, bottom: 28 }];
@@ -833,7 +834,7 @@
     var box2 = $("ldr-c2");
     if (box2) {
       var ch2 = E.init(box2, null, { renderer: "canvas" });
-      drawer.charts.push(ch2);
+      det.charts.push(ch2);
       var o2 = baseOpt();
       o2.grid = [{ left: 64, right: 16, top: 12, bottom: 28 }];
       o2.xAxis = [axisX(dates, 0, true)];
@@ -844,38 +845,6 @@
         { type: "scatter", data: pts, symbolSize: 4, itemStyle: { color: c.ink }, silent: true }];
       o2.dataZoom = [{ type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false }];
       ch2.setOption(o2);
-    }
-    // 图 3：各档之后上涨概率，点 + 区间；事件少于 3 次的空心
-    var box3 = $("ldr-c3"), res = d.res ? d.res[S.t][S.h] : null;
-    if (box3 && res) {
-      var bk = res.buckets.slice().reverse();   // 高档在上
-      box3.style.height = (bk.length * 30 + 40) + "px";
-      var ch3 = E.init(box3, null, { renderer: "canvas" });
-      drawer.charts.push(ch3);
-      var o3 = baseOpt();
-      o3.tooltip = Object.assign(tipBox(), { trigger: "item",
-        formatter: function (q) {
-          var x = bk[q.dataIndex];
-          return esc(x.label) + "<br>上涨概率 " + fpct(x.win, 0) + "（" + (x.lo == null ? "—" : fpct(x.lo, 0) + " ~ " + fpct(x.hi, 0)) + "）<br>" + (x.ep || 0) + " 次 · " + (x.n || 0) + " 天";
-        } });
-      o3.grid = [{ left: 92, right: 72, top: 8, bottom: 28 }];
-      o3.xAxis = [{ type: "value", min: 0, max: 1, interval: 0.25, axisLabel: { color: c.ink3, formatter: function (x) { return Math.round(x * 100) + "%"; } },
-        splitLine: { lineStyle: { color: c.line } } }];
-      o3.yAxis = [{ type: "category", data: bk.map(function (x) { return x.label; }), axisTick: { show: false }, axisLine: { lineStyle: { color: c.line2 } },
-        axisLabel: { color: c.ink2, formatter: function (s, i) { return bk[i].k === kNow ? "{b|" + s + "}" : s; }, rich: { b: { color: c.ink, fontWeight: 600 } } } },
-        // 右侧写每档的事件数（样本量在数值旁边）
-        { type: "category", position: "right", data: bk.map(function (x) { return x.n ? (x.ep || 0) + "次" : "—"; }), axisTick: { show: false },
-          axisLine: { show: false }, axisLabel: { color: c.ink3, fontSize: 11 } }];
-      var lo = bk.map(function (x) { return x.lo == null ? null : x.lo; });
-      var span = bk.map(function (x) { return x.lo == null ? null : x.hi - x.lo; });
-      o3.series = [
-        { type: "bar", stack: "ci", data: lo, itemStyle: { color: "transparent" }, barWidth: 2, silent: true, tooltip: { show: false } },
-        { type: "bar", stack: "ci", data: span, itemStyle: { color: c.ink3 }, barWidth: 2, silent: true, tooltip: { show: false } },
-        { type: "scatter", data: bk.map(function (x) { return x.win == null ? null : x.win; }), symbolSize: 9,
-          itemStyle: { color: function (q) { return bk[q.dataIndex].enough ? c.ink : c.surface; }, borderColor: c.ink, borderWidth: 1.5 },
-          markLine: { silent: true, symbol: "none", label: { show: true, formatter: "平时 " + fpct(res.base.win, 0), color: c.ink3, fontSize: 11, position: "end" },
-            lineStyle: { color: c.band, type: "dashed" }, data: [{ xAxis: res.base.win }] } }];
-      ch3.setOption(o3);
     }
   }
   // 静态退路：一条 SVG 折线（缺数据处断开）+ 同档日的点；表格照常显示
@@ -895,148 +864,100 @@
     box.innerHTML = '<svg class="spark ldr-svg" viewBox="0 0 ' + w + " " + h + '" width="100%" height="' + h + '" aria-hidden="true" focusable="false">' + s + "</svg>";
   }
   function svgCharts(dates, v, p, b, close, kNow, cap01) {   // cap01：读数本身是 0–1 的，纵轴固定 0–100%（同 ecCharts）
-    var b1 = $("ldr-c1"), b2 = $("ldr-c2"), b3 = $("ldr-c3");
+    var b1 = $("ldr-c1"), b2 = $("ldr-c2");
     if (b1) { b1.style.height = "auto"; svgLine(b1, v, cap01 ? { h: 140, lo: 0, hi: 1 } : { h: 140 }); if (p.length) { var pd = el("div"); b1.appendChild(pd); svgLine(pd, p, { h: 60, lo: 0, hi: 1, lines: [0.05, 0.95] }); } }
     if (b2) { b2.style.height = "auto"; svgLine(b2, close, { h: 120, dots: b.map(function (x) { return x === kNow; }) }); }
-    if (b3) b3.remove();   // 各档统计看表格
   }
   var rz = 0;
   window.addEventListener("resize", function () {
     clearTimeout(rz);
-    rz = setTimeout(function () { drawer.charts.forEach(function (c) { c.resize(); }); }, 120);
+    rz = setTimeout(function () { det.charts.forEach(function (c) { c.resize(); }); }, 120);
   });
 
-  // ---------------------------------------------------------------- 路由：#lib/编号 打开抽屉；其他地址关上
-  function fromHash() {
+  // ---------------------------------------------------------------- 路由：#lib/编号 展开那一行；#lib-g-二级 切到按二级并跳过去；其他地址收起
+  function fromHash(back) {
     var h = "";
     try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { h = ""; }
-    var m = /^lib\/((?:MS|OS)-\d{2}-\d{2})$/.exec(h);
-    if (m && byCode[m[1]]) { withIdx(function () {}); open(m[1], true); return; }
-    if (drawer.code) close(false);
+    var m = /^lib\/((?:MS|OS)-\d{2}-\d{2})$/.exec(h), g = /^lib-g-((?:MS|OS)-\d{2})$/.exec(h);
+    if (m && byCode[m[1]]) { withIdx(function () {}); if (det.code !== m[1]) open(m[1], { focus: true }); return; }
+    if (g && secBy[g[1]]) { jump(g[1]); return; }
+    close(back && active(), back);
   }
-  window.addEventListener("hashchange", function () { fromHash(); if (active()) withIdx(function () {}); });
-  // 抽屉开着时点另一张卡片：换内容，不关
-  grid.addEventListener("click", function (e) {
-    var a = e.target.closest(".lc-a");
-    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
-    var code = a.closest(".lc").getAttribute("data-code");
-    if (drawer.code && location.hash === "#lib/" + code) { e.preventDefault(); open(code, true); }
-  });
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && drawer.code && drawer.el && !drawer.el.contains(e.target) && active() && !overlayOpen()) close(true);
-  });
+  var popped = false;   // 浏览器的后退 / 前进（app.js 在历史记录里记了滚动位置）；点链接换地址的不算
+  window.addEventListener("popstate", function (e) { popped = !!(e.state && typeof e.state.y === "number"); });
+  window.addEventListener("hashchange", function () { fromHash(popped); popped = false; if (active()) { writeUrl(); withIdx(function () {}); } });   // 后退回来时地址里的筛选可能是旧的：写成正在用的
 
-  // ---------------------------------------------------------------- 目录随滚动高亮当前二级（标签格越过工具条下沿即算进入）
-  // 二级组头会吸在工具条下面（改版 12-08），停住的位置随工具条高度变：判定线取工具条下沿再往下 24px，至少 96px。
-  // 吸住的组头进出时不一定有交叉变化，所以不用 IntersectionObserver，改为滚动时每帧最多判一次（只读位置，有变化才写）
-  (function spy() {
-    var nav = view.querySelector(".lb-o");
-    if (!nav) return;
-    var heads = [].slice.call(view.querySelectorAll(".lb-gh"));
-    var links = {};
-    [].forEach.call(nav.querySelectorAll("a[data-g]"), function (a) { links[a.getAttribute("data-g")] = a; });
-    var cur = null, tools = view.querySelector(".lb-tools"), ticking = false;
-    function line() {
-      var b = tools && getComputedStyle(tools).position === "sticky" ? tools.getBoundingClientRect().bottom : 0;
-      return Math.max(96, b + 24);
+  // ---------------------------------------------------------------- 目录：切到按二级分组，跳到那一组，组头亮一下（减弱动效时不闪）；目录按钮上写着现在翻到哪一组
+  function jump(g) {
+    close(false);
+    if (S.sort !== "g") { S.sort = "g"; setSeg("sort", "g"); arrange(); }
+    if (filtering() && !rowsG.some(function (c) { return c.getAttribute("data-g") === g && match(c); })) { S.q = S.dim = S.l1 = S.only = ""; S.star = "0"; syncControls(); }
+    applyFilters(false);
+    var h = $("lib-g-" + g);
+    window.scrollBy(0, h.getBoundingClientRect().top - stuck() - 4);
+    h.focus({ preventScroll: true });
+    h.classList.remove("is-flash"); void h.offsetWidth; h.classList.add("is-flash");
+    pick();
+  }
+  dir.addEventListener("click", function (e) {
+    var a = e.target.closest("a[data-g]");
+    if (!a || plain(e)) return;
+    e.preventDefault();
+    if (a.classList.contains("is-empty")) return;
+    dirBox.open = false;
+    if (history.pushState) history.pushState(null, "", location.pathname + location.search + a.getAttribute("href"));
+    jump(a.getAttribute("data-g"));
+  });
+  document.addEventListener("click", function (e) { if (dirBox.open && !dir.contains(e.target)) dirBox.open = false; });
+  dir.addEventListener("keydown", function (e) { if (e.key === "Escape" && dirBox.open) { dirBox.open = false; dir.querySelector("summary").focus(); } });
+  dirBox.addEventListener("toggle", function () { if (dirBox.open) { var a = dir.querySelector("a[aria-current]"); if (a) a.scrollIntoView({ block: "nearest" }); } });
+  var links = by(all("a[data-g]", dir), "data-g"), here = null, ticking = false;
+  function pick() {
+    if (!active()) return;
+    var g = null, line = stuck() + 24;
+    if (S.sort === "g") for (var i = 0; i < secs.length; i++) {
+      if (secs[i].hidden) continue;
+      if (secs[i].getBoundingClientRect().top > line) break;
+      g = secs[i].getAttribute("data-g");
     }
-    function pick() {
-      if (!active()) return;
-      var g = null, LINE = line();
-      for (var i = 0; i < heads.length; i++) {
-        var sec = heads[i].parentNode;
-        if (sec.hidden) continue;
-        if (heads[i].getBoundingClientRect().top - LINE > 1) break;
-        g = sec.getAttribute("data-g");
-      }
-      if (g === cur) return;
-      var a = g && links[g];
-      // 先读后写（12-09 L15）：原来先改 aria-current 再量位置，每次换组都多一次强制重算样式
-      var nr = a && nav.getBoundingClientRect(), ar = a && a.getBoundingClientRect();   // 只滚目录自己，不动页面
-      if (cur && links[cur]) links[cur].removeAttribute("aria-current");
-      cur = g;
-      if (!a) return;
-      a.setAttribute("aria-current", "true");
-      if (ar.top < nr.top) nav.scrollTop -= nr.top - ar.top + 8;
-      else if (ar.bottom > nr.bottom) nav.scrollTop += ar.bottom - nr.bottom + 8;
-    }
-    function soonPick() {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(function () { ticking = false; pick(); });
-    }
-    window.addEventListener("scroll", soonPick, { passive: true });
-    window.addEventListener("resize", soonPick);
-    window.addEventListener("hashchange", function () { setTimeout(pick, 0); });
-  })();
+    if (g === here) return;
+    if (here) links[here].removeAttribute("aria-current");
+    here = g;
+    if (g) links[g].setAttribute("aria-current", "true");
+    $("lib-here").textContent = g ? links[g].querySelector(".lb-ot").textContent : "";
+  }
+  function soon() {
+    if (ticking || S.sort !== "g") return;
+    ticking = true;
+    requestAnimationFrame(function () { ticking = false; pick(); });
+  }
+  window.addEventListener("scroll", soon, { passive: true });
+  window.addEventListener("resize", soon);
 
-  // ---------------------------------------------------------------- 组头吸在工具条下面：量出工具条的高度写进 --lb-th；
-  // 组头最高的那个写进 --lb-ghh（卡片的 scroll-margin 用：键盘移到卡片时停在工具条和组头下面，第二阶段 F4）
-  (function () {
-    var tools = view.querySelector(".lb-tools");
-    if (!tools || !window.ResizeObserver) return;
-    var heads = [].slice.call(view.querySelectorAll(".lb-gh"));
+  // 列名吸在工具条下面、行滚到时停在它们下面：量出两层的高度写进 --lb-th、--lb-hh
+  if (window.ResizeObserver) {
     var ro = new ResizeObserver(function () {
       view.style.setProperty("--lb-th", tools.offsetHeight + "px");
-      var h = 0;
-      for (var i = 0; i < heads.length; i++) h = Math.max(h, heads[i].offsetHeight);
-      if (h) view.style.setProperty("--lb-ghh", h + "px");
+      view.style.setProperty("--lb-hh", lh.offsetHeight + "px");
     });
-    ro.observe(tools);
-    if (heads[0]) ro.observe(heads[0]);   // 各组头同宽，宽度一变就重量一次
-  })();
-
-  // ---------------------------------------------------------------- 从目录跳到某个二级：落点那一组的边框亮一下（600 ms，只一次；减弱动效时不闪）
-  view.addEventListener("click", function (e) {
-    var a = e.target.closest && e.target.closest(".lb-o a[data-g]");
-    if (!a || reduce) return;
-    var sec = view.querySelector('.lb-g[data-g="' + a.getAttribute("data-g") + '"]');
-    if (!sec) return;
-    sec.classList.remove("is-flash");
-    void sec.offsetWidth;   // 连点同一组时重新开始
-    sec.classList.add("is-flash");
-    setTimeout(function () { sec.classList.remove("is-flash"); }, 700);
-  });
-
-  // ---------------------------------------------------------------- 卡片光斑（参考 Magic UI 的 Magic Card 做法，自己写）
-  // 指针在哪张卡片上，就把指针相对卡片的位置写进它的 --mx / --my，CSS 在那里画一团冰蓝的径向光；每帧最多写一次。
-  // 只在有精确指针、能悬停、没开减弱动效时挂；离开卡片就把变量删掉（光斑消失）
-  (function () {
-    if (reduce || !window.matchMedia || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-    var ev = null, raf = 0, last = null;
-    function clear() { if (last) { last.style.removeProperty("--mx"); last.style.removeProperty("--my"); last = null; } }
-    function paint() {
-      raf = 0;
-      var c = ev && ev.target && ev.target.closest ? ev.target.closest(".lc") : null;
-      if (c !== last) clear();
-      if (!c) return;
-      var r = c.getBoundingClientRect(), k = c.offsetWidth / (r.width || 1);   // 悬停时卡片放大了 4%，换回卡片自身的坐标
-      c.style.setProperty("--mx", Math.round((ev.clientX - r.left) * k) + "px");
-      c.style.setProperty("--my", Math.round((ev.clientY - r.top) * k) + "px");
-      last = c;
-    }
-    grid.addEventListener("pointermove", function (e) {
-      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
-      ev = e;
-      if (!raf) raf = requestAnimationFrame(paint);
-    }, { passive: true });
-    grid.addEventListener("pointerleave", function () { ev = null; if (raf) { cancelAnimationFrame(raf); raf = 0; } clear(); });
-  })();
+    ro.observe(tools); ro.observe(lh);
+  }
 
   // ---------------------------------------------------------------- 起步
-  doc.classList.add("lib-js");
+  cards.forEach(function (c) { rowLink(c).setAttribute("aria-expanded", "false"); });
   syncControls();
+  arrange();
   if (S.h !== DEF.h || S.t !== DEF.t || filtering()) withIdx(function () { paintAll(); applyFilters(false); }, function () {
-    // 地址里带了持有期、标的或筛选，但卡片切换数据没加载成功：按钮退回卡片上画着的默认值，搜索词等照常生效（12-09 复核 B）
+    // 地址里带了持有期、标的或筛选，但切换数据没加载成功：按钮退回清单上画着的默认值，搜索词等照常生效（12-09 复核 B）
     var chg = S.h !== drawn.h || S.t !== drawn.t;
     S.h = drawn.h; S.t = drawn.t;
-    if (S.only === "hot" || S.only === "strong") S.only = "";
+    if (S.only === "hot") S.only = "";
     S.star = "0";
     syncControls(); applyFilters(false);
-    if (chg) say(IDX_FAIL + "，卡片上是默认持有期和标的的数");
+    if (chg) say(IDX_FAIL + "，清单上是默认持有期和标的的数");
   });
   else applyFilters(false);
   if (active()) withIdx(function () {});
-  fromHash();
-  window.MSLib = { open: function (code) { open(code, true); } };
+  window.MSLib = { open: function (code) { open(code, { focus: true }); } };
+  fromHash(false);
 })();

@@ -48,7 +48,9 @@ def table(head, rows, cls="", num_cols=(), caption=None, first_sticky=True, labe
     blank_head：列名为空的表头格给读屏的文字（只读屏可见，页面上仍是空格），避免空表头。"""
     nc = ' class="num"'
 
-    def th(c):  # 列名里的换行：第二行是小字说明（如区间）
+    def th(c):  # 列名里的换行：第二行是小字说明（如区间）；(列名, 图题)：图题排在列名左边
+        if isinstance(c, tuple):
+            return f'{c[1]}<span class="th-w">{th(c[0])}</span>'
         a, _, b = str(c).partition("\n")
         if not a and not b and blank_head:
             return f'<span class="sr">{E(blank_head)}</span>'

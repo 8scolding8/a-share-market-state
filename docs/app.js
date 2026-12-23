@@ -38,7 +38,7 @@
 
   // ---------------------------------------------------------------- 交互图：进到有图的视图时才加载图表库；静态图一直在，加载失败、强制颜色模式或 ?static=1 时就停在静态图
   var me = document.currentScript;
-  var CHART_VIEWS = { today: 1, grid: 1, timeline: 1, eval: 1 };   // 01 的主图（12-10）也是交互图；超跌分级页的主图由 oversold.js 经 __MSU.withCharts 自己要
+  var CHART_VIEWS = { today: 1, timeline: 1 };   // 01、02 的主图是交互图；超跌分级页的主图由 oversold.js 经 __MSU.withCharts 自己要
   var ecState = 0, ecQueue = [], pendingTl = null;
   var noEc = !me || !me.getAttribute("data-ec") || /[?&]static=1(&|$)/.test(location.search) ||
     !!(window.matchMedia && window.matchMedia("(forced-colors: active)").matches);
@@ -56,7 +56,7 @@
     if (ecState === 1) return;
     ecState = 1;
     var left = 2;
-    var fail = function () { ecState = -1; ecQueue = []; doc.classList.remove("ec"); };
+    var fail = function () { ecState = -1; ecQueue = []; doc.classList.remove("ec"); window.dispatchEvent(new CustomEvent("ms:noec")); };   // 年历的年份按钮这时也撤掉：没有可切的主图
     var next = function () {
       if (--left || ecState < 0) return;
       loadJs(me.getAttribute("data-cj"), function () {
@@ -76,33 +76,21 @@
     return el && el.classList ? el : null;
   }
   var firstRoute = true;
-  // 侧栏当前页的冰蓝竖条：.nav 上只有一根，写 --nav-y / --nav-h 让它用 transform 滑到当前项。
-  // 第一次只定位不滑（下一帧才开过渡），侧栏不显示（窄屏）时不写
-  var sideNav = document.querySelector(".side .nav");
   // 导航分四块（用户 12-09）：「03 依据与验证」是原生折叠；底栏「市场状态」和子导航「03」各管一组页（data-ids），在组里的页上亮起并指向上次看的那一页
   var groups = Array.prototype.slice.call(document.querySelectorAll(".nav details[data-group]"));
   var parts = Array.prototype.slice.call(document.querySelectorAll("a[data-part]"));
   var subnav = document.getElementById("subnav"), subRow2 = subnav && subnav.querySelector(".sn-2");
   function inIds(el, id) { return (" " + el.getAttribute("data-ids") + " ").indexOf(" " + id + " ") >= 0; }
-  function navBar() {
-    if (!sideNav) return;
-    var cur = sideNav.querySelector('a[aria-current="page"]');
-    var grp = cur && cur.closest("details");
-    if (grp && !grp.open) cur = grp.querySelector("summary");   // 当前页在收起的组里：竖条停在组名上（收起后里面的项仍报原来的尺寸，不能用 offsetHeight 判断）
-    if (!cur || !cur.offsetHeight) return;
-    sideNav.style.setProperty("--nav-y", cur.offsetTop + "px");
-    sideNav.style.setProperty("--nav-h", cur.offsetHeight + "px");
-    if (!sideNav.classList.contains("nav-bar")) {
-      sideNav.classList.add("nav-bar");
-      requestAnimationFrame(function () { requestAnimationFrame(function () { sideNav.classList.add("nav-anim"); }); });
-    }
-  }
-  window.addEventListener("resize", navBar);   // 窄屏切回宽屏时侧栏重新出现，竖条跟着重新定位
-  groups.forEach(function (d) { d.addEventListener("toggle", navBar); });   // 开合组：下面各项上下移，竖条跟着走
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(navBar);   // 字体到了行高可能变，再定一次
+  // 「03 依据与验证」的小菜单：选了一页、点到别处、焦点离开或按 Esc 就收起（Esc 时焦点回到按钮）
+  groups.forEach(function (d) {
+    var sm = d.querySelector("summary");
+    document.addEventListener("click", function (e) { if (d.open && !d.contains(e.target)) d.open = false; });
+    d.addEventListener("focusout", function (e) { if (d.open && e.relatedTarget && !d.contains(e.relatedTarget)) d.open = false; });
+    d.addEventListener("keydown", function (e) { if (e.key === "Escape" && d.open) { d.open = false; if (sm) sm.focus(); e.stopPropagation(); } });
+  });
   function route(fromUser) {
     var id = "";
-    try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { id = ""; }
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { id = ""; history.replaceState(history.state, "", "#today"); }   // 地址里的编码是坏的：同「位置不存在」
     if (guideEl && guideEl.open && id !== "help") { guideNav = true; guideEl.close(); }   // 导览开着时后退或换页：先关导览
     if (id === "help" && guideEl) {   // #help：打开导览，底下的页不变；直接带 #help 打开网站时底下是总览
       openGuide();
@@ -145,14 +133,15 @@
     groups.forEach(function (d) {
       var on = !!d.querySelector('a[data-view="' + view.id + '"]');
       d.parentNode.classList.toggle("has-cur", on);
-      if (on && changed) d.open = true;   // 进到组里的页（点击、地址直达、前进后退）时展开；离开时保持原样
+      d.open = false;   // 换页后菜单收起
     });
     if (subnav) {
       subnav.hidden = !inIds(subnav, view.id);
       if (subRow2) subRow2.hidden = !inIds(subRow2, view.id);
     }
-    navBar();
+    doc.setAttribute("data-view", view.id);
     document.title = (view.getAttribute("data-title") || "") + " · " + baseTitle;
+    if (changed && view.id === "today") Array.prototype.forEach.call(view.querySelectorAll(".lg2-x"), toEnd);
     if (changed && view.id === "timeline") Array.prototype.forEach.call(view.querySelectorAll(".fig:not(.js-hide)"), toEnd);
     if (target === view) {
       if (changed || fromUser) window.scrollTo(0, 0);
@@ -164,7 +153,7 @@
       if (changed) window.scrollTo(0, 0);
       selectCell(+target.getAttribute("data-cell"), fromUser);
     } else if (target.classList.contains("lc")) {
-      // 07 的卡片（#lib/编号）：抽屉由 lib.js 打开；lib.js 没加载成功时只把卡片滚进来
+      // 三级指标的某一行（#lib/编号）：由 lib.js 就地展开；lib.js 没加载成功时只把那一行滚进来
       if (!window.MSLib) target.scrollIntoView({ block: "center" });
     } else {
       if (target.tagName === "DETAILS") target.open = true;  // 下钻到子指标行时直接展开
@@ -192,15 +181,21 @@
     if (location.hash === "#timeline") { e.preventDefault(); route(true); }
   });
   // 后退 / 前进时回到离开那一页时的位置：每条历史记录在 state 里记下滚动位置
-  var backY = null, sv = 0;
+  var backY = null, sv = 0, hop = false;
   function saveY() { if (history.replaceState) history.replaceState({ y: Math.round(window.scrollY) }, ""); }
-  window.addEventListener("popstate", function (e) { backY = e.state && typeof e.state.y === "number" ? e.state.y : null; });
+  // 改过区间或筛选（写在地址的「?」里）以后再后退：两条记录的「?」不同，浏览器只发 popstate、不发 hashchange，地址变了页面不动。
+  // 这时补发一次 hashchange：换页、收起详情、关提示都挂在它上面；浏览器自己发了的（只有「#」不同）不重复。
+  window.addEventListener("popstate", function (e) {
+    backY = e.state && typeof e.state.y === "number" ? e.state.y : null;
+    hop = true;
+    setTimeout(function () { if (hop) window.dispatchEvent(new HashChangeEvent("hashchange")); }, 40);
+  });
   window.addEventListener("scroll", function () { clearTimeout(sv); sv = setTimeout(saveY, 200); }, { passive: true });
   document.addEventListener("click", function (e) {
     var a = e.target.closest && e.target.closest('a[href^="#"]');
     if (a) saveY();
   }, true);
-  window.addEventListener("hashchange", function () { route(true); });
+  window.addEventListener("hashchange", function () { hop = false; route(true); });
   views.forEach(function (v) {
     v.addEventListener("beforematch", function () {
       if (v.classList.contains("is-active")) return;
@@ -216,6 +211,7 @@
   // ---------------------------------------------------------------- 矩阵选格（单选组：点击、方向键、Home/End；#grid-cN 可直达）
   var cells = Array.prototype.slice.call(document.querySelectorAll(".mx .mc"));
   var details = Array.prototype.slice.call(document.querySelectorAll(".mx-detail .md"));
+  var doors = Array.prototype.slice.call(document.querySelectorAll(".mx .gx-dr"));
   function selectCell(n, focus) {
     var el = null;
     cells.forEach(function (c) {
@@ -225,7 +221,7 @@
       if (on) el = c;
     });
     details.forEach(function (d) { d.classList.toggle("is-sel", +d.getAttribute("data-cell") === n); });
-    if (ecState === 2) window.MSCharts.cell(n);
+    doors.forEach(function (d) { d.classList.toggle("is-on", +d.getAttribute("data-a") === n || +d.getAttribute("data-b") === n); });   // 选中格四边的切换次数跟着亮
     if (typeof checkScroll === "function") checkScroll();
     if (el && focus) { el.focus({ preventScroll: true }); keepVisible(el); }
   }
@@ -246,7 +242,7 @@
   // 窄屏（详情排在网格下方）点选后，详情若在可视区外就滚进来；减少动效时直接跳
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function revealDetail() {
-    var d = document.querySelector(".mx-detail .md.is-sel");
+    var d = document.querySelector(".mx-detail .md.is-sel .md-a");
     if (!d) return;
     var r = d.getBoundingClientRect();
     if (r.top > window.innerHeight - 96) d.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
@@ -299,7 +295,7 @@
       head: D.date[g] + "  " + D.cell[g],
       sem: D.sem[g] + (D.dir[g] ? "（过渡方向 " + D.dir[g] + "）" : ""),
       rows: [["趋势分", fmt(D.trend[g], 2, true)], ["温度分", fmt(D.temp[g], 2)], ["置信度", fmt(D.conf[g], 2)],
-        ["加权全A", fmt(wa, 1) + "（起点 = 100：" + fmt(wa / wa0 * 100, 1) + "）"],
+        ["中证全指", fmt(wa, 1) + "（起点 = 100：" + fmt(wa / wa0 * 100, 1) + "）"],
         ["等权全A", fmt(ew, 1) + "（起点 = 100：" + fmt(ew / ew0 * 100, 1) + "）"]]
     };
   }
@@ -313,6 +309,34 @@
   // 交互图（charts.js）复用同一份数据和同一套读数、数字格式
   window.__MSD = D;
   window.__MSU = { fmt: fmt, readout: readout, valueText: valueText, say: say, withCharts: withCharts };
+  // ---------------------------------------------------------------- 01 的状态平面：全部历史的每一天一个小点（读数数据到手后画，不开脚本时只有疏密底色）；
+  // 主图指着哪一天，平面上标出那天的位置
+  (function () {
+    var sp = document.querySelector("svg.sp"), dots = document.getElementById("sp-dots"), hv = document.getElementById("sp-hv");
+    if (!sp || !D || !D.trend) return;
+    var L = +sp.dataset.l, T = +sp.dataset.t, PW = +sp.dataset.w, PH = +sp.dataset.h;
+    var px = function (m) { return L + Math.min(Math.max(m, 0), 1) * PW; }, py = function (t) { return T + (1 - (Math.min(Math.max(t, -1), 1) + 1) / 2) * PH; };
+    if (dots) dots.setAttribute("d", D.trend.map(function (t, i) { var m = D.temp[i]; return t == null || m == null ? "" : "M" + px(m).toFixed(1) + " " + py(t).toFixed(1) + "h0"; }).join(""));
+    if (hv) window.addEventListener("ms:day", function (e) {
+      if (e.detail.view !== "today") return;
+      var i = e.detail.i, on = i >= 0 && i < D.trend.length - 1 && D.trend[i] != null && D.temp[i] != null;
+      if (on) hv.setAttribute("transform", "translate(" + px(D.temp[i]).toFixed(1) + " " + py(D.trend[i]).toFixed(1) + ")");
+      hv.setAttribute("visibility", on ? "visible" : "hidden");
+    });
+  })();
+  // 01 的「复制结论」：开了脚本才出现；复制的是生成时写好的那段文字（日期、格、确认状态和三个读数）
+  (function () {
+    var b = document.getElementById("ov-copy");
+    if (!b || !navigator.clipboard) return;
+    var t0 = b.querySelector("span"), txt = t0 ? t0.textContent : "", back = 0;
+    b.hidden = false;
+    b.addEventListener("click", function () {
+      navigator.clipboard.writeText(b.getAttribute("data-copy")).then(function () { if (t0) t0.textContent = "已复制"; say("已复制结论"); },
+        function () { if (t0) t0.textContent = "没有复制成功"; say("浏览器没有允许复制"); });
+      clearTimeout(back);
+      back = setTimeout(function () { if (t0) t0.textContent = txt; }, 2000);
+    });
+  })();
   if (D && tip) {
     Array.prototype.forEach.call(document.querySelectorAll("svg.tl"), function (svg) {
       var fig = svg.parentNode, wrap = tip.parentNode;
@@ -385,6 +409,10 @@
   }
   // 窄屏上横向滚动的时间线默认停在最右端（截止日一侧）
   function toEnd(fig) { if (fig && fig.scrollWidth > fig.clientWidth) fig.scrollLeft = fig.scrollWidth; }
+  Array.prototype.forEach.call(document.querySelectorAll(".lg2-x"), function (x) {   // 左边还有更早的日子时，左缘渐隐
+    var f = function () { x.classList.toggle("more", x.scrollLeft > 2); };
+    x.addEventListener("scroll", f, { passive: true }); toEnd(x); f();
+  });
 
   // ---------------------------------------------------------------- 区间页签：全部 / 近 250 个交易日
   var tabs = document.querySelector("#timeline .seg[role=tablist]");
@@ -418,6 +446,74 @@
     if (window.matchMedia && window.matchMedia("(max-width: 700px)").matches) sel(btns[btns.length - 1]);
   }
 
+  // ---------------------------------------------------------------- 02 年历：指着某天换读数行；点某一年（或某一天）把主图切到那一年
+  // 图形是生成好的 SVG，这里只认位置：每行的 data-d 是「当年第几个交易日,全部历史里第几天,连续几天」，几段用分号隔开
+  (function () {
+    var box = document.getElementById("tl-years"), rd = document.getElementById("yc-rd");
+    if (!box || !rd || !D) return;
+    var cols = +box.getAttribute("data-cols"), N = D.date.length, home = rd.innerHTML;
+    var rows = Array.prototype.map.call(box.querySelectorAll(".yc-r[data-d]"), function (r) {
+      var seg = r.getAttribute("data-d").split(";").map(function (x) { return x.split(",").map(Number); }), z = seg[seg.length - 1];
+      return { y: r.getAttribute("data-y"), el: r, s: r.querySelector(".yc-s"), seg: seg, a: seg[0][1], b: z[1] + z[2] - 1 };
+    });
+    var cur = box.querySelector(".yc-cur"), at = -1, dayWin = -1;   // 冰蓝细线：正在看的那天，没指着时在截止日
+    function show(i) {
+      if (i === at) return;
+      at = i;
+      var d = i < 0 ? N - 1 : i, r = rows.filter(function (x) { return d >= x.a && d <= x.b; })[0];
+      if (!r) return;
+      r.seg.forEach(function (g) { if (d >= g[1] && d < g[1] + g[2]) cur.style.left = (g[0] + d - g[1] + 0.5) / cols * 100 + "%"; });
+      if (cur.parentNode !== r.s) r.s.appendChild(cur);
+      if (i < 0) { rd.innerHTML = home; return; }
+      var nm = D.cell[d].slice(2), sm = D.sem[d], b = function (t) { var e = document.createElement("b"); e.textContent = t; return e; };
+      var kv = function (k, v) { var e = document.createElement("span"); e.textContent = k + " "; e.appendChild(b(v)); return e; };
+      rd.textContent = "";
+      rd.appendChild(b(D.date[d])); rd.appendChild(b(D.cell[d] + (sm.indexOf(nm) === 0 ? sm.slice(nm.length) : " " + sm)));
+      rd.appendChild(kv("趋势分", fmt(D.trend[d], 2, true))); rd.appendChild(kv("温度分", fmt(D.temp[d], 2)));
+    }
+    function dayAt(r, x) {   // 鼠标位置 → 全部历史里第几天；落在没有数据的地方是 −1
+      var q = r.s.getBoundingClientRect(), j = Math.floor((x - q.left) / q.width * cols), d = -1;
+      r.seg.forEach(function (g) { if (j >= g[0] && j < g[0] + g[2]) d = g[1] + j - g[0]; });
+      return d;
+    }
+    function go(r, d, key) {
+      if (ecState < 0) return;
+      withCharts(function (C) { C.span(r.a, r.b, d); if (d < 0) say("主图已切到 " + r.y + " 年"); });   // 真的切过去了才播报
+      if (key) document.getElementById("tlx-chart").focus({ preventScroll: true });   // 键盘：焦点跟到图上，接着用 ← → 逐日看
+      document.querySelector(".tlx-g1").scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    }
+    rows.forEach(function (r) {
+      var touch = false;
+      r.s.addEventListener("pointermove", function (e) { show(dayAt(r, e.clientX)); });
+      r.s.addEventListener("pointerdown", function (e) { touch = e.pointerType !== "mouse"; show(dayAt(r, e.clientX)); });
+      r.s.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") show(dayWin); });
+      if (noEc) return;   // 没有交互图时没有可切的主图，年份只是文字
+      r.s.addEventListener("click", function (e) { var d = dayAt(r, e.clientX); if (!touch && d >= 0) go(r, d, false); });   // 触屏轻点只看读数，切换用年份按钮
+      var h = r.el.querySelector(".yc-y"), b = document.createElement("button");
+      b.type = "button"; b.className = "yc-b"; b.textContent = r.y; b.setAttribute("aria-label", r.y + " 年，主图切到这一年"); b.setAttribute("aria-pressed", "false");
+      b.tabIndex = r === rows[0] ? 0 : -1;
+      b.addEventListener("click", function (e) { go(r, -1, e.detail === 0); });
+      b.addEventListener("focus", function () { rows.forEach(function (x) { x.b1.tabIndex = x === r ? 0 : -1; }); });
+      b.addEventListener("keydown", function (e) {   // 二十个年份只占一个 Tab 停留点，上下键换年
+        var k = rows.indexOf(r), j = e.key === "ArrowDown" ? k + 1 : e.key === "ArrowUp" ? k - 1 : e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : -1;
+        if (j < 0 || j >= rows.length) return;
+        e.preventDefault(); rows[j].b1.focus();
+      });
+      h.textContent = ""; h.appendChild(b); r.b1 = b;
+    });
+    box.classList.toggle("is-on", !noEc);
+    window.addEventListener("ms:noec", function () {   // 图表库没加载成功：年份退回文字
+      rows.forEach(function (r) { if (r.b1) { r.b1.parentNode.textContent = r.y; r.b1 = null; } });
+      box.classList.remove("is-on");
+    });
+    window.addEventListener("ms:day", function (e) { if (e.detail.view === "timeline") show(dayWin = e.detail.i); });
+    window.addEventListener("ms:win", function (e) {
+      if (e.detail.view !== "timeline" || noEc || ecState < 0) return;
+      rows.forEach(function (r) { r.b1.setAttribute("aria-pressed", e.detail.s === r.a && e.detail.e === r.b ? "true" : "false"); });
+    });
+    window.addEventListener("ms:cell", function (e) { box.setAttribute("data-hl", e.detail.c || ""); });
+  })();
+
   // ---------------------------------------------------------------- 表格与图的滚动容器：不需要横滑时不占 Tab 停留点
   var scrollers = Array.prototype.slice.call(document.querySelectorAll(".tw[tabindex]"));
   scrollers.forEach(function (w) { w.setAttribute("data-label", w.getAttribute("aria-label") || ""); });   // 名称先记下，重新需要横滑时再加回去
@@ -433,7 +529,33 @@
   var rs = 0;
   window.addEventListener("resize", function () { clearTimeout(rs); rs = setTimeout(checkScroll, 150); }, { passive: true });
 
-  // ---------------------------------------------------------------- 矩阵指标切换：格的底色按所选指标着色（数字始终显示）
+  // ---------------------------------------------------------------- 分布大图：指到（或点到）哪一格，图上亮一列，旁边写这一格的范围和两组各几天、占多少
+  Array.prototype.forEach.call(document.querySelectorAll(".gx-b"), function (f) {
+    var pl = f.querySelector(".gx-pl"), cur = f.querySelector(".gx-cur"), out = f.querySelector(".gx-rd");
+    var lo = +f.getAttribute("data-lo"), st = +f.getAttribute("data-st");
+    var ks = ["u", "d"].map(function (k) {
+      var h = f.getAttribute("data-" + k).split(",").map(Number);
+      return { h: h, n: h.reduce(function (a, b) { return a + b; }, 0), nm: f.getAttribute("data-n" + k) };
+    });
+    var n = ks[0].h.length;
+    function at(e) {
+      var r = pl.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * n);
+      if (i < 0 || i >= n) return off();
+      cur.hidden = false;
+      cur.style.left = i / n * 100 + "%"; cur.style.width = 100 / n + "%";
+      out.hidden = false;
+      out.textContent = [fmt(lo + i * st, 0, true) + "% ~ " + fmt(lo + (i + 1) * st, 0, true) + "%"].concat(ks.map(function (k) {
+        return k.nm + " " + k.h[i] + " 天" + (k.n ? " · " + fmt(k.h[i] / k.n * 100, 1) + "%" : ""); })).join("\n");
+      var left = i > n / 2;   // 写在亮的那一列朝里的一边，不出图
+      out.style.left = left ? "auto" : (i + 1) / n * 100 + "%"; out.style.right = left ? (n - i) / n * 100 + "%" : "auto";
+    }
+    function off() { cur.hidden = out.hidden = true; }
+    pl.addEventListener("pointermove", at);
+    pl.addEventListener("pointerdown", at);
+    pl.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") off(); });   // 手指抬起后读数留着
+  });
+
+  // ---------------------------------------------------------------- 矩阵指标切换：换的是格里最大的那个数
   var mxTools = document.querySelector(".mx-tools"), mxEl = document.querySelector(".mx");
   if (mxTools && mxEl) {
     mxTools.hidden = false;
@@ -442,9 +564,8 @@
       if (!b) return;
       var m = b.getAttribute("data-metric");
       mxEl.setAttribute("data-metric", m);
-      mxTools.setAttribute("data-metric", m);
       Array.prototype.forEach.call(mxTools.querySelectorAll("button[data-metric]"), function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-      say(m === "share" ? "矩阵格不着色，格内显示历史占比和 20 日后均值" : "矩阵格按「" + b.textContent + "」着色，格内显示这一项（后段）");
+      say("格里最大的数换成" + b.textContent + (m === "share" ? "" : "，后段"));
     });
   }
 
@@ -480,35 +601,18 @@
     });
   }
 
-  // ---------------------------------------------------------------- 哑铃图：整张图只占一个 Tab 停留点，行之间用 ↑ ↓、Home、End
-  Array.prototype.forEach.call(document.querySelectorAll("svg.db"), function (svg) {
-    var rows = Array.prototype.slice.call(svg.querySelectorAll(".db-g"));
-    if (!rows.length) return;
-    rows.forEach(function (g, i) { g.setAttribute("tabindex", i ? "-1" : "0"); });
-    svg.addEventListener("keydown", function (ev) {
-      var i = rows.indexOf(document.activeElement);
-      if (i < 0) return;
-      var j = ev.key === "ArrowDown" || ev.key === "ArrowRight" ? Math.min(rows.length - 1, i + 1) : ev.key === "ArrowUp" || ev.key === "ArrowLeft" ? Math.max(0, i - 1) :
-        ev.key === "Home" ? 0 : ev.key === "End" ? rows.length - 1 : -1;
-      if (j < 0) return;
-      ev.preventDefault();
-      rows[i].setAttribute("tabindex", "-1"); rows[j].setAttribute("tabindex", "0"); rows[j].focus();
-    });
-  });
-
-  // ---------------------------------------------------------------- 04 分区导航：标出当前滚到的分区
+  // ---------------------------------------------------------------- 指标拆解的分段导航：标出吸顶条下面正在看的那一段；宽屏上 A、B 左右并排，两个一起标
   var segLinks = Array.prototype.slice.call(document.querySelectorAll('.seg-links a[href^="#subitems-"]'));
   if (segLinks.length && "IntersectionObserver" in window) {
     var secs = segLinks.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
-    var seen = {};
+    var seen = {}, bar = parseFloat(getComputedStyle(segLinks[0].closest("nav")).top) || 0;   // 顶栏的高度（--top）
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) { seen[e.target.id] = e.isIntersecting; });
-      var cur = null;
-      secs.forEach(function (x) { if (!cur && x && seen[x.id]) cur = x.id; });
-      segLinks.forEach(function (a) {
-        if (cur && a.getAttribute("href") === "#" + cur) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+      var on = secs.filter(function (x) { return x && seen[x.id]; });
+      secs.forEach(function (x, i) {
+        if (on.length && on.indexOf(x) >= 0 && x.offsetTop === on[0].offsetTop) segLinks[i].setAttribute("aria-current", "true"); else segLinks[i].removeAttribute("aria-current");
       });
-    }, { rootMargin: "-72px 0px -55% 0px" });
+    }, { rootMargin: -(bar + 56) + "px 0px -55% 0px" });
     secs.forEach(function (x) { if (x) io.observe(x); });
   }
 
@@ -548,7 +652,7 @@
     a.setAttribute("aria-expanded", "true"); a.setAttribute("aria-controls", "tp");
     tp.showPopover();
     // 弹在术语所在的那一格下面，不盖住它解释的那个数；先读几何，再一次写位置
-    var r = (a.closest(".kpi") || a.closest(".sb-facts > div") || a).getBoundingClientRect(), w = tp.offsetWidth, h = tp.offsetHeight;
+    var r = (a.closest(".fx-l > div") || a).getBoundingClientRect(), w = tp.offsetWidth, h = tp.offsetHeight;
     var left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left)), top = r.bottom + 8;
     if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 8);
     tp.style.left = left + "px"; tp.style.top = top + "px";
@@ -613,7 +717,7 @@
   window.addEventListener("hashchange", closeTips);
   window.addEventListener("scroll", function () { if (tipsOpen) closeTips(); }, { passive: true });
 
-  // ---------------------------------------------------------------- 「怎么看」导览（12-09）：侧栏按钮、手机顶栏「?」、键盘 ?、地址 #help 都能打开；
+  // ---------------------------------------------------------------- 「怎么看」导览（12-09）：顶栏按钮、键盘 ?、地址 #help 都能打开；
   // 原生 <dialog> 圈住焦点、Esc 关；关掉后焦点回到打开它的地方，地址里的 #help 换回当前页（不多留一条历史）
   var guideEl = document.getElementById("help"), guideFrom = null, guideNav = false;
   function openGuide() {
@@ -654,6 +758,24 @@
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     e.preventDefault();
     openGuide();
+  });
+
+  // ---------------------------------------------------------------- 低频信号：两张单信号表按离阈值 / 按期望换次序（两种名次都写在行上，这里只挪行）；手机上先列几条，点一下看全部
+  var lqTabs = Array.prototype.slice.call(document.querySelectorAll(".lq-one"));
+  Array.prototype.forEach.call(document.querySelectorAll(".lq-sort button"), function (b) {
+    b.addEventListener("click", function () {
+      var k = "data-" + b.getAttribute("data-s");
+      Array.prototype.forEach.call(b.parentNode.children, function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      lqTabs.forEach(function (t) {
+        var body = t.tBodies[0], rows = Array.prototype.slice.call(body.rows);
+        rows.sort(function (x, y) { return x.getAttribute(k) - y.getAttribute(k); }).forEach(function (r) { body.appendChild(r); });
+      });
+      say("已" + b.textContent + "排");
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".lq-more"), function (b) {
+    b.hidden = false;
+    b.addEventListener("click", function () { b.previousElementSibling.classList.add("all"); b.hidden = true; });
   });
 
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
