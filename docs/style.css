@@ -33,13 +33,17 @@
   --l1-1: #4f9fb5; --l1-2: #8b80c9; --l1-3: #4fa593; --l1-4: #6f8fd6; --l1-5: #7fb6d6;
   --l1-6: #a98cc9; --l1-7: #c98a5a; --l1-8: #b5708c; --l1-9: #c79bd0;
   /* 趋势档：0 下行 / 1 走平 / 2 上行。同一种蓝灰，越往上越亮；形状 ▲▬▼ 一定在旁边 */
-  --line-b: #86aec6;   /* 图上的第二条数据线（股债性价比）：冰蓝只给可点、已选，数据线不用 */
+  /* 走势图的三条线：中证全指白、等权全A 金黄、股债性价比亮蓝。两两色差 ≥ 20（OKLab×100），压在上行块上 ≥ 4.7 : 1。
+     等权常和蓝的趋势档背景一起看，股债常和黄的超跌底色一起看，所以一黄一蓝这样分，不要对调 */
+  --c-wa: #ffffff; --c-ew: #ffcf33; --c-erp: #56c5ff; --line-b: var(--c-erp);
   --t0: #45647a; --t1: #6d93ab; --t2: #b5d8ec;
-  --tb0: #091a27; --tb1: #102a3b; --tb2: #1f4459;   /* 走势图背景用的同一组暗 / 中 / 亮（实色，和状态平面的底色一家） */
+  --r0: #1f4a73; --r1: #84909b; --r2: #6fcbff;      /* 走势图底的细带、日历格：深蓝 / 灰 / 亮蓝。--t0..2 只留给别处的条和点 */
+  --tb0: #0b1f2f; --tb1: #2d3843; --tb2: #1a4a76;   /* 走势图背景块：近黑的深蓝 / 灰 / 亮一档的蓝，靠色相和明暗一起分，不再是同一种蓝灰 */
   /* 温度档：0 低温 / 1 常温 / 2 高温 */
-  --m0: #6f9fc4; --m1: #c3d3de; --m2: #f5a563; --heat: #f5a563; --cold: #6f9fc4;
+  --m0: #6690ff; --m1: #e3eaf0; --m2: #f5a563; --heat: #f5a563; --cold: #6690ff; --zlc: #3d8bff;
+  --op-lo: 22%; --op-hi: 18%; --op-up: 22%; --op-dn: 32%;      /* 副图分档底色的浓度：低温 / 高温 / 上行 / 下行，charts.js 读同一组数 */
   /* 历史疏密的五级深浅（状态平面），从外到里 */
-  --d1: #0d2636; --d2: #103146; --d3: #143f59; --d4: #1a5070; --d5: #22658c;
+  --d1: #0c2639; --d2: #11374f; --d3: #164865; --d4: #1b597d; --d5: #206a95;
   /* 收益涨跌（A 股习惯）：只给带正负号的收益 */
   --up: #ff7a70; --dn: #3fbf8a;
   --warn: #f2fb3f;
@@ -482,7 +486,7 @@ html:not(.js) .guide-x, html:not(.js) .g-ops { display: none; }
 .spark .sp-l { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
 .spark .sp-t { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 2; }
 .spark .sp-e { fill: var(--ink); stroke: var(--surface); stroke-width: 1; }
-.f-t0 { fill: var(--t0); background: var(--t0); } .f-t1 { fill: var(--t1); background: var(--t1); } .f-t2 { fill: var(--t2); background: var(--t2); }
+.f-t0 { fill: var(--r0); background: var(--r0); } .f-t1 { fill: var(--r1); background: var(--r1); } .f-t2 { fill: var(--r2); background: var(--r2); }
 .f-m0 { fill: var(--m0); background: var(--m0); } .f-m1 { fill: var(--m1); background: var(--m1); } .f-m2 { fill: var(--m2); background: var(--m2); }
 
 /* ------------------------------------------------------------------ 02 状态矩阵（第三版，2026-12-23；画法见 mstate/site/grid_page.py，新类名用 gx- 前缀） */
@@ -741,7 +745,7 @@ html:not(.js) .gx-p1 { grid-column: 1 / -1; }
 .lg .ic { width: 12px; height: 12px; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-xs); }
 .ln { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--ink); }
-.ln.ew { border-top: 1px solid var(--ink-3); }
+.ln.ew { border-top: 2px solid var(--c-ew); }
 .tl-wrap { position: relative; }
 .fig { margin: 0; position: relative; overflow-x: auto; display: grid; }
 .fig > svg { grid-area: 1 / 1; }
@@ -768,10 +772,10 @@ svg.tl { width: 100%; min-width: 760px; height: auto; display: block; touch-acti
 .tl .mo { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
 .tl polyline { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .tl .l-wa, .tl .l-score { stroke: var(--ink); }
-.tl .l-ew { stroke: var(--ink-3); stroke-width: 1; }
+.tl .l-ew { stroke: var(--c-ew); stroke-width: 1.2; }
 .tl .l-end { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
-.zt-0 { fill: var(--t0); fill-opacity: .10; } .zt-2 { fill: var(--t2); fill-opacity: .10; }
-.zm-0 { fill: var(--m0); fill-opacity: .12; } .zm-2 { fill: var(--m2); fill-opacity: .09; }
+.zt-0 { fill: var(--r0); fill-opacity: var(--op-dn); } .zt-2 { fill: var(--r2); fill-opacity: var(--op-up); }
+.zm-0 { fill: var(--zlc); fill-opacity: var(--op-lo); } .zm-2 { fill: var(--m2); fill-opacity: var(--op-hi); }
 .ev-pan { fill: var(--ev-pan); } .ev-hot { fill: var(--ev-hot); } .ev-rep { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 .ev-cf { fill: var(--ink-2); }
 /* 截止日的确认状态，标在确认行右侧留白里：实心 = 经确认，虚线空心 = 未确认（同状态平面和矩阵的「截止日 · 未确认」） */
@@ -831,7 +835,7 @@ svg.tl { width: 100%; min-width: 760px; height: auto; display: block; touch-acti
 .yc-ms [aria-hidden] span { position: absolute; top: 0; }
 .yc-s { position: relative; }
 .yc-v { display: block; width: 100%; overflow: visible; }
-.yc-t0 { fill: color-mix(in srgb, var(--t0) 65%, var(--tb0)); } .yc-t1 { fill: color-mix(in srgb, var(--t1) 48%, var(--tb1)); } .yc-t2 { fill: color-mix(in srgb, var(--t2) 45%, var(--tb2)); }   /* 趋势档的亮 / 中 / 暗，往走势图背景的那组色压低一半：大片的格子不抢过高温线和触发点 */
+.yc-t0 { fill: var(--r0); } .yc-t1 { fill: color-mix(in srgb, var(--r1) 62%, var(--tb1)); } .yc-t2 { fill: color-mix(in srgb, var(--r2) 52%, var(--tb2)); }   /* 趋势档的深蓝 / 灰 / 亮蓝，同走势图底的细带；上行、走平压低一点：大片的格子不抢过高温线和触发点 */
 .yc-gh { fill: var(--track); }
 .yc-hi { fill: var(--heat); } .yc-lo { fill: var(--cold); } .yc-ok { fill: var(--ink); }
 .yc-mo { fill: none; stroke: var(--bg); stroke-width: 1px; vector-effect: non-scaling-stroke; }
@@ -1359,7 +1363,7 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
 .lk-d { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; font-variant-numeric: tabular-nums; }
 .lk-d:hover { text-decoration-color: var(--ink); }
 .lk-d:active { opacity: .8; }
-.ec .ln.ew { border-top: 2px dashed var(--ink-2); width: 18px; }   /* 交互图里等权全A 画成虚线 */
+.ec .ln.ew { border-top: 2px dashed var(--c-ew); width: 18px; }   /* 交互图里等权全A 画成虚线 */
 .tl-gut .pu { display: none; }   /* 冻结左栏只留面板名，免得窄屏滑到最右端时压住末值标注 */
 .h-t, .tpi .h-t { display: none; }   /* 时间线操作说明：鼠标版和键盘版；触屏换成轻点版（提示里和读屏用的 #tlx-help 同一份） */
 @media (hover: none) and (pointer: coarse) { .h-m, .h-k, .tpi .h-m, .tpi .h-k { display: none; } .tpi .h-t { display: block; } #tlx-help .h-t { display: inline; } }
@@ -2399,7 +2403,7 @@ html:not(.js) .lq-sort { display: none; }
 /* ------------------------------------------------------------------ 主图（12-10 用户要求：01 市场总览、02 历史时间线、超跌分级共用，docs/charts.js 的 mainChart）
    中证全指是底图；各维指标可勾选「叠加」（画在走势图上）和「副图」（走势图下面单独一格）。勾选框只在交互图画出来时出现；
    不开脚本、强制颜色或 ?static=1 时 01 页显示静态图（.mc-static），02 和超跌分级页仍是各自原来的静态图。 */
-:root { --ov1: color-mix(in srgb, var(--warn) 7%, transparent); --ov2: color-mix(in srgb, var(--warn) 19%, transparent); --ov3: color-mix(in srgb, var(--warn) 44%, transparent); }   /* 超跌级别底色，三页的图例都用 */
+:root { --ovc: #ffb81a; --ov1: color-mix(in srgb, var(--ovc) 20%, transparent); --ov2: color-mix(in srgb, var(--ovc) 38%, transparent); --ov3: color-mix(in srgb, var(--ovc) 56%, transparent); }   /* 超跌级别底色，三页的图例都用 */
 .mc-pane { margin-top: var(--sp-3); }
 .mc-hd { display: inline-flex; align-items: center; gap: var(--sp-3); flex: none; }
 .mch-bar { flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }   /* 不叫 .mc-bar：矩阵格里已有（3px 的小条） */
@@ -2418,11 +2422,11 @@ html:not(.js) .lq-sort { display: none; }
 .mc-it:has(input:checked) .mc-n { color: var(--ink); }
 .mc-it .ti { margin: 0; }
 .mc-sw { display: inline-block; width: 12px; height: 10px; border-radius: var(--r-xs); flex: none; }
-.mc-sw-t { background: linear-gradient(90deg, var(--t2) 0 33%, var(--t1) 0 66%, var(--t0) 0); }
+.mc-sw-t { background: linear-gradient(90deg, var(--r2) 0 33%, var(--r1) 0 66%, var(--r0) 0); }
 .mc-sw-m { background: linear-gradient(90deg, var(--m0) 0 33%, var(--m1) 0 66%, var(--m2) 0); }
 .mc-sw-o { background: linear-gradient(90deg, var(--ov1) 0 33%, var(--ov2) 0 66%, var(--ov3) 0); }
 .mc-sw-r { height: 0; border-top: 2px solid var(--line-b); border-radius: 0; }
-.mc-sw-ew { height: 0; border-top: 2px dashed var(--ink-2); border-radius: 0; }
+.mc-sw-ew { height: 0; border-top: 2px dashed var(--c-ew); border-radius: 0; }
 .mc-sw-c { width: 3px; background: var(--ink); }
 .mc-sw-e { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid var(--ev-pan); border-radius: 0; }   /* ▲ 恐慌的颜色 */
 .mc-box { position: relative; min-width: 0; }
@@ -2474,12 +2478,12 @@ html:not(.js) .lq-sort { display: none; }
 .mch-lg .sw { width: 12px; height: 12px; }
 /* 小方块里的淡色比整片背景难认：图例小样的浓度约为图上的 1.6 倍（色相相同），再描一圈同色细边 */
 .mch-bt0 { background: var(--tb0); box-shadow: inset 0 0 0 1px var(--t0); }
-.mch-bt1 { background: var(--tb1); box-shadow: inset 0 0 0 1px var(--t0); }
-.mch-bt2 { background: var(--tb2); box-shadow: inset 0 0 0 1px var(--t1); }
-.mch-bo1, .mch-bo2, .mch-bo3 { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+.mch-bt1 { background: var(--tb1); box-shadow: inset 0 0 0 1px var(--r1); }
+.mch-bt2 { background: var(--tb2); box-shadow: inset 0 0 0 1px var(--r2); }
+.mch-bo1, .mch-bo2, .mch-bo3 { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ovc) 60%, transparent); }
 .mch-bo1 { background: var(--ov1); } .mch-bo2 { background: var(--ov2); } .mch-bo3 { background: var(--ov3); }
-.mch-zt0 { background: color-mix(in srgb, var(--t0) 10%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); } .mch-zt2 { background: color-mix(in srgb, var(--t2) 10%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); }
-.mch-zm0 { background: color-mix(in srgb, var(--m0) 12%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); } .mch-zm2 { background: color-mix(in srgb, var(--m2) 9%, var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mch-zt0 { background: color-mix(in srgb, var(--r0) var(--op-dn), var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); } .mch-zt2 { background: color-mix(in srgb, var(--r2) var(--op-up), var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mch-zm0 { background: color-mix(in srgb, var(--zlc) var(--op-lo), var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); } .mch-zm2 { background: color-mix(in srgb, var(--m2) var(--op-hi), var(--surface)); box-shadow: inset 0 0 0 1px var(--line-2); }
 .ln.mch-lm0 { border-top-color: var(--m0); } .ln.mch-lm1 { border-top-color: var(--m1); } .ln.mch-lm2 { border-top-color: var(--m2); }
 .ln.mch-dash { border-top: 1px dashed var(--band); } .ln.mch-dsh { border-top-style: dashed; } .ln.mch-dim { border-top: 1px solid var(--ink-3); }
 .mch-bar-n { width: 3px; background: var(--ink-2); } .mch-hl { background: var(--ink-2); }
@@ -2501,7 +2505,7 @@ html:not(.js) .lq-sort { display: none; }
   @page { size: A4 portrait; margin: 9mm 10mm; }
   :root { --bg: #ffffff; --surface: #ffffff; --sunken: #f1f5f8; --plot: #f4f8fa; --raised: #ffffff; --line: #d5dee5; --line-2: #a9b8c4; --track: #e3eaef;
     --ink: #0b1a24; --ink-2: #3d5262; --ink-3: #5a6f7f; --main: #0b5f8f; --hot: #8a6d00; --hot-ink: #ffffff; --warn: #c9a400; --band: #8296a5;
-    --t0: #b9c6cf; --t1: #7d95a6; --t2: #3f5c70; --tb0: #f4f8fa; --tb1: #e2ebf1; --tb2: #c5d9e5; --m0: #3f77a3; --m1: #8b9aa6; --m2: #b8641c; --heat: #b8641c; --cold: #3f77a3;
+    --t0: #b9c6cf; --t1: #7d95a6; --t2: #3f5c70; --tb0: #f4f8fa; --tb1: #e2ebf1; --tb2: #c5d9e5; --r0: #b9c6cf; --r1: #7d95a6; --r2: #3f5c70; --c-wa: #0b1a24; --c-ew: #9a7400; --c-erp: #2f7fb0; --m0: #3f77a3; --m1: #8b9aa6; --m2: #b8641c; --heat: #b8641c; --cold: #3f77a3;
     --d1: #eaf2f7; --d2: #d8e7f0; --d3: #c3dae8; --d4: #a9cadd; --d5: #8bb7cf; --up: #b3261e; --dn: #1a7a50; color-scheme: light; }
   html, body { background: var(--bg); }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }

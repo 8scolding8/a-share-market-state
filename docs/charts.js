@@ -19,7 +19,7 @@
     ink: tk("--ink"), ink2: tk("--ink-2"), ink3: tk("--ink-3"), line: tk("--line"), line2: tk("--line-2"),
     bg: tk("--bg"), main: tk("--main"),
     surface: tk("--surface"), sunken: tk("--sunken"), raised: tk("--raised"), band: tk("--band"),
-    lineB: tk("--line-b"), tb: [tk("--tb0"), tk("--tb1"), tk("--tb2")], t: [tk("--t0"), tk("--t1"), tk("--t2")], m: [tk("--m0"), tk("--m1"), tk("--m2")],
+    wa: tk("--c-wa"), ew: tk("--c-ew"), lineB: tk("--c-erp"), ovc: tk("--ovc"), zlc: tk("--zlc"), tb: [tk("--tb0"), tk("--tb1"), tk("--tb2")], t: [tk("--r0"), tk("--r1"), tk("--r2")], m: [tk("--m0"), tk("--m1"), tk("--m2")],
     up: tk("--up"), dn: tk("--dn"), warn: tk("--warn"), pan: tk("--ev-pan"), hot: tk("--ev-hot")
   };
   var FONT = tk("--font");
@@ -87,8 +87,8 @@
   }
   function LOG(v) { return v == null || !(v > 0) ? null : Math.log(v); }
   // 走势图背景色的透明度：超跌分级（0 级不画 / 一级 / 二级 / 三级，同 style.css 的 --ov1..3）。图例的小样按同样的浓度画（style.css 的 .mch-bt*）
-  // 趋势档用实色 --tb0..2（同一种蓝灰的暗 / 中 / 亮，越往上越亮）；没有数据的日子不画
-  var OB = [0, 0.07, 0.19, 0.44];
+  // 趋势档用实色 --tb0..2（近黑的深蓝 / 灰 / 亮一档的蓝）；没有数据的日子不画
+  var OB = [0, 0.20, 0.38, 0.56], pct = function (n) { return parseFloat(tk(n)) / 100; };
   var MCS = [];   // 已建的主图（窗口尺寸变化时重排）
 
   function mainChart(cfg) {
@@ -193,10 +193,10 @@
       }
       var full = function (h) { return function () { return h; }; }, zero = function () { return 0; };
       var lvKey = function (i) { return S.lv[i] ? S.lv[i] : null; };
-      var ovCol = function (a) { return function (k) { return alpha(C.warn, a[k]); }; };
+      var ovCol = function (a) { return function (k) { return alpha(C.ovc, a[k]); }; };
       var m = G.P[0];
       // 走势图的背景色（用户 12-10：趋势档、超跌分级叠加时都直接画进走势图的背景，同超跌分级页）。
-      // 趋势档：同一种蓝灰的暗 / 中 / 亮；超跌分级：荧光黄三档（同超跌分级页）。两个都勾时超跌分级盖在趋势档上面
+      // 趋势档：深蓝 / 灰 / 亮一档的蓝；超跌分级：金黄三档（同超跌分级页）。两个都勾时超跌分级盖在趋势档上面
       var lh = lane(), mh = m.h - (lh ? lh + 2 : 0);
       if (lh) drawLane(g, G.L, m.top + m.h - lh, W - G.L - G.R);
       else if (sel.trend.o) runs(function (i) { return S.tl[i]; }, m.top, m.h, function (k) { return C.tb[k]; }, full(m.h), zero);
@@ -337,10 +337,10 @@
     // 区间超过一年（约 260 个交易日）时外晕和面积都不画：十字线每动一下整张图都要重画，全区间时单帧已在 50 ms 上下（12-08 实测）
     function waLine(s, e) {
       var on = e - s <= 260;
-      return { color: C.ink, width: 1.5, shadowBlur: on ? 8 : 0, shadowColor: on ? alpha(C.main, 0.6) : "transparent" };
+      return { color: C.wa, width: on ? 2 : 1.6, shadowBlur: on ? 8 : 0, shadowColor: on ? alpha(C.main, 0.6) : "transparent" };
     }
     function waArea(s, e) {   // 透明度 0 时图表库整块跳过不画
-      return { origin: "start", opacity: e - s <= 260 ? 1 : 0,
+      return { origin: "start", opacity: e - s <= 260 && !sel.trend.o && !sel.ovs.o ? 1 : 0,
         color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(C.main, 0.18) }, { offset: 1, color: alpha(C.main, 0) }]) };
     }
     function zone(lo, hi, name, color, op) {
@@ -349,7 +349,7 @@
     // 温度分副图的分档底色；tint 为假时只留档名的位置、不上色（叠加热 / 恐慌合成时用）
     function tempZones(tint) {
       var mp = M.p.temp.enter;
-      return [zone(mp.high, 1, "高温", C.m[2], tint ? 0.09 : 0), zone(mp.low, mp.high, "常温"), zone(0, mp.low, "低温", C.m[0], tint ? 0.12 : 0)];
+      return [zone(mp.high, 1, "高温", C.m[2], tint ? pct("--op-hi") : 0), zone(mp.low, mp.high, "常温"), zone(0, mp.low, "低温", C.zlc, tint ? pct("--op-lo") : 0)];
     }
     function title(t, u, y) {
       return { text: "{t|" + t + "}" + (u ? "{u|  " + u + "}" : ""), left: G.L, top: y - 21, padding: 0,
@@ -411,7 +411,7 @@
         var fw = feed(wa.data); wa.data = fw.data; wa.sampling = fw.sampling;
         [0, 1, 2].forEach(function (k) {
           var d = WAL.map(function (v, i) { return S.ml[i] === k || (i && S.ml[i - 1] === k) ? v : null; });
-          var t = line("wt" + k, "温度档 · " + ["低温", "常温", "高温"][k], 0, 0, d, { color: C.m[k], width: 1.6 });
+          var t = line("wt" + k, "温度档 · " + ["低温", "常温", "高温"][k], 0, 0, d, { color: C.m[k], width: 1.8 });
           delete t.sampling;
           t.z = 3;
           tempLines.push(t);
@@ -422,14 +422,14 @@
       series.push(wa);
       tempLines.forEach(function (t) { series.push(t); });
       if (sel.ew.o) {
-        var ew = line("ew", "等权全A", 0, 0, ewData(s), { color: C.ink2, width: 1.2, type: [5, 3] });
+        var ew = line("ew", "等权全A", 0, 0, ewData(s), { color: C.ew, width: 1.6, type: [6, 3] });
         // 两条线的名字写在右端（窄屏放不下，线型看图例）
         [wa, ew].forEach(function (x) { x.endLabel = { show: !G.nw, formatter: "{a}", color: x.lineStyle.color, fontSize: 11, fontFamily: FONT, distance: 6 }; x.labelLayout = { moveOverlap: "shiftY" }; });
         series.push(ew);
       }
       // 指数线按温度档上色时，白线的数据大多是空的，线尾名字会落到别处：不写（看图例）
       if (sel.temp.o) wa.endLabel = { show: false };
-      if (sel.erp.o) series.push(line("erp", cfg.erpName || "股债性价比", 0, 1, S.erp, { color: C.lineB, width: 1.2 }));
+      if (sel.erp.o) series.push(line("erp", cfg.erpName || "股债性价比", 0, 1, S.erp, { color: C.lineB, width: e - s > 1300 ? 1.1 : 1.5 }));
       if (sel.evt.o) {
         // 触发点标在指数线上（用户 12-10）：恐慌 ▲ 在线下、尖朝上指着低点（荧光黄 --ev-pan），过热 ▼ 在线上、尖朝下指着高点（杏橙 --ev-hot，同「高温」）；
         // 放大到 14px、描一圈台面色，压在背景色和线上也看得清。形状同事件行和图例
@@ -449,7 +449,7 @@
           titles.push(title("趋势分", G.nw ? "" : "−1 ~ +1，±" + fmt(tp.up, 2) + " 分档", p.top));
           var tr = line("trend", "趋势分", gi, yi, S.trend, { color: C.ink, width: 1.3 });
           tr.markLine = ml([bl(tp.up), bl(tp.down)]);
-          tr.markArea = ma([zone(tp.up, 1, "上行", C.t[2], 0.10), zone(tp.down, tp.up, "走平"), zone(-1, tp.down, "下行", C.t[0], 0.10)]);
+          tr.markArea = ma([zone(tp.up, 1, "上行", C.t[2], pct("--op-up")), zone(tp.down, tp.up, "走平"), zone(-1, tp.down, "下行", C.t[0], pct("--op-dn"))]);
           series.push(tr);
         } else if (p.k === "temp") {
           yAxes.push(yv(gi, 0, 1, [0, mp.low, mp.high, 1], num(false)));
@@ -490,7 +490,7 @@
         } else if (p.k === "erp") {
           yAxes.push(yv(gi, 0, 1, [0, 0.5, 1], pc));
           titles.push(title(cfg.erpName || "股债性价比", G.nw ? "" : "0 ~ 100%，越高越偏多", p.top));
-          var r2 = line("erp2", cfg.erpName || "股债性价比", gi, yi, S.erp, { color: C.lineB, width: 1.2 });
+          var r2 = line("erp2", cfg.erpName || "股债性价比", gi, yi, S.erp, { color: C.lineB, width: 1.5 });
           r2.markLine = ml([bl(0.5)]);
           series.push(r2);
         }
