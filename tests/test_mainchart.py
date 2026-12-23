@@ -34,9 +34,9 @@ def test_controls_markup():
     assert boxes == [("ew", "o", ""), ("trend", "o", " checked"), ("trend", "s", ""), ("evt", "o", ""), ("evt", "s", ""), ("cell", "s", " checked")]
     assert h.count('role="group"') == 4 and 'aria-labelledby="x-ly-trend"' in h and 'id="x-ly-trend"' in h
     assert h.endswith('<p class="legend mch-lg ec-only" id="x-lg"></p>')       # 图例由脚本按勾选填（用户 12-10）
-    assert "叠加：中证全指线下的颜色（上行 / 走平 / 下行）" in h and "▲ 恐慌在线下、尖朝上" in h and "▼ 过热在线上、尖朝下" in h
+    assert "叠加：走势图的背景色（上行 / 走平 / 下行）" in h and "▲ 恐慌在线下、尖朝上" in h and "▼ 过热在线上、尖朝下" in h
     h2 = MC.controls("y", ["temp", "ovs"], {})
-    assert "叠加：指数线按温度档上色" in h2 and "叠加：走势图的背景色，图顶短条越高级别越高（一级 / 二级 / 三级" in h2 and "细色带" not in h2   # 叠加都画进走势图里，不另放色带
+    assert "叠加：指数线按温度档上色" in h2 and "叠加：走势图的背景色（一级 / 二级 / 三级" in h2 and "细色带" not in h2   # 叠加都画进走势图里，不另放色带
 
 
 def _oversold(idx):

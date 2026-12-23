@@ -36,36 +36,6 @@
     });
   });
 
-  // ---------------------------------------------------------------- 亮色 / 黑夜：没选过跟随系统；选的和系统一样时不记，以后仍跟着系统走
-  // 首帧的颜色由页头的内联脚本定好；这里管按钮、系统切换、别的标签页切换和打印（纸上一律亮色）。画布图不认样式表，收到 ms:theme 自己重画
-  (function () {
-    var btn = document.getElementById("theme"), mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null, meta = document.querySelector('meta[name="theme-color"]');
-    function sys() { return mq && mq.matches ? "dark" : "light"; }
-    function saved() { try { var t = localStorage.getItem("ms-theme"); return t === "dark" || t === "light" ? t : null; } catch (e) { return null; } }
-    function label(t) {
-      var s = t === "dark" ? "换成亮色版" : "换成黑夜版";
-      if (btn) { btn.setAttribute("aria-label", s); btn.title = s; }
-      if (meta) meta.content = getComputedStyle(doc).getPropertyValue("--raised").trim();
-    }
-    function set(t) {
-      if (doc.getAttribute("data-theme") === t) return;
-      doc.setAttribute("data-theme", t);
-      label(t);
-      window.dispatchEvent(new CustomEvent("ms:theme"));
-    }
-    label(doc.getAttribute("data-theme"));
-    if (btn) btn.addEventListener("click", function () {
-      var t = doc.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      try { if (t === sys()) localStorage.removeItem("ms-theme"); else localStorage.setItem("ms-theme", t); } catch (e) { /* 存不了就只管这一次 */ }
-      set(t);
-    });
-    if (mq && mq.addEventListener) mq.addEventListener("change", function () { if (!saved()) set(sys()); });
-    window.addEventListener("storage", function (e) { if (e.key === "ms-theme" || e.key === null) set(saved() || sys()); });
-    var back = null;
-    window.addEventListener("beforeprint", function () { back = doc.getAttribute("data-theme"); set("light"); });
-    window.addEventListener("afterprint", function () { if (back) set(back); back = null; });
-  })();
-
   // ---------------------------------------------------------------- 交互图：进到有图的视图时才加载图表库；静态图一直在，加载失败、强制颜色模式或 ?static=1 时就停在静态图
   var me = document.currentScript;
   var CHART_VIEWS = { today: 1, timeline: 1 };   // 01、02 的主图是交互图；超跌分级页的主图由 oversold.js 经 __MSU.withCharts 自己要
@@ -486,7 +456,7 @@
       var seg = r.getAttribute("data-d").split(";").map(function (x) { return x.split(",").map(Number); }), z = seg[seg.length - 1];
       return { y: r.getAttribute("data-y"), el: r, s: r.querySelector(".yc-s"), seg: seg, a: seg[0][1], b: z[1] + z[2] - 1 };
     });
-    var cur = box.querySelector(".yc-cur"), at = -1, dayWin = -1;   // 墨色细线：正在看的那天，没指着时在截止日
+    var cur = box.querySelector(".yc-cur"), at = -1, dayWin = -1;   // 冰蓝细线：正在看的那天，没指着时在截止日
     function show(i) {
       if (i === at) return;
       at = i;

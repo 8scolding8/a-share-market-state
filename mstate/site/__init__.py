@@ -2,7 +2,7 @@
 市场状态（01 市场总览、02 历史时间线、03 依据与验证：状态矩阵、指标拆解、模型验证、方法与数据）、超跌分级、三级指标、低频信号。
 
 - 开脚本时按 URL hash 只显示一个视图（app.js），浏览器前进后退可用；不开脚本时各视图按导航顺序依次全部显示，内容完整可读。
-- 藕灰纸、白图底、墨线（用户 12-23 要求重配）；颜色只表达数据含义，令牌与规则见仓库根目录 DESIGN.md 与 docs/style.css。
+- 深色冰蓝 + 荧光黄；颜色只表达数据含义，令牌与规则见仓库根目录 DESIGN.md 与 docs/style.css。
 - 所有数字取自模型输出、指标、评估结果和方案参数，不写死；语义名与确认与否一律取模型输出。
 """
 from __future__ import annotations
@@ -59,14 +59,14 @@ def _now_chip(ctx) -> str:
 
 
 def _favicon(c: int) -> str:
-    """浏览器标签页的图标：小九宫，截止日所在格亮、其余暗。data URI 读不到样式表：底色照抄 :root 的 --ink，亮格用白，暗格用中灰（16 像素下才看得见）。"""
-    g = "".join(f'<rect x="{1.5 + 4.5 * ((k - 1) % 3)}" y="{1.5 + 4.5 * ((k - 1) // 3)}" width="4" height="4" rx=".6" fill="{"#ffffff" if k == c else "#736c80"}"/>' for k in range(1, 10))
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#1b1822"/>{g}</svg>'
+    """浏览器标签页的图标：小九宫，截止日所在格亮、其余暗。data URI 读不到样式表：底色和亮格照抄 :root 的 --bg、--ink，暗格比 --line-2 亮一档（16 像素下才看得见）。"""
+    g = "".join(f'<rect x="{1.5 + 4.5 * ((k - 1) % 3)}" y="{1.5 + 4.5 * ((k - 1) // 3)}" width="4" height="4" rx=".6" fill="{"#eef7fc" if k == c else "#3a6480"}"/>' for k in range(1, 10))
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#06121c"/>{g}</svg>'
     return "data:image/svg+xml," + quote(svg, safe=" =:/.'()").replace("'", "%27")
 
 
 def _badge(b) -> str:
-    """导航角标（12-09 我提议、用户审批计划时同意）：(看得见的数字, 读屏读的话, 是否需要注意)。需要注意的用洋红，与页内同一个数同源。"""
+    """导航角标（12-09 我提议、用户审批计划时同意）：(看得见的数字, 读屏读的话, 是否需要注意)。需要注意的用荧光黄，与页内同一个数同源。"""
     if not b:
         return ""
     txt, say, hot, key = b
@@ -208,7 +208,6 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
             .replace("{{NOW}}", _now_chip(ctx)).replace("{{FAV}}", _favicon(ctx.c))
             .replace("{{NAV}}", _nav(views, badges)).replace("{{TABS}}", _tabs(views, badges)).replace("{{SUBNAV}}", _subnav(views))
             .replace("{{GUIDE}}", guide_html(views)).replace("{{HELP}}", icon("help"))
-            .replace("{{THEME}}", icon("moon", "ic th-d") + icon("sun", "ic th-l"))
             .replace("{{LIBJS}}", (f'<script src="lib.js?v={ver["lib.js"]}" data-idx="lib-index.js?v={ver["lib-index.js"]}" '
                                    f'data-dir="lib/" defer onerror="document.documentElement.classList.add(\'lib-off\')"></script>')
                          if lib is not None else "")   # lib.js 加载失败：收起工具条，清单里露出公式（同关掉脚本）
@@ -228,15 +227,15 @@ TEMPLATE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#06121c">
 <meta name="description" content="按方案 v3.1 计算的 A股全市场 3×3 状态（趋势 × 温度），数据截至 {{ASOF}}，每个交易日晚上自动更新。">
 <title>A股全市场状态 · {{ASOF}}</title>
 <link rel="icon" href="{{FAV}}">
 <link rel="preload" href="vendor/fonts/glow-head-0.93.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="vendor/fonts/barlow-500-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css?v={{CSSV}}">
-<script>(function(d){var t;try{t=localStorage.getItem("ms-theme")}catch(e){}if(t!=="dark"&&t!=="light")t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.setAttribute("data-theme",t);d.classList.add("js");if(location.hash.length>1)d.classList.add("deep");if(!/[?&]static=1(&|$)/.test(location.search)&&!(window.matchMedia&&matchMedia("(forced-colors: active)").matches))d.classList.add("ec")})(document.documentElement)</script>
+<script>(function(d){d.classList.add("js");if(location.hash.length>1)d.classList.add("deep");if(!/[?&]static=1(&|$)/.test(location.search)&&!(window.matchMedia&&matchMedia("(forced-colors: active)").matches))d.classList.add("ec")})(document.documentElement)</script>
 </head>
 <body>
 {{SPRITE}}
@@ -246,7 +245,7 @@ TEMPLATE = """<!doctype html>
     <div class="top-in">
       <a class="brand" href="#today">{{MX}}<h1>A股全市场状态</h1></a>
       <nav aria-label="视图">{{NAV}}</nav>
-      <div class="top-r">{{NOW}}<span class="top-d">截至 <b>{{ASOF}}</b></span><a class="side-help" href="#help" data-guide>{{HELP}}<span>怎么看</span></a><button type="button" class="th-b" id="theme" aria-label="换成黑夜版" title="换成黑夜版">{{THEME}}</button></div>
+      <div class="top-r">{{NOW}}<span class="top-d">截至 <b>{{ASOF}}</b></span><a class="side-help" href="#help" data-guide>{{HELP}}<span>怎么看</span></a></div>
     </div>
   </header>
   <main id="main" class="main" tabindex="-1">

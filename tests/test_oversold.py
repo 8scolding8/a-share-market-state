@@ -351,7 +351,7 @@ def _rows(html: str) -> list[str]:
 
 
 def test_ruler_dots_sit_where_the_data_says():
-    """分位尺：每个指标一个点，位置由分位算出（0–5% 放大到 ZONE 宽）；统一方向后进 5% 的变洋红、写名字，进 1% 的加圈。"""
+    """分位尺：每个指标一个点，位置由分位算出（0–5% 放大到 ZONE 宽）；统一方向后进 5% 的变黄、写名字，进 1% 的加圈。"""
     t = 0.05
     assert [round(P.rx(q, t), 6) for q in (0, t, 1, -0.2, 1.3)] == [0, round(P.ZONE * 100, 6), 100, 0, 100]
     assert np.all(np.diff([P.rx(q, t) for q in np.linspace(0, 1, 201)]) > 0)          # 越大越靠右，过门槛处不折回

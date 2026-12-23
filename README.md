@@ -162,7 +162,7 @@ export ASHARE_DATA_DIR=<qe 目录>/data TUSHARE_TOKEN=<token>
 - 改了 `docs/` 下任何一个样式、脚本或数据文件，都要重新运行 `mstate site`：页面按文件内容的哈希引用它们，测试会核对。
 - 图表库只在进到有图的视图时才加载。关掉脚本、图表库加载失败、强制颜色模式，或在地址后加 `?static=1`，页面都退回生成时画好的静态图和表格。
 
-字体：三种随站字体都是 SIL OFL 1.1，放在 `docs/vendor/fonts/`，协议文件在同一目录，同源加载。大字答案用未来荧黑 Condensed Heavy，页名和段名用朱雀仿宋，数字和西文用 Barlow Semi Condensed；正文中文用系统黑体。前两种只带用得到的字，字表在 `chars.json`；标题里要用新字时，先重新生成网页，再跑 `scripts/site_fonts.py` 补字（需要三种字体的原始文件和 fontTools，平时和每晚的更新都不用跑）。配色和画法的规则见 [DESIGN.md](DESIGN.md)（第四版：界面只用墨色，颜色留给市场；有亮色和黑夜两版，右上角切换，没选过时跟随系统，打印用亮色）。
+字体：三种随站字体都是 SIL OFL 1.1，放在 `docs/vendor/fonts/`，协议文件在同一目录，同源加载。大字答案用未来荧黑 Condensed Heavy，页名和段名用朱雀仿宋，数字和西文用 Barlow Semi Condensed；正文中文用系统黑体。前两种只带用得到的字，字表在 `chars.json`；标题里要用新字时，先重新生成网页，再跑 `scripts/site_fonts.py` 补字（需要三种字体的原始文件和 fontTools，平时和每晚的更新都不用跑）。配色和画法的规则见 [DESIGN.md](DESIGN.md)（配色是用户 2026-12-08 定的冰蓝·荧光黄）。
 
 `scripts/compare_v03.py` 生成 `docs/口径核对.md`，需要旧系统 v0.3 的 `output/history.parquet`；第 4 节（三级指标与 v0.3 逐列对照）另需 `derived/lib_values.parquet`，没有时不出这一节。
 
