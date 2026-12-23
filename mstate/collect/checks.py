@@ -124,7 +124,7 @@ def check_all(root: Path, cal: list[str], end: str, specs: list[Spec]) -> list[d
         try:
             if s.mode == "by_day":
                 out += check_by_day(root, cal, end, s)
-            elif s.mode in ("by_code", "by_code_day", "by_range"):
+            elif s.mode in ("by_code", "by_code_day", "by_range", "by_year"):
                 out += check_last(root, cal, end, s)
             if s.name == "fund_share":
                 out += check_fund_share(root, cal, end)

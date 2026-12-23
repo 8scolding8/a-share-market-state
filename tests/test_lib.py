@@ -5,7 +5,7 @@
   F2 MS-01-03  分位 97.2%、这一档只有 2 次                          → 极端但样本少
   F3 MS-02-01  多头排列                                             → 不是触发型取值，安静
   F4 OS-11-01  确认、4 次                                           → 触发（需要注意）
-  F5 MS-31-01  待接入                                               → 不出任何读数
+  F5 MS-31-01  待接入（12-23 起真实数据里已接入，这里仍当待接入，留着测这种状态的画法） → 不出任何读数
   F6 MS-15-01  替代口径、分位 45%                                    → 安静，标「替代口径」
   F7 OS-06-01  替代口径（用户文件）、数据到 2024-08-16                → 标「数据到 2024-08-16」，没有当前档
   （12-15 P0-1 删了原来的 F5 MS-20-02、F6 MS-20-01、F7 MS-21-03，换成同类状态的这三个，预期不变；
@@ -39,7 +39,7 @@ from mstate.site.fmt import num, pct
 from mstate.site.views import view_header
 
 ROOT = Path(__file__).resolve().parents[1]
-PENDING = {"MS-31-01"}   # MS-27-03/04 12-08 起由 tushare 数据计算；MS-20-02、MS-25-01/04、MS-26-01 P0-1 12-15 版删除
+PENDING = set()   # MS-31-01 12-23 起由 tushare 券商盈利预测计算； MS-27-03/04 12-08 起由 tushare 数据计算；MS-20-02、MS-25-01/04、MS-26-01 P0-1 12-15 版删除
 
 
 # ---------------------------------------------------------------------- P0-1 目录
@@ -142,7 +142,7 @@ def _ind(kind, labels, now):
 
 @pytest.fixture(scope="module")
 def lib():
-    items = [it for it in C.items() if it["code"] in FIX]
+    items = [{**it, "status": "pending"} if it["code"] == "MS-31-01" else it for it in C.items() if it["code"] in FIX]
     l2 = [g for g in C.catalog()["l2"] if g["code"] in {it["l2_code"] for it in items}]
     cal = pd.bdate_range("2015-01-05", ASOF)
     n = len(cal)

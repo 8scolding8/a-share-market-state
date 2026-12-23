@@ -31,6 +31,7 @@ class Collector:
         self.today = today or dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()      # 北京时间的今天
         self.stats: list[dict] = []
         self.fails: list[dict] = []
+        self.soft: list[dict] = []         # optional 的数据集没取到：不算失败，校验里记一条提醒
         self.cal: list[str] = []
         sp = self.raw / "_log" / "state.json"
         try:
@@ -66,7 +67,7 @@ class Collector:
         self.stats.append(st)
 
     def _fail(self, spec: Spec, info: dict, **kw):
-        self.fails.append({"dataset": spec.name, "module": spec.module, **info, **kw})
+        (self.soft if spec.optional else self.fails).append({"dataset": spec.name, "module": spec.module, **info, **kw})
         _log(f"  失败 {spec.name} {json.dumps({**info, **kw}, ensure_ascii=False)[:200]}")
 
     def _last_in_files(self, folder: Path, pattern: str, dkey: str) -> str | None:
@@ -200,6 +201,29 @@ class Collector:
             if st is not None:
                 self._rec(spec, st, start=start, end=end, last_before=last)
 
+    def by_year(self, spec: Spec, end: str):
+        """按日期区间取，按年一个文件；从已存的最后一天往回多取 back 天（自然日），补上晚收录的。"""
+        folder = self.root / spec.api
+        last = self._last_in_files(folder, f"{spec.api}_[0-9][0-9][0-9][0-9].parquet", spec.dkey)
+        if last is None:
+            self._fail(spec, {"msg": f"没有 {spec.api}_<年>.parquet，先做全量"})
+            return
+        start = (dt.datetime.strptime(min(last, end), "%Y%m%d") - dt.timedelta(days=spec.back)).strftime("%Y%m%d")
+        df, info = self.ts.fetch(spec.api, {**spec.base, "start_date": start, "end_date": end}, F.get(spec.api, ""))
+        if df is None:
+            self._fail(spec, info, start=start)
+            return
+        tot = {"fetched": len(df), "added": 0, "revised_rows": 0, "revised_cells": 0, "same": 0, "removed_in_window": 0}
+        for y, part in (df.groupby(df[spec.dkey].astype(str).str[:4]) if len(df) else ()):
+            rel = f"{spec.api}/{spec.api}_{y}.parquet"
+            old = self.store.read(rel, columns=[spec.dkey])
+            win = old[spec.dkey].astype(str).between(start, end) if old is not None else None
+            st = self.store.upsert(rel, part, spec.key, spec.name, window=win)
+            for k in tot:
+                if k != "fetched":
+                    tot[k] += st[k]
+        self._rec(spec, tot, start=start, end=end, last_before=last)
+
     def snapshot(self, spec: Spec, end: str):
         for name in spec.files:
             rel = f"{spec.api}/{name}.parquet"
@@ -286,9 +310,10 @@ class Collector:
         tmp.replace(sp)
         from .checks import check_all
         chk = check_all(self.root, self.cal, end, [s for s in SPECS if s.module in modules])
+        chk += [{"dataset": f["dataset"], "level": "WARN", "what": "没有数据", "detail": {"msg": f"这次没取到，先用已存的：{f.get('msg', '')}"[:200]}} for f in self.soft]
         rep = {"utc": utc(), "end": end, "modules": modules, "refetch": self.refetch, "secs": round(time.time() - t0, 1),
                "calls": getattr(self.ts, "n", None), "dead_apis": getattr(self.ts, "dead", {}), "revisions": nrev,
-               "fails": self.fails, "stats": self.stats, "checks": chk,
+               "fails": self.fails, "soft_fails": self.soft, "stats": self.stats, "checks": chk,
                "ok": not self.fails and not any(c["level"] == "FAIL" for c in chk)}
         (self.logdir / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=str), "utf-8")
         with (self.raw / "_log" / "runs.jsonl").open("a", encoding="utf-8") as fh:

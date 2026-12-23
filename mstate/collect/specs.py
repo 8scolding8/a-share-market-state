@@ -4,6 +4,7 @@
 - by_day：逐交易日取，按年一个文件 <api>[_<变体>]_<年>.parquet；
 - by_code：一个代码一个文件（<代码，点换下划线>.parquet），按日期区间取；
 - by_range：一个文件，按日期区间取（两融、期货、shibor、股东增减持、指数权重）；
+- by_year：按日期区间取，按年一个文件（券商盈利预测，周末也有）；
 - snapshot：小表整表重取（股票列表、改名、基金 / 期权 / 期货合约表、GDP、申万成分）；
 - by_period：财报按报告期取最近几期（补晚报、更正）。
 lag：数据通常比交易日晚几个交易日才发布（两融 T+1 早上才有）；截止日没有数时，lag 以内只记提醒，超过才算缺。
@@ -50,6 +51,8 @@ F = {  # 字段（与 p2_fetch.py 相同）
     "cn_gdp": "",
     "us_tycr": "date,y10",
     "stk_ah_comparison": "ts_code,trade_date,hk_code,name",
+    "report_rc": "ts_code,name,report_date,report_title,report_type,classify,org_name,author_name,quarter,op_rt,op_pr,tp,np,eps,"
+                 "pe,rd,roe,ev_ebitda,rating,max_price,min_price,imp_dg,create_time",
 }
 
 
@@ -57,7 +60,7 @@ F = {  # 字段（与 p2_fetch.py 相同）
 class Spec:
     name: str            # 数据集名（日志、校验用）
     api: str
-    mode: str            # by_day / by_code / by_range / snapshot / by_period
+    mode: str            # by_day / by_code / by_range / by_year / snapshot / by_period
     key: list[str]
     module: str          # 所属采集模块（可单独运行）
     variant: str = ""    # by_day 文件名里的变体（如 opt_daily_SSE）
@@ -67,7 +70,8 @@ class Spec:
     lag: int = 0
     core: bool = False
     daily: bool = True   # 每个交易日都该有数（校验用）；False = 不定期（分红、停牌、股东增减持……）
-    back: int = 0        # by_range 且 daily=False：每次往回多取几天（自然日）；0 = 默认 60
+    back: int = 0        # by_range 且 daily=False、by_year：每次往回多取几天（自然日）；0 = 默认 60
+    optional: bool = False   # 取不到时不拦住当晚的更新：先等后面几档再试，最后一档照旧数算（by_year）
     every_days: int = 0  # >0：距上次取超过这么多天才重取（慢的快照表）
 
 
@@ -120,6 +124,9 @@ SPECS: list[Spec] = [
     Spec("stk_holdertrade", "stk_holdertrade", "by_range",
          ["ts_code", "ann_date", "holder_name", "in_de", "change_vol", "begin_date", "close_date"], "flow",
          files=["stk_holdertrade"], dkey="ann_date", daily=False),
+    # ---- 券商盈利预测（MS-31-01 的一致预期净利润；多数在研报日期后 3 天内收录，回取 20 天补齐）
+    Spec("report_rc", "report_rc", "by_year", ["ts_code", "report_date", "org_name", "author_name", "report_title", "quarter"], "fin",
+         dkey="report_date", daily=False, back=20, optional=True),
     # ---- 财报（按报告期取最近几期）
     Spec("income_vip", "income_vip", "by_period",
          ["ts_code", "ann_date", "f_ann_date", "end_date", "report_type", "comp_type", "end_type", "update_flag"], "fin",

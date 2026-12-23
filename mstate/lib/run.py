@@ -10,6 +10,7 @@ import pandas as pd
 from ..data import Data
 from ..pct import rolling_pct
 from . import catalog as C
+from . import consensus as CF
 from . import erp3 as E3
 from . import evidence as E
 from . import user_files as U
@@ -54,6 +55,18 @@ def _values(data: Data, extra: Path, der: Path, log, workers, skip_lppl) -> tupl
     return pd.concat([vals, aux], axis=1), info, items, pending, codes
 
 
+def _forecast(va: pd.DataFrame, data: Data, extra: Path, der: Path, full: bool, log) -> pd.DataFrame:
+    """MS-31-01 动态EP−十年国债和全A 动态市盈率（consensus.py）：整列换上。没有券商预测数据时不出值。"""
+    if CF.CODE not in va:
+        return va
+    x = CF.update(data, extra, der, va.index, full, log)
+    if x is None:
+        log("没有 p2-raw/tushare/report_rc（券商盈利预测），MS-31-01 不出值")
+        return va.assign(**{CF.CODE: np.nan, CF.PE: np.nan})
+    pe = x["pe"].reindex(va.index)
+    return va.assign(**{CF.CODE: 100 / pe - data.series_pit("cn_bond_10y", va.index), CF.PE: pe})
+
+
 def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int | None = None, skip_lppl: bool = False,
             incremental: bool = False, boot: str | None = None) -> dict:
     """incremental：个股面板只重算最后一段并接到已存结果上（见 mstate/incr.py）；没有已存结果时整段算。
@@ -77,6 +90,13 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
             if code in new and all(d in new and d in stored for d in deps):
                 full = pd.concat([stored.loc[stored.index < r0, list(deps)], new.loc[tail, list(deps)]])
                 new.loc[tail, code] = fn(full).reindex(new.index[tail]).to_numpy()
+        stored = stored.drop(columns=[CF.PE], errors="ignore")          # 动态市盈率整列另算（下面 _forecast），不参加拼接
+        fresh = CF.CODE in new and CF.CODE not in stored              # 12-23 起新接入：已存结果里还没有这一列
+        if fresh:
+            stored = stored.assign(**{CF.CODE: np.nan})[list(new.columns)]
+        was_f = stored[CF.CODE].copy() if CF.CODE in stored else None
+        if was_f is not None:
+            new[CF.CODE] = was_f.reindex(new.index)
         va, inc = incr.splice(stored, new, r0)
         # 股债性价比每次都整段算好了（erp3.py），整列换掉，不只换最近一段；早先的值变了（换算法、贷款余额更正）时两端分档检验也重做
         whole = E3.series(extra)
@@ -84,6 +104,10 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
             was = va[E3.CODE].copy()
             va[E3.CODE] = whole.reindex(va.index)
             redo_boot = not np.allclose(was, va[E3.CODE], rtol=0, atol=.02, equal_nan=True)
+        va = _forecast(va, data, extra, der, False, log)
+        if was_f is not None:
+            i = was_f.index.intersection(va.index)
+            redo_boot = redo_boot or fresh or not np.allclose(was_f[i], va.loc[i, CF.CODE], rtol=0, atol=.02, equal_nan=True)
         old_info = json.loads((der / "lib_meta.json").read_text(encoding="utf-8")).get("info", {})
         for k in ("panel_start", "cal_start"):     # 窗口起点不是面板起点
             if k in old_info:
@@ -92,6 +116,7 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
         log(f"增量：新增 {inc['new_days']} 天，替换段里有改动的列 {inc['changed_cols']} 个")
     else:
         va, info, items, pending, codes = _values(data, extra, der, log, workers, skip_lppl)
+        va = _forecast(va, data, extra, der, True, log)
     cal = va.index
     vals = va[codes]
     pct = pd.DataFrame({it["code"]: rolling_pct(vals[it["code"]], it["pct_w"], snap_sig=12)   # 12-14：先取 12 位有效数字，见 pct.snap

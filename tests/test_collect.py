@@ -154,3 +154,56 @@ def test_st_list_may_shrink_without_blocking(tmp_path):
         pd.concat([pd.DataFrame({"ts_code": range(k), "trade_date": d}) for d, k in zip(days, [200] * (len(days) - 1) + [n])]).to_parquet(
             tmp_path / "stock_st" / "stock_st_2026.parquet")
         assert [c["level"] for c in check_by_day(tmp_path, days, days[-1], spec)] == [level]
+
+
+class RcTS:
+    """券商盈利预测：按 start_date～end_date 返回；down=True 模拟接口取不到。"""
+    n, dead = 0, {}
+
+    def __init__(self, rows, down=False):
+        self.rows, self.down, self.asked = rows, down, []
+
+    def fetch(self, api, params, fields="", max_pages=400):
+        self.asked.append(params)
+        if self.down:
+            return None, {"code": 40203, "msg": "每天最多访问该接口 10 次"}
+        d = self.rows
+        return d[d["report_date"].between(params["start_date"], params["end_date"])].copy(), {"code": 0}
+
+
+def _rc(rows):
+    d = pd.DataFrame(rows, columns=["ts_code", "report_date", "org_name", "np"])
+    return d.assign(author_name="甲", report_title="题", quarter="2026Q4", _src="tushare/report_rc", _fetched_utc="t")
+
+
+def test_by_year_refetches_window_and_splits_years(tmp_path):
+    """按年分文件、往回多取 20 天：跨年、晚收录、改数都并得进去，窗口以外的旧行不动。"""
+    spec = next(s for s in SPECS if s.name == "report_rc")
+    f = tmp_path / "tushare" / "report_rc"
+    f.mkdir(parents=True)
+    _rc([("000001.SZ", "20251201", "A", 1.0), ("000001.SZ", "20251230", "A", 2.0)]).to_parquet(f / "report_rc_2025.parquet")
+    _rc([("000001.SZ", "20260103", "A", 3.0)]).to_parquet(f / "report_rc_2026.parquet")
+    _rc([("000001.SZ", "20260109", "旧抓的", 9.0)]).to_parquet(f / "report_rc_202601.parquet")      # 早先按月存的，不当年文件用
+    ts = RcTS(_rc([("000001.SZ", "20251201", "A", 99.0), ("000001.SZ", "20251230", "A", 2.5), ("000001.SZ", "20251231", "B", 4.0),
+                   ("000001.SZ", "20260103", "A", 3.0), ("600000.SH", "20260110", "C", 5.0)]))
+    c = Collector(tmp_path, tmp_path / "log", ts)
+    c.by_year(spec, "20260112")
+    assert ts.asked == [{"start_date": "20251214", "end_date": "20260112"}]
+    a, b = (pd.read_parquet(f / f"report_rc_{y}.parquet") for y in (2025, 2026))
+    assert dict(zip(a["report_date"], a["np"])) == {"20251201": 1.0, "20251230": 2.5, "20251231": 4.0} and len(b) == 2
+    assert {k: c.stats[-1][k] for k in ("added", "revised_rows", "same")} == {"added": 2, "revised_rows": 1, "same": 1} and not c.fails
+
+
+def test_optional_dataset_down_is_a_reminder_not_a_failure(tmp_path):
+    """券商预测当晚取不到：不算失败、不动已存的文件，只记一条提醒（每日流程先等后面几档，最后一档照旧数算）。"""
+    from ops.gates import not_ready
+    spec = next(s for s in SPECS if s.name == "report_rc")
+    assert spec.optional and not spec.core
+    f = tmp_path / "tushare" / "report_rc"
+    f.mkdir(parents=True)
+    _rc([("000001.SZ", "20260103", "A", 3.0)]).to_parquet(f / "report_rc_2026.parquet")
+    c = Collector(tmp_path, tmp_path / "log", RcTS(None, down=True))
+    c.by_year(spec, "20260112")
+    assert not c.fails and c.soft[0]["dataset"] == "report_rc" and len(pd.read_parquet(f / "report_rc_2026.parquet")) == 1
+    chk = [{"dataset": x["dataset"], "level": "WARN", "what": "没有数据", "detail": {}} for x in c.soft]
+    assert not_ready({"checks": chk}, "20260112") == ([], ["report_rc"])
