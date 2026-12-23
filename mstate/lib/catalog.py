@@ -27,7 +27,7 @@ def status() -> dict:
 
 
 def items() -> list[dict]:
-    """153 行，顺序与 xlsx 一致；每行补上 status 表里的单位、状态、来源。复用行继承被复用指标的单位和状态。"""
+    """153 行，顺序与 xlsx 一致；每行补上 status 表里的单位、状态、来源；status 表的 replace 换掉公式等几栏。复用行继承被复用指标的单位和状态。"""
     full = status()
     st = full["items"]
     draft = full.get("draft_fetching") or {}
@@ -40,6 +40,9 @@ def items() -> list[dict]:
             s["status"] = "fetching"
             s["note"] = draft["note"] + ("；" + s["note"] if s.get("note") else "")
         x = {**it, **{k: v for k, v in s.items() if k not in it}}
+        if s.get("replace"):                     # 用户改用了别的公式：照现在用的显示，P0-1 原来的公式留在 formula_p01
+            x["formula_p01"] = it.get("formula", "")
+            x.update(s["replace"])
         x["status"] = s.get("status", "computed")
         x["src_code"] = src
         x["dir_sign"] = direction_sign(it.get("direction", ""))

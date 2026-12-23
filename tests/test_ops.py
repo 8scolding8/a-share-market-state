@@ -383,7 +383,7 @@ def test_every_import_is_in_requirements():
     """流程用到的第三方包都要写进 requirements.txt。Anaconda 自带很多包，漏写了在那台机器上看不出来，换台机器才会断（12-22 漏过 statsmodels）。"""
     import ast
     import sys
-    root, scripts = settings.ROOT, ("update.py", "fetch_supp.py", "build_iv_ts.py", "fetch_lib.py", "status_table.py", "compare_v03.py")
+    root, scripts = settings.ROOT, ("update.py", "fetch_supp.py", "fetch_erp3.py", "build_iv_ts.py", "fetch_lib.py", "status_table.py", "compare_v03.py")
     files = [*(root / "mstate").rglob("*.py"), *(root / "ops").rglob("*.py"), *(root / "tests").glob("*.py"), *(root / "scripts" / s for s in scripts)]
     have = {ln.split("==")[0].lower() for ln in (root / "requirements.txt").read_text("utf-8").splitlines() if "==" in ln}
     own = {p.stem for d in ("mstate", "ops", "scripts", "tests") for p in (root / d).rglob("*.py")} | {"mstate", "ops", "scripts"}

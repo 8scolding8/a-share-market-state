@@ -24,7 +24,8 @@ NEED: dict[str, tuple[str, ...]] = {
     "lib-extra": (),                            # 中证风格指数
     "iv-user": (),                              # 用户给的 iFinD 期权 IV
     "iv-ts": (),                                # 之后由 tushare 反推的 IV
-    "user-xlsx": (),                            # 用户给的兴证股债性价比、LPPLS
+    "user-xlsx": (),                            # 用户给的 LPPLS、兴证股债性价比原值（对照用）
+    "erp3": (),                                 # 股债性价比 3.0：贷款余额、汇率、H 股和 B 股股本、算好的分项
     "etf-ts": (),                               # ETF 名单
     "reference": (),                            # 旧系统 v0.3 的历史结果（口径对照用）
 }

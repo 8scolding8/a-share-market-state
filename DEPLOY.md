@@ -98,5 +98,5 @@ push = "other"
 
 这几样没有自动来源，停在文件给到的那天，不影响其余指标更新：
 
-- 兴证金工股债性价比、LPPLS 负向泡沫置信：给新文件后用 `scripts/import_user_xlsx.py` 导入（见 README「用户提供的文件」）。
+- LPPLS 负向泡沫置信：给新文件后用 `scripts/import_user_xlsx.py` 导入（见 README「用户提供的文件」）。
 - 期权 IV 不用再给：iFinD 文件以后的日子由 tushare 期权收盘价反推，ETF 除息也会自动处理。

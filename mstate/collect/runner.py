@@ -192,7 +192,7 @@ class Collector:
                 self._fail(spec, {"msg": f"没有 {rel}，先做全量"})
                 continue
             last = old[spec.dkey].dropna().astype(str).max()
-            back = 40 if spec.api == "index_weight" else (60 if not spec.daily else 0)   # 月度权重、不定期公告多回看一段
+            back = 40 if spec.api == "index_weight" else ((spec.back or 60) if not spec.daily else 0)   # 月度权重、不定期公告多回看一段
             start = self.prev_open(min(last, end), self.refetch)
             if back:
                 start = min(start, (dt.datetime.strptime(min(last, end), "%Y%m%d") - dt.timedelta(days=back)).strftime("%Y%m%d"))

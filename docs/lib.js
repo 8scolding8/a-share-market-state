@@ -447,7 +447,7 @@
   function plain(e) { return e.ctrlKey || e.metaKey || e.shiftKey || e.button; }   // 新标签页打开这类点击交还浏览器
 
   // ---------------------------------------------------------------- 详情：在那一行下面就地展开，同一时刻只展开一行
-  var det = { code: null, el: null, charts: [], range: "5y", ret: null, h: 0 };   // 走势图默认近 5 年，可切回全部（12-09 L13）
+  var det = { code: null, el: null, charts: [], range: "5y", calc: "legs", ret: null, h: 0 };   // 走势图默认近 5 年，可切回全部（12-09 L13）
   function visibleCodes() { return rows().filter(match).map(function (c) { return c.getAttribute("data-code"); }); }
   function build() {
     var a = el("div", "ldr");
@@ -466,6 +466,7 @@
       if (b.hasAttribute("data-close")) close(true);
       else if (b.hasAttribute("data-go")) step(+b.getAttribute("data-go"));
       else if (b.hasAttribute("data-range")) { det.range = b.getAttribute("data-range"); zoomRange(); }
+      else if (b.hasAttribute("data-calc")) { det.calc = b.getAttribute("data-calc"); pickCalc(); }
       else if (b.hasAttribute("data-go-code") && !plain(e)) { e.preventDefault(); go(b.getAttribute("data-go-code"), { focus: true }); }
     });
     return a;
@@ -621,12 +622,80 @@
   function formulaHtml(meta, d) {
     var row = function (k, v) { return v ? "<div><dt>" + k + "</dt><dd>" + esc(v) + "</dd></div>" : ""; };
     var cov = d && d.cover && d.cover.first ? d.cover.first + " ~ " + d.cover.last + "（" + d.cover.n + " 个交易日）" : "";
-    return '<section class="ldr-s"><h5>公式与口径（P0-1 最终版原文）</h5><dl class="ldr-dl">'
+    return '<section class="ldr-s"><h5>公式与口径' + (meta.formula_p01 ? "" : "（P0-1 最终版原文）") + '</h5><dl class="ldr-dl">'
       + '<div><dt>公式</dt><dd class="fx">' + esc(meta.formula) + "</dd></div>"
+      + row("P0-1 原公式", meta.formula_p01)
       + row("文字描述", meta.formula_text) + row("参数", meta.params) + row("频率", meta.freq) + row("分位窗口", meta.pct_window)
       + row("方向", meta.direction) + row("数据可得时间", meta.available)
       + row("数据状态", (meta.status_cn || "") + (meta.note ? "：" + meta.note : "")) + row("来源", meta.source) + row("有值区间", cov)
       + "</dl></section>";
+  }
+  // 「怎么算出来的」（目前只有股债性价比）：左边一步一步的算式和当天的数，右边分项走势，按钮换看哪一项
+  var CALC = {
+    legs: ["股债两端", [["eq", "股票端"], ["bond", "债券端"]], 2, "%"], spread: ["利差", [["spread", "股票端 − 债券端"]], 2, "%"],
+    dy: ["股息率", [["dy", "近一年股息率"]], 2, "%"], loan: ["贷款增速变化", [["dloan", "中长期贷款同比，两个月的变化"]], 2, ""],
+    rate: ["10 年国债", [["us10", "美国"], ["cn10", "中国"]], 2, "%"], fx: ["汇率", [["fx", "美元兑人民币"]], 3, ""], w: ["美债权重", [["w", "美国国债占债券端的比重"]], 1, "w"]
+  };
+  function calcFmt(k) { var c = CALC[k]; return function (x) { return c[3] === "w" ? fpct(x, 1) : fnum(x, c[2]) + c[3]; }; }
+  function calcHtml(d) {
+    var L = d && d.calc && d.calc.last, c = d && d.calc && d.calc.check;
+    if (!L) return "";
+    var mon = function (s, back) { var m = +s.slice(5, 7) - (back || 0); return (m < 1 ? m + 12 : m) + " 月"; };
+    var p2 = function (x) { return fnum(x, 2) + "%"; }, late = function (k) { return L[k] && L[k] !== L.date; };
+    var rows = [
+      ["股息率", "近一年分红 " + fnum(L.cash, 2) + " 万亿 ÷ 市值 " + fnum(L.cap, 1) + " 万亿", p2(L.dy)],
+      ["贷款增速变化", mon(L.loan_month) + "同比 " + p2(L.loan_yoy) + " − " + mon(L.loan_month, 2) + " " + p2(L.loan_yoy - L.dloan), fnum(L.dloan, 2, true)],
+      ["股票端", "股息率 × (1 + 0.1 × 贷款增速变化)", p2(L.eq), 1],
+      ["美债权重", "40% + 20% × 汇率均线的一年分位 " + fpct(L.fx_rank, 1), fpct(L.w, 1)],
+      ["债券端", fpct(1 - L.w, 1) + " × 中国 " + p2(L.cn10) + " + " + fpct(L.w, 1) + " × 美国 " + p2(L.us10), p2(L.bond), 1],
+      ["利差", "股票端 − 债券端", fnum(L.spread, 2, true) + "%", 1],
+      ["读数", "利差在近 1000 个交易日里的分位", fpct(L.q, 1), 2]
+    ];
+    var tags = (late("us_date") ? '<span class="lb-t">美国国债暂用 ' + esc(L.us_date.slice(5)) + " 的</span>" : "") + (late("fx_date") ? '<span class="lb-t">汇率暂用 ' + esc(L.fx_date.slice(5)) + " 的</span>" : "");
+    return '<section class="ldr-s ldr-calc"><h5>怎么算出来的<span class="ldr-h4s">' + esc(L.date) + "，" + L.n + " 只股票</span>" + tags + "</h5>"
+      + '<div class="ldr-cg"><div><table class="tbl"><caption class="sr">股债性价比的计算步骤</caption><thead><tr><th scope="col">步骤</th><th scope="col">算式</th><th scope="col" class="num">结果</th></tr></thead><tbody>'
+      + rows.map(function (r) { return "<tr" + (r[3] ? ' class="' + (r[3] === 2 ? "ans" : "sum") + '"' : "") + '><th scope="row">' + r[0] + "</th><td>" + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + "</td></tr>"; }).join("")
+      + "</tbody></table>" + (c ? '<p class="ldr-sum">和兴证公布的原值比：平均差 ' + fnum(c.mean, 1) + " 个百分点，最多差 " + fnum(c.max, 1) + "（" + c.first + " ~ " + c.last + "）</p>" : "")
+      + '</div><div><div class="seg ldr-rg" role="group" aria-label="看哪一项">'
+      + Object.keys(CALC).map(function (k) { return '<button type="button" data-calc="' + k + '" aria-pressed="' + (k === det.calc) + '">' + CALC[k][0] + "</button>"; }).join("")
+      + '</div><p class="ldr-lg" id="ldr-lg"></p><div class="ldr-ch" id="ldr-c3" aria-hidden="true"></div><p class="ldr-sum" id="ldr-s3"></p></div></div></section>';
+  }
+  function pickCalc() {
+    [].forEach.call(det.el.querySelectorAll("[data-calc]"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-calc") === det.calc ? "true" : "false"); });
+    drawCalc();
+    say("看：" + CALC[det.calc][0]);
+  }
+  function drawCalc() {
+    var r = det.code && IDX.rows[det.code], d = r && D[r.src_g][r.src], box = $("ldr-c3");
+    if (!box || !d.calc) return;
+    var s0 = rangeStart(d.v.length), dates = BASE.cal.slice(d.i0 + s0, d.i0 + d.v.length), k = CALC[det.calc], f = calcFmt(det.calc);
+    var ss = k[1].map(function (x) { return { name: x[1], v: d.calc.s[x[0]].slice(s0) }; });
+    $("ldr-lg").innerHTML = ss.map(function (s, i) { return '<span class="ldr-nb"><i class="ldr-k' + i + '"></i>' + s.name + "</span>"; }).join("");
+    $("ldr-s3").innerHTML = ss.map(function (s) {
+      var lo = null, hi = null, last = null;
+      s.v.forEach(function (x) { if (x == null) return; if (lo == null || x < lo) lo = x; if (hi == null || x > hi) hi = x; last = x; });
+      return '<span class="ldr-nb">' + (ss.length > 1 ? s.name + " " : "") + "最高 " + f(hi) + "，最低 " + f(lo) + "，最后 " + f(last) + "</span>";
+    }).join("");
+    var tok = det.tok, code = det.code, what = det.calc, cur = function () { return tok === det.tok && code === det.code && what === det.calc; };
+    withEc(function (E) {
+      if (!cur()) return;
+      var c = colors(), old = E.getInstanceByDom(box);
+      if (old) { det.charts = det.charts.filter(function (x) { return x !== old; }); old.dispose(); }
+      var ch = E.init(box, null, { renderer: "canvas" }), o = baseOpt(), col = [tk("--c-wa") || c.ink, tk("--c-ew") || tk("--line-b")], wd = +tk("--w-sub") || 1.5;   // 图的颜色单独一组令牌（--c-*），没有这组的旧版样式退回原来的两条线色；第二条粗一档，不只靠颜色分
+      det.charts.push(ch);
+      o.grid = [{ left: 64, right: 16, top: 12, bottom: 28 }];
+      o.xAxis = [axisX(dates, 0, true)];
+      o.yAxis = [axisY(0, f)];
+      o.tooltip.formatter = function (ps) { var i = ps[0].dataIndex; return dates[i] + ss.map(function (s) { return "<br>" + s.name + " " + f(s.v[i]); }).join(""); };
+      o.series = ss.map(function (s, i) { return { type: "line", name: s.name, data: s.v, showSymbol: false, connectNulls: false, step: what === "loan" ? "end" : false, lineStyle: { width: i ? wd + 1 : wd, color: col[i] }, itemStyle: { color: col[i] } }; });
+      if (what === "spread" || what === "loan") o.series[0].markLine = { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: c.band, type: "dashed", width: 1 }, data: [{ yAxis: 0 }] };
+      o.dataZoom = [{ type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false }];
+      ch.setOption(o);
+    }, function () {
+      if (!cur()) return;
+      box.innerHTML = ""; box.style.height = "auto";
+      ss.forEach(function (s, i) { var e = el("div", "ldr-k" + i + "s"); box.appendChild(e); svgLine(e, s.v, { h: 110 }); });
+    });
   }
   function clusterHtml(d) {
     var cl = (d && d.clusters) || [];
@@ -686,7 +755,7 @@
       } else if (r.no_eval) M = '<section class="ldr-s"><h5>历史证据</h5><p class="ldr-sum">这类水平值（累计线、家数）不做分档统计，与旧看板相同</p></section>';
     }
     var part = function (k, x) { return x ? '<div class="ldr-' + k + '">' + x + "</div>" : ""; };
-    $("ldr-b").innerHTML = part("l", L) + part("m", M) + part("e", res ? evidenceHtml(code, meta, d, res, f ? f[6] : null) : "") + part("k", has ? clusterHtml(d) : "") + part("f", formulaHtml(meta, d || {}));
+    $("ldr-b").innerHTML = part("l", L) + part("m", M) + part("e", res ? evidenceHtml(code, meta, d, res, f ? f[6] : null) : "") + part("k", has ? clusterHtml(d) : "") + part("f", (has ? calcHtml(d) : "") + formulaHtml(meta, d || {}));
     if (has) drawCharts(code, r, d, f);
     det.el.style.minHeight = "";
     det.h = det.el.offsetHeight;
@@ -771,6 +840,7 @@
     var tk = det.tok, cur = function () { return tk === det.tok && det.code === code; };
     withEc(function (E) { if (cur()) ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r); },
       function () { if (cur()) svgCharts(dates, v, p, b, close, kNow, r.kind === "value" && unit === "share"); });
+    drawCalc();
   }
   function baseOpt() {
     var c = colors();

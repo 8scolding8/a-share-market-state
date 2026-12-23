@@ -48,6 +48,8 @@ F = {  # 字段（与 p2_fetch.py 相同）
     "balancesheet_vip": "ts_code,ann_date,f_ann_date,end_date,report_type,comp_type,end_type,update_flag,"
                         "total_hldr_eqy_exc_min_int,total_hldr_eqy_inc_min_int",
     "cn_gdp": "",
+    "us_tycr": "date,y10",
+    "stk_ah_comparison": "ts_code,trade_date,hk_code,name",
 }
 
 
@@ -65,6 +67,7 @@ class Spec:
     lag: int = 0
     core: bool = False
     daily: bool = True   # 每个交易日都该有数（校验用）；False = 不定期（分红、停牌、股东增减持……）
+    back: int = 0        # by_range 且 daily=False：每次往回多取几天（自然日）；0 = 默认 60
     every_days: int = 0  # >0：距上次取超过这么多天才重取（慢的快照表）
 
 
@@ -107,6 +110,9 @@ SPECS: list[Spec] = [
     Spec("opt_daily_SZSE", "opt_daily", "by_day", ["ts_code", "trade_date"], "deriv", variant="SZSE", base={"exchange": "SZSE"}),
     Spec("fut_daily", "fut_daily", "by_range", ["ts_code", "trade_date"], "deriv", files=["fut_daily_CFFEX"], base={"exchange": "CFFEX"}),
     Spec("shibor", "shibor", "by_range", ["date"], "deriv", files=["shibor"], dkey="date"),
+    # 美国国债收益率（股债性价比 3.0 用；当晚只有前一天的）、A+H 名单（发现新的 H 股，好去取它的股本）
+    Spec("us_tycr", "us_tycr", "by_range", ["date"], "deriv", files=["us_tycr"], dkey="date", daily=False, back=20),
+    Spec("stk_ah_comparison", "stk_ah_comparison", "by_range", ["ts_code", "trade_date"], "deriv", files=["stk_ah_comparison"], daily=False, back=5),
     # ---- 资金
     Spec("margin_SSE", "margin", "by_range", ["trade_date", "exchange_id"], "flow", files=["margin_SSE"], base={"exchange_id": "SSE"}, lag=1),
     Spec("margin_SZSE", "margin", "by_range", ["trade_date", "exchange_id"], "flow", files=["margin_SZSE"], base={"exchange_id": "SZSE"}, lag=1),

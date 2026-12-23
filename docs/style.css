@@ -1773,6 +1773,17 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ldr-err { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .ldr-err .ic { color: var(--warn); }
 .ldr-svg .sp-d { fill: var(--ink); }
+/* 怎么算出来的（股债性价比）：左边算式一步一行，右边分项走势 */
+.ldr-calc { margin-bottom: var(--sp-2); }
+.ldr-cg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4) var(--sp-6); align-items: start; }
+.ldr-cg > * { min-width: 0; }
+.ldr-calc .tbl td:nth-child(2) { color: var(--ink-2); }
+.ldr-calc .tbl .sum > :is(th, .num) { font-weight: 600; color: var(--ink); }
+.ldr-calc .tbl .ans > * { border-top: 1px solid var(--line-2); } .ldr-calc .tbl .ans > :is(th, .num) { font-weight: 600; font-size: var(--fs-md); }
+.ldr-calc .ldr-rg { flex-wrap: wrap; max-width: 100%; }
+.ldr-lg { font-size: var(--fs-xs); color: var(--ink-2); }
+.ldr-lg i { display: inline-block; width: 18px; height: 0; margin-right: var(--sp-1); vertical-align: middle; border-top: 2px solid var(--c-wa, var(--ink)); } .ldr-lg .ldr-k1 { border-top: 4px solid var(--c-ew, var(--line-b)); }
+.ldr-k1s .sp-l { stroke: var(--c-ew, var(--line-b)); stroke-width: 2.2; }
 
 @media (min-width: 701px) and (max-width: 1380px) {
   .lb-main { --cols: minmax(0, 1fr) 104px 86px 38px 130px 84px 164px 26px 116px 12px; --cg: 10px; --sg: 15px; }
@@ -1841,6 +1852,7 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
   .lc-miss { grid-area: 2 / 1 / 3 / 6; }
   .ldr { padding: var(--sp-3) var(--sp-3) var(--sp-5); }
   .ldr-b { grid-template: "l" "m" "e" "k" "f" / minmax(0, 1fr); }
+  .ldr-cg { grid-template-columns: minmax(0, 1fr); }
   .ldr-s .tbl th, .ldr-s .tbl td { padding-inline: 6px; } .ldr-ci { min-width: 108px; }
   .ldr-h h4 { white-space: normal; } .ldr-nav { width: 100%; justify-content: flex-end; order: 4; margin: 0; }
 }

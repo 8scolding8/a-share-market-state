@@ -30,6 +30,7 @@ SPARK_N = 250        # 清单里的小走势线：近 250 个交易日
 DEFAULT = ("WA", 20)  # 默认标的和持有期：中证全指、20 日（与旧看板一致）
 # 触发型取值（设计说明 R2）：右侧确认的「确认」、A/D 背离的顶背离 / 底背离
 TRIGGER = {**{k: {1} for k in ("OS-09-01", "OS-10-02", "OS-11-01", "OS-12-02", "OS-13-03", "OS-14-01")}, "MS-08-03": {-1, 1}}
+ERP = "MS-30-01"
 EXTREME_K = {0, 6}   # 分位类、取值类、标准分类：第 0 档和第 6 档（≤ 5% / ≥ 95%）
 
 
@@ -42,6 +43,7 @@ class Lib:
     ev: dict
     meta: dict
     v31: set = field(default_factory=set)
+    parts: dict[str, pd.DataFrame] = field(default_factory=dict)   # 某个指标的全部分项（目前只有 MS-30-01），详情里「怎么算出来的」用
 
     @property
     def asof(self) -> str:
@@ -69,7 +71,9 @@ def load_lib(der: Path, v31_cols=()) -> Lib | None:
     meta = json.loads(need[3].read_text(encoding="utf-8"))
     cat = C.catalog()
     codes = {it["code"] for it in cat["items"]}
-    return Lib(C.items(), cat["l2"], vals, pc, ev, meta, v31={c for c in v31_cols if c in codes})
+    ep = der / "lib_erp3.parquet"
+    parts = {ERP: pd.read_parquet(ep)} if ep.exists() else {}
+    return Lib(C.items(), cat["l2"], vals, pc, ev, meta, v31={c for c in v31_cols if c in codes}, parts=parts)
 
 
 # ---------------------------------------------------------------------- 格式
@@ -268,6 +272,8 @@ def group_payload(lib: Lib, l2_code: str, cards: list[dict]) -> dict:
         it = cat[code]
         # 详情「公式与口径」一节：照 P0-1 原文；复用行另外到被复用指标所在的组文件取数据
         d = {k: it.get(k, "") for k in ("name", "dim", "l1", "l2", "formula", "formula_text", "params", "freq", "pct_window", "direction", "available")}
+        if it.get("formula_p01"):
+            d["formula_p01"] = it["formula_p01"]
         d.update({"status": c["status"], "status_cn": c["status_cn"], "note": c["note"], "source": c["source"], "reuse_of": it.get("reuse_of"),
                   "src_g": cat[c["src"]]["l2_code"], "unit": c["unit"], "cover": c.get("cover", {})})
         if not c["reuse"] and not c["pending"] and code in lib.vals:
@@ -279,7 +285,26 @@ def group_payload(lib: Lib, l2_code: str, cards: list[dict]) -> dict:
             d.update({"i0": i0, "v": _arr(raw.iloc[i0:]), "p": [] if pc is None else [None if x != x else round(float(x), 4) for x in pc.iloc[i0:]],
                       "b": [] if e is None else _bucket_series(code, e, raw, pc)[i0:], "kind": c["kind"], "labels": c["labels"],
                       "res": None if e is None else e["res"], "clusters": clus.get(code, [])})
+            if code in lib.parts:
+                d["calc"] = erp_calc(lib.parts[code], cal[i0:n_cal], lib.meta.get("info", {}).get("erp3_check"))
         out[code] = d
+    return out
+
+
+def erp_calc(z: pd.DataFrame, days: pd.DatetimeIndex, check: dict | None) -> dict:
+    """股债性价比的分项：s 是逐日序列（对齐到读数的日子），last 是最后一个有读数那天的整套数。"""
+    z = z.reindex(days)
+    dig = {"dy": 3, "dloan": 3, "eq": 3, "cn10": 4, "us10": 3, "fx": 4, "fx_rank": 3, "w": 4, "bond": 3, "spread": 3}
+    s = {k: [None if x != x else round(float(x), n) for x in z[k]] for k, n in dig.items()}
+    ok = z["q"].last_valid_index()
+    out = {"s": s, "check": check}
+    if ok is not None:
+        r = z.loc[ok]
+        day = lambda k: None if pd.isna(r[k]) else str(pd.Timestamp(r[k]).date())  # noqa: E731
+        out["last"] = {"date": str(ok.date()), "cash": round(float(r["cash"]) / 1e8, 3), "cap": round(float(r["cap"]) / 1e8, 2), "n": int(r["n_stock"]),
+                       "nf": int(r["n_foreign"]), "loan_month": r["loan_month"], "loan": round(float(r["loan"]), 2),
+                       **{k: _sig(r[k], 6) for k in ("dy", "loan_yoy", "dloan", "eq", "cn10", "us10", "fx", "fx_rank", "w", "bond", "spread", "q")},
+                       "us_date": day("us_date"), "fx_date": day("fx_date")}
     return out
 
 

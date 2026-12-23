@@ -589,20 +589,49 @@ N_WIN = len(range(60, 751, 30))   # P0-1：24 个窗口，60、90 … 750 个交
 
 @needs_lib
 def test_user_file_values(vals):
-    """12-10 起 MS-30-01、OS-06-01 取用户提供的文件（scripts/import_user_xlsx.py 写到 <extra>/user-xlsx/）：
+    """12-10 起 OS-06-01 取用户提供的文件（scripts/import_user_xlsx.py 写到 <extra>/user-xlsx/）：
     文件里有的日子逐值相同；文件第一天以前、最后一天以后都是空值，不向后填。"""
     from mstate.lib import user_files as U
-    got = {"MS-30-01": U.xz_erp3(EXTRA), "OS-06-01": U.lppls_neg(EXTRA)}
-    if any(s is None for s in got.values()):
+    s = U.lppls_neg(EXTRA)
+    if s is None:
         pytest.skip("本机没有 user-xlsx/ 里的用户文件")
     meta = json.loads((DER / "lib_meta.json").read_text("utf-8"))
-    assert set(meta["info"]["user_files"]) == {"xz_erp3", "lppls"}
-    for code, s in got.items():
-        v = vals[code]
-        s = s[s.index <= v.index[-1]]
-        assert s.index.isin(v.index).all(), code
-        assert np.array_equal(v.loc[s.index].to_numpy(), s.to_numpy()), code
-        assert v.loc[(v.index > s.index[-1]) | (v.index < s.index[0])].isna().all(), code
+    assert "lppls" in meta["info"]["user_files"]
+    v = vals["OS-06-01"]
+    s = s[s.index <= v.index[-1]]
+    assert s.index.isin(v.index).all()
+    assert np.array_equal(v.loc[s.index].to_numpy(), s.to_numpy())
+    assert v.loc[(v.index > s.index[-1]) | (v.index < s.index[0])].isna().all()
+
+
+@needs_lib
+def test_erp3_by_definition(vals):
+    """12-23 起 MS-30-01 按兴证 3.0 的公式自己算。读数、利差、两端从分项逐天按定义重算；分位直接数名次，不用 rolling().rank()。"""
+    p = DER / "lib_erp3.parquet"
+    if not p.is_file():
+        pytest.skip("还没算过股债性价比 3.0")
+    z = pd.read_parquet(p)
+    v = vals["MS-30-01"]
+    assert np.array_equal(v.reindex(z.index).to_numpy(), z["q"].to_numpy(), equal_nan=True)
+    assert v.loc[: "2015-01-04"].isna().all() and v.index[v.notna()][0] == pd.Timestamp("2015-01-05")
+    assert np.allclose(z["dy"], 100 * z["cash"] / z["cap"], equal_nan=True)
+    E_ = z["dy"] * (1 + 0.1 * z["dloan"])
+    w = 0.4 + 0.2 * z["fx_rank"]
+    B = (1 - w) * z["cn10"] + w * z["us10"]
+    assert np.allclose(E_ - B, z["spread"], atol=1e-9, equal_nan=True)
+
+    def place(x: np.ndarray) -> float:                      # 最后一个数从小到大排第几（同名次取平均）÷ 总数
+        return ((x < x[-1]).sum() + ((x == x[-1]).sum() + 1) / 2) / len(x)
+    s, f, n = z["spread"].to_numpy(), z["fx_ema"].to_numpy(), len(z)
+    for i in (1200, n // 2, n - 300, n - 1):
+        assert z["q"].iloc[i] == pytest.approx(place(s[i - 999: i + 1]), abs=1e-12), i
+        assert z["fx_rank"].iloc[i] == pytest.approx(place(f[i - 249: i + 1]), abs=1e-12), i
+    # 贷款：次月 15 日起用上个月的；报告晚出时最多再往前一个月
+    m = pd.PeriodIndex(z["loan_month"], freq="M")
+    want = pd.PeriodIndex([d.to_period("M") - (1 if d.day >= 15 else 2) for d in z.index], freq="M")
+    late = np.array([(a - b).n for a, b in zip(want, m)])
+    assert ((late == 0) | (late == 1)).all() and (late[:-40] == 0).all()
+    assert (z["us_date"].dropna() <= z.index[z["us_date"].notna()]).all()
 
 
 @needs_lib

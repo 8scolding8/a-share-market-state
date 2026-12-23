@@ -10,6 +10,7 @@ import pandas as pd
 from ..data import Data
 from ..pct import rolling_pct
 from . import catalog as C
+from . import erp3 as E3
 from . import evidence as E
 from . import user_files as U
 from .compute import END, compute_lib
@@ -64,7 +65,7 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
     der = data.root / "derived"
     der.mkdir(exist_ok=True)
     vp = der / "lib_values.parquet"
-    inc = None
+    inc, redo_boot = None, False
     if incremental and vp.exists() and (der / "lib_meta.json").exists():
         stored = pd.read_parquet(vp)
         t0, r0 = incr.window(stored.index)
@@ -77,6 +78,12 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
                 full = pd.concat([stored.loc[stored.index < r0, list(deps)], new.loc[tail, list(deps)]])
                 new.loc[tail, code] = fn(full).reindex(new.index[tail]).to_numpy()
         va, inc = incr.splice(stored, new, r0)
+        # 股债性价比每次都整段算好了（erp3.py），整列换掉，不只换最近一段；早先的值变了（换算法、贷款余额更正）时两端分档检验也重做
+        whole = E3.series(extra)
+        if whole is not None and E3.CODE in va:
+            was = va[E3.CODE].copy()
+            va[E3.CODE] = whole.reindex(va.index)
+            redo_boot = not np.allclose(was, va[E3.CODE], rtol=0, atol=.02, equal_nan=True)
         old_info = json.loads((der / "lib_meta.json").read_text(encoding="utf-8")).get("info", {})
         for k in ("panel_start", "cal_start"):     # 窗口起点不是面板起点
             if k in old_info:
@@ -96,7 +103,7 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
         prev = None
     prev_boot = (prev["meta"].get("boot_asof") or prev["meta"].get("asof")) if prev else None
     mode = boot or ("auto" if inc is not None else "always")
-    do_boot = mode == "always" or prev is None or (mode == "auto" and (cal[-1] - pd.Timestamp(prev_boot)).days >= BOOT_DAYS)
+    do_boot = mode == "always" or prev is None or (redo_boot and mode == "auto") or (mode == "auto" and (cal[-1] - pd.Timestamp(prev_boot)).days >= BOOT_DAYS)
     log("历史证据 …" + ("" if do_boot else f"（两端分档 bootstrap 沿用 {prev_boot} 的结果）"))
     ev = E.evaluate(vals, pct, codes, {"WA": va["WA"], "EW": va["EW"]}, log, boot=do_boot, prev=prev)
     js = E.to_json(ev, cal[-1], None if do_boot else prev_boot)
@@ -112,11 +119,17 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
         s = vals[k].dropna()
         cover[k] = {"first": str(s.index[0].date()) if len(s) else None, "last": str(s.index[-1].date()) if len(s) else None,
                     "n": int(len(s))}
+    chk = E3.compare(E3.series(extra), U.xz_erp3(extra))
+    if chk:
+        info["erp3_check"] = chk
     meta = {"asof": str(cal[-1].date()), "cal_start": str(cal[0].date()), "n_days": len(cal), "codes": codes,
             "pending": sorted(pending), "cover": cover, "info": info, "method": E.METHOD}
     if inc is not None:
         (der / "lib_incremental.json").write_text(json.dumps(inc, ensure_ascii=False, default=_jd, indent=1), encoding="utf-8")
     va.to_parquet(der / "lib_values.parquet")
+    parts = E3.load(extra)
+    if parts is not None:                      # 股债性价比的全部分项，详情页「怎么算出来的」用
+        parts.loc[: cal[-1]].to_parquet(der / "lib_erp3.parquet")
     pct.to_parquet(der / "lib_pct.parquet")
     (der / "lib_eval.json").write_text(json.dumps(js, ensure_ascii=False, default=_jd), encoding="utf-8")
     (der / "lib_meta.json").write_text(json.dumps(meta, ensure_ascii=False, default=_jd, indent=1), encoding="utf-8")

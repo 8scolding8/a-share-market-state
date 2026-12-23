@@ -3,6 +3,7 @@
   python -m mstate run  --data ~/data/a-share-market-state   计算指标 → 状态 → 评估 → 生成网站（docs/）
   python -m mstate run  --data ... --reuse                   沿用上次的指标，只重跑状态机、评估和网站
   python -m mstate site --data ~/data/a-share-market-state   只用上次的计算结果重新生成网站
+  python -m mstate erp3 --extra <qe>/data --raw ... --supp ...  算股债性价比 3.0（MS-30-01 用，写 <extra>/erp3/）
   python -m mstate lib  --data ... --extra <qe>/data          按 P0-1 最终版算三级指标库（写 derived/lib_*）
   python -m mstate collect --raw <qe>/data/p2-raw/tushare --log <日志目录>   增量采集原始层（tushare）
   python -m mstate build --raw <qe>/data/p2-raw/tushare --out <工作数据目录> --supp <补充来源>   原始层 → 工作数据
@@ -142,6 +143,11 @@ def cmd_lib(a):
     run_lib(a.data, a.extra, _log, a.workers, a.skip_lppl, incremental=a.incremental, boot=a.boot)
 
 
+def cmd_erp3(a):
+    from .lib.erp3 import build
+    build(Path(a.extra), Path(a.supp), Path(a.raw), a.end, a.full, _log)
+
+
 def cmd_collect(a):
     from .collect.runner import main as collect_main
     return collect_main(a)
@@ -193,8 +199,14 @@ def main(argv=None):
     bd.add_argument("--supp", help="补充来源目录（含 series/、bars/；tushare 没有的序列和日线从这里原样复制）")
     bd.add_argument("--end", help="截止日 YYYYMMDD（默认原始层日线最后一天）")
     bd.add_argument("--full", action="store_true", help="宽表整段重建（默认只重建最后 40 个交易日）")
+    e3 = sub.add_parser("erp3", help="股债性价比 3.0（MS-30-01）：由个股数据、国债、汇率、贷款余额算出全部分项")
+    e3.add_argument("--extra", required=True, help="数据根目录（读写下面的 erp3/）")
+    e3.add_argument("--raw", required=True, help="原始层 tushare 目录（qe/data/p2-raw/tushare）")
+    e3.add_argument("--supp", required=True, help="补充来源目录（取 series/cn_bond_10y）")
+    e3.add_argument("--end", help="截止日（默认每日指标最后一天）")
+    e3.add_argument("--full", action="store_true", help="股票端从 2009 年起整段重算（默认只重算最近一段，约两年）")
     a = ap.parse_args(argv)
-    rc = {"run": cmd_run, "site": cmd_site, "lib": cmd_lib, "collect": cmd_collect, "build": cmd_build}[a.cmd](a)
+    rc = {"run": cmd_run, "site": cmd_site, "lib": cmd_lib, "collect": cmd_collect, "build": cmd_build, "erp3": cmd_erp3}[a.cmd](a)
     return rc or 0
 
 

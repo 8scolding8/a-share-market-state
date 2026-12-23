@@ -31,7 +31,7 @@ from .settings import Settings
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LIMIT = 2 * 3600        # 采集、计算每一步最多跑这么久（正常分别是几分钟、十几分钟，整段重算约 40 分钟）
-SMALL = ("a-share-market-state/series", "a-share-market-state/bars", "lib-extra", "iv-ts")     # 跑之前整份备份的小目录
+SMALL = ("a-share-market-state/series", "a-share-market-state/bars", "lib-extra", "iv-ts", "erp3")     # 跑之前整份备份的小目录
 
 
 class Wait(Exception):

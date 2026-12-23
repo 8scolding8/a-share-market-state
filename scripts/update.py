@@ -3,11 +3,13 @@
 顺序（任一步失败就停，后面不跑）：
   1. collect  tushare 原始层增量采集 + 完整性校验（ashare-timing-collect）；校验不通过退出码 2，停下
   2. supp     tushare 没有的补充来源（中证全指 PE、中证全指股息率、10 年国债），scripts/fetch_supp.py；--skip-supp 跳过
-  3. iv       期权 IV：iFinD 文件以后的日子用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
-  4. build    原始层 → 工作数据（默认只重建最后 40 个交易日）
-  5. libextra 指标库要的、tushare 没有的公开数据（scripts/fetch_lib.py：12-16 起只剩中证风格指数；--skip-libextra 跳过）
-  6. lib      三级指标库（默认 --incremental；bootstrap 距上次超过 7 天才做）
-  7. run      方案 v3.1 状态、评估、网站（默认 --incremental）
+  3. erp3     股债性价比 3.0（MS-30-01，用户 12-23 给的公式）：先取 tushare 没有的三样（scripts/fetch_erp3.py：美元兑人民币、
+              中长期贷款余额、H 股和 B 股股本；--skip-supp 时不取），再算（python -m mstate erp3）；取数单项失败不停，沿用旧数
+  4. iv       期权 IV：iFinD 文件以后的日子用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
+  5. build    原始层 → 工作数据（默认只重建最后 40 个交易日）
+  6. libextra 指标库要的、tushare 没有的公开数据（scripts/fetch_lib.py：12-16 起只剩中证风格指数；--skip-libextra 跳过）
+  7. lib      三级指标库（默认 --incremental；bootstrap 距上次超过 7 天才做）
+  8. run      方案 v3.1 状态、评估、网站（默认 --incremental）
 --full：build、lib、run 都整段重算（每周一次兜底；改了公式、参数、数据源时必须用）。
 
 目录默认由环境变量 ASHARE_DATA_DIR（qe/data）推出，也可逐个指定：
@@ -99,6 +101,20 @@ def _step(name: str, cmd: list[str], logdir: Path, env: dict, rec: list) -> int:
     return p.returncode
 
 
+def _failed_jobs(log: Path) -> list[str]:
+    """采集脚本每个任务打印一行「JOB <名字> <json>」：没成功的有哪些。"""
+    bad = []
+    for ln in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if ln.startswith("JOB "):
+            _, name, js = ln.split(" ", 2)
+            try:
+                if not json.loads(js).get("ok"):
+                    bad.append(name)
+            except ValueError:
+                bad.append(name)
+    return bad
+
+
 def _last_full(data: Path) -> str | None:
     p = data / "derived" / "update_log.jsonl"
     if not p.is_file():
@@ -166,18 +182,26 @@ def main() -> int:
         cut = f"{end[:4]}-{end[4:6]}-{end[6:]}"
         if _step("supp", py + ["-I", str(REPO / "scripts" / "fetch_supp.py"), "--supp", str(supp), "--end", cut], logdir, env, rec) != 0:
             return _finish(logdir, data, rec, t0, a.full, False, "补充来源采集失败（看 supp.log）")
-        bad = []
-        for ln in (logdir / "supp.log").read_text(encoding="utf-8", errors="replace").splitlines():
-            if ln.startswith("JOB "):
-                _, name, js = ln.split(" ", 2)
-                try:
-                    if not json.loads(js).get("ok"):
-                        bad.append(name)
-                except ValueError:
-                    bad.append(name)
+        bad = _failed_jobs(logdir / "supp.log")
         if bad:   # 单个任务失败 fetch_supp.py 不改退出码；这里不停，只记下来，对应序列停在旧日子
             print("提醒：补充来源有任务失败：" + "、".join(bad) + "（看 supp.log）", flush=True)
             rec[-1]["failed_jobs"] = bad
+
+    # 股债性价比 3.0：没有初始数据（erp3/credit.parquet）的机器上跳过，MS-30-01 不出值
+    if (extra / "erp3" / "credit.parquet").is_file():
+        if not a.skip_supp:
+            cmd = py + ["-I", str(REPO / "scripts" / "fetch_erp3.py"), "--extra", str(extra), "--src", str(raw / "tushare"), "--end", cut]
+            rc = _step("erp3_fetch", cmd, logdir, env, rec)
+            bad = _failed_jobs(logdir / "erp3_fetch.log") or (["股债性价比的补充数据"] if rc else [])
+            if bad:
+                print("提醒：股债性价比的补充数据有任务失败，沿用旧数：" + "、".join(bad) + "（看 erp3_fetch.log）", flush=True)
+                rec[-1]["failed_jobs"] = bad
+        cmd = py + ["-m", "mstate", "erp3", "--extra", str(extra), "--raw", str(raw / "tushare"), "--supp", str(supp)]
+        if end:
+            cmd += ["--end", f"{end[:4]}-{end[4:6]}-{end[6:]}"]
+        if _step("erp3", cmd + (["--full"] if a.full else []), logdir, env, rec) != 0:      # 不拖累别的指标：这一项停在上次算到的日子
+            print("提醒：股债性价比没算出来，停在上次算到的日子（看 erp3.log）", flush=True)
+            rec[-1]["failed_jobs"] = ["股债性价比"]
 
     # 期权 IV：用户的 iFinD 文件到哪天用到哪天，之后用 tushare 期权收盘价反推（用户 12-14 定；只读原始层，不联网）
     if (extra / "iv-user" / "user_contracts.parquet").is_file():
