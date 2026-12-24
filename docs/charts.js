@@ -429,7 +429,7 @@
       }
       // 指数线按温度档上色时，白线的数据大多是空的，线尾名字会落到别处：不写（看图例）
       if (sel.temp.o) wa.endLabel = { show: false };
-      if (sel.erp.o) series.push(line("erp", cfg.erpName || "股债性价比", 0, 1, S.erp, { color: C.lineB, width: e - s > 1300 ? 1.1 : 1.5 }));
+      if (sel.erp.o) series.push(line("erp", cfg.erpName || "股债性价比", 0, 1, S.erp, { color: C.lineB, width: erpW(s, e) }));
       if (sel.evt.o) {
         // 触发点标在指数线上（用户 12-10）：恐慌 ▲ 在线下、尖朝上指着低点（荧光黄 --ev-pan），过热 ▼ 在线上、尖朝下指着高点（杏橙 --ev-hot，同「高温」）；
         // 放大到 14px、描一圈台面色，压在背景色和线上也看得清。形状同事件行和图例
@@ -565,13 +565,16 @@
       if (boxMode) chart.dispatchAction({ type: "takeGlobalCursor", key: "dataZoomSelect", dataZoomSelectActive: true });
       after();
     }
-    // 区间变了要跟着改的东西：纵轴上下限和刻度、等权全A 的起点、时间轴刻度、前后段分界线。
+    // 股债性价比每天起伏大：区间长时画细一点，不然糊成一片盖住指数线
+    function erpW(s, e) { return e - s > 1300 ? 1.1 : 1.5; }
+    // 区间变了要跟着改的东西：纵轴上下限和刻度、等权全A 的起点、股债性价比的线宽、时间轴刻度、前后段分界线。
     // 一次 setOption 写完，图表库只重画一遍；zoom 为真时连区间本身一起写（预设、键盘、跳转）
     function windowPatch(zoom) {
       calcTicks();
       var s = win[0], e = win[1], pa = priceAxis(s, e);
       var ser = [{ id: "wa", lineStyle: waLine(s, e), areaStyle: waArea(s, e), markLine: { data: gridLines(pa).concat(splitLine()) } }];
       if (sel.ew.o) { var fe = feed(ewData(s)); ser.push({ id: "ew", data: fe.data, sampling: fe.sampling }); }
+      if (sel.erp.o) ser.push({ id: "erp", lineStyle: { width: erpW(s, e) }, emphasis: { lineStyle: { width: erpW(s, e) } } });
       var o = { series: ser, title: [mainTitle()], yAxis: [{ id: "y0", min: pa.min, max: pa.max, axisLabel: { customValues: pa.ticks } }],
         xAxis: G.P.map(function (p, gi) { return xAxis(gi, gi === G.P.length - 1); }) };
       if (zoom) o.dataZoom = [{ id: "dzi", startValue: s, endValue: e }].concat(F.zoom ? [{ id: "dzs", startValue: s, endValue: e }] : []);

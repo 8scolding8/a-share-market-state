@@ -1,6 +1,6 @@
 /* A股全市场状态 · 研究工作台（第三版 2026-12-23：深色冰蓝 + 荧光黄，配色用户 12-08 定）。令牌与规则说明见仓库根目录 DESIGN.md。
    一句话：实心写事实，空心写还没确认；其余安静，黄色只出现在需要注意的地方。
-   一个颜色一个意思：冰蓝 = 可点、已选、正在看的那天；荧光黄 = 需要注意；杏橙 = 高温、过热；灰蓝 = 低温；红绿只给收益涨跌。
+   一个颜色一个意思：冰蓝 = 可点、已选、正在看的那天；荧光黄 = 需要注意；杏橙 = 高温、过热；蓝紫 = 低温；红绿只给收益涨跌。
    趋势档用同一种蓝灰的亮 / 中 / 暗，旁边必有 ▲▬▼。没有卡片框：分区只用一道横线和留白。
    规则：字号、间距、圆角、颜色、动效一律取下面的令牌，组件里不写原始值（图形的几何尺寸除外）。 */
 /* 字体都是 SIL OFL 1.1，同源加载，子集由 scripts/site_fonts.py 生成，协议见 vendor/fonts/LICENSE-*.txt。
@@ -33,9 +33,9 @@
   --l1-1: #4f9fb5; --l1-2: #8b80c9; --l1-3: #4fa593; --l1-4: #6f8fd6; --l1-5: #7fb6d6;
   --l1-6: #a98cc9; --l1-7: #c98a5a; --l1-8: #b5708c; --l1-9: #c79bd0;
   /* 趋势档：0 下行 / 1 走平 / 2 上行。同一种蓝灰，越往上越亮；形状 ▲▬▼ 一定在旁边 */
-  /* 走势图的三条线：中证全指白、等权全A 金黄、股债性价比亮蓝。两两色差 ≥ 20（OKLab×100），压在上行块上 ≥ 4.7 : 1。
-     等权常和蓝的趋势档背景一起看，股债常和黄的超跌底色一起看，所以一黄一蓝这样分，不要对调 */
-  --c-wa: #ffffff; --c-ew: #ffcf33; --c-erp: #56c5ff; --line-b: var(--c-erp);
+  /* 走势图的三条线：中证全指白、等权全A 金黄、股债性价比翠绿。两两色差 ≥ 20（OKLab×100），翠绿压在上行块上 ≥ 6 : 1。
+     翠绿是用户 12-24 在图上选的，只给股债性价比：蓝会和低温、趋势档混。红绿色弱时翠绿和金黄接近，靠等权的虚线分 */
+  --c-wa: #ffffff; --c-ew: #ffcf33; --c-erp: #2ff58a; --line-b: var(--c-erp);
   --t0: #45647a; --t1: #6d93ab; --t2: #b5d8ec;
   --r0: #1f4a73; --r1: #84909b; --r2: #6fcbff;      /* 走势图底的细带、日历格：深蓝 / 灰 / 亮蓝。--t0..2 只留给别处的条和点 */
   --tb0: #0b1f2f; --tb1: #2d3843; --tb2: #1a4a76;   /* 走势图背景块：近黑的深蓝 / 灰 / 亮一档的蓝，靠色相和明暗一起分，不再是同一种蓝灰 */
@@ -815,7 +815,7 @@ svg.tl { width: 100%; min-width: 760px; height: auto; display: block; touch-acti
 #timeline .disc[open] > summary { border-bottom: 0; }
 #timeline .disc > :not(summary) { margin: 0 0 var(--sp-4); }
 
-/* 02 年历：一年一行，一天一格。格子的高矮和深浅 = 趋势档，上沿杏橙 = 高温，下沿灰蓝 = 低温，最上面的白线 = ③ / ⑨ 经确认 */
+/* 02 年历：一年一行，一天一格。格子的高矮和深浅 = 趋势档，上沿杏橙 = 高温，下沿蓝紫 = 低温，最上面的白线 = ③ / ⑨ 经确认 */
 .yc { border-top: 1px solid var(--line-2); margin: var(--sp-5) 0 var(--sp-6); padding-top: var(--sp-4); }
 .yc-df { position: absolute; }
 .yc-hd { position: sticky; top: var(--top); z-index: var(--z-raise); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-0) var(--sp-3); padding: var(--sp-1) 0; background: var(--bg); }   /* 往下看旧年份时，读数行一直在 */
@@ -2505,7 +2505,7 @@ html:not(.js) .lq-sort { display: none; }
   @page { size: A4 portrait; margin: 9mm 10mm; }
   :root { --bg: #ffffff; --surface: #ffffff; --sunken: #f1f5f8; --plot: #f4f8fa; --raised: #ffffff; --line: #d5dee5; --line-2: #a9b8c4; --track: #e3eaef;
     --ink: #0b1a24; --ink-2: #3d5262; --ink-3: #5a6f7f; --main: #0b5f8f; --hot: #8a6d00; --hot-ink: #ffffff; --warn: #c9a400; --band: #8296a5;
-    --t0: #b9c6cf; --t1: #7d95a6; --t2: #3f5c70; --tb0: #f4f8fa; --tb1: #e2ebf1; --tb2: #c5d9e5; --r0: #b9c6cf; --r1: #7d95a6; --r2: #3f5c70; --c-wa: #0b1a24; --c-ew: #9a7400; --c-erp: #2f7fb0; --m0: #3f77a3; --m1: #8b9aa6; --m2: #b8641c; --heat: #b8641c; --cold: #3f77a3;
+    --t0: #b9c6cf; --t1: #7d95a6; --t2: #3f5c70; --tb0: #f4f8fa; --tb1: #e2ebf1; --tb2: #c5d9e5; --r0: #b9c6cf; --r1: #7d95a6; --r2: #3f5c70; --c-wa: #0b1a24; --c-ew: #9a7400; --c-erp: #0b7a45; --m0: #3f77a3; --m1: #8b9aa6; --m2: #b8641c; --heat: #b8641c; --cold: #3f77a3;
     --d1: #eaf2f7; --d2: #d8e7f0; --d3: #c3dae8; --d4: #a9cadd; --d5: #8bb7cf; --up: #b3261e; --dn: #1a7a50; color-scheme: light; }
   html, body { background: var(--bg); }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
