@@ -323,6 +323,15 @@
     function gridLines(pa) {
       return pa.ticks.map(function (t) { return { yAxis: t, lineStyle: { color: C.line, type: "solid", width: 1 }, label: { show: false } }; });
     }
+    // 图表库抽稀（lttb）时遇到没有数据的日子会取错点，画出一条横穿全图的斜线（12-23 查出：股债性价比 2015 年才有、超跌分级页 2007 年以前没有温度分）。
+    // 两头没有数据的日子不给它，每个点带上自己是第几天；中间有缺口的这条线不抽稀
+    function feed(a) {
+      var i = 0, j = a.length - 1, no = function (v) { return v == null || v !== v; }, out = [], q;
+      while (i <= j && no(a[i])) i++;
+      while (j >= i && no(a[j])) j--;
+      for (q = i; q <= j; q++) { if (no(a[q])) return { data: a, sampling: "none" }; out.push([q, a[q]]); }
+      return { data: out.length === a.length ? a : out, sampling: "lttb" };
+    }
     function ewData(s) { var k = ewK(s); return S.ew.map(function (v) { return k && v > 0 ? Math.log(v * k) : null; }); }
     // 中证全指是图上的主线：浅色线芯加一圈冰蓝外晕，线下一块从 18% 渐隐到 0 的冰蓝面积（用户 12-08 定的荧光风格）。
     // 区间超过一年（约 260 个交易日）时外晕和面积都不画：十字线每动一下整张图都要重画，全区间时单帧已在 50 ms 上下（12-08 实测）
@@ -358,7 +367,8 @@
       var s = win[0], e = win[1], P = G.P, n = P.length;
       var tp = M.p.trend.enter, mp = M.p.temp.enter;
       var line = function (id, name, xi, yi, data, st) {
-        return { id: id, name: name, type: "line", xAxisIndex: xi, yAxisIndex: yi, data: data, symbol: "none", showSymbol: false, sampling: "lttb",
+        var f = feed(data);
+        return { id: id, name: name, type: "line", xAxisIndex: xi, yAxisIndex: yi, data: f.data, symbol: "none", showSymbol: false, sampling: f.sampling,
           animation: false, connectNulls: false, lineStyle: st, itemStyle: { color: st.color },
           emphasis: { focus: "series", lineStyle: { width: st.width } }, blur: { lineStyle: { opacity: 0.3 } } };
       };
@@ -398,6 +408,7 @@
       if (sel.temp.o) {
         var noT = WAL.map(function (v, i) { return S.ml[i] == null || (i && S.ml[i - 1] == null) ? v : null; });
         wa.data = S.ml.some(function (x) { return x == null; }) ? noT : WAL.map(function () { return null; });
+        var fw = feed(wa.data); wa.data = fw.data; wa.sampling = fw.sampling;
         [0, 1, 2].forEach(function (k) {
           var d = WAL.map(function (v, i) { return S.ml[i] === k || (i && S.ml[i - 1] === k) ? v : null; });
           var t = line("wt" + k, "温度档 · " + ["低温", "常温", "高温"][k], 0, 0, d, { color: C.m[k], width: 1.6 });
@@ -560,7 +571,7 @@
       calcTicks();
       var s = win[0], e = win[1], pa = priceAxis(s, e);
       var ser = [{ id: "wa", lineStyle: waLine(s, e), areaStyle: waArea(s, e), markLine: { data: gridLines(pa).concat(splitLine()) } }];
-      if (sel.ew.o) ser.push({ id: "ew", data: ewData(s) });
+      if (sel.ew.o) { var fe = feed(ewData(s)); ser.push({ id: "ew", data: fe.data, sampling: fe.sampling }); }
       var o = { series: ser, title: [mainTitle()], yAxis: [{ id: "y0", min: pa.min, max: pa.max, axisLabel: { customValues: pa.ticks } }],
         xAxis: G.P.map(function (p, gi) { return xAxis(gi, gi === G.P.length - 1); }) };
       if (zoom) o.dataZoom = [{ id: "dzi", startValue: s, endValue: e }].concat(F.zoom ? [{ id: "dzs", startValue: s, endValue: e }] : []);

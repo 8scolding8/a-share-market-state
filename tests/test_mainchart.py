@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,6 +27,19 @@ def test_trigger_days_mark_only_the_first_day_of_a_run():
 
 def test_runs_merge_equal_days_and_skip_missing():
     assert MC.runs(np.array([1, 1, 0, np.nan, 0, 2, 2, 2], float)) == [(0, 1, 1), (2, 2, 0), (4, 4, 0), (5, 7, 2)]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_lines_with_missing_days_never_reach_the_sampler_with_gaps():
+    """图表库抽稀遇到没有数据的日子会画出横穿全图的斜线：两头的空日子要去掉、点上带着第几天，中间有缺口就不抽稀。"""
+    js = (Path(__file__).resolve().parents[1] / "docs" / "charts.js").read_text(encoding="utf-8")
+    fn = re.search(r"    function feed\(a\) \{.*?\n    \}\n", js, re.S).group(0)
+    cases = "[[1,2,3],[null,null,5,6,null],[1,null,3],[null,null],[null,NaN,7]]"
+    got = json.loads(subprocess.run(["node", "-e", fn + "console.log(JSON.stringify(" + cases + ".map(feed)))"],
+                                    capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    assert got == [{"data": [1, 2, 3], "sampling": "lttb"}, {"data": [[2, 5], [3, 6]], "sampling": "lttb"}, {"data": [1, None, 3], "sampling": "none"},
+                   {"data": [], "sampling": "lttb"}, {"data": [[2, 7]], "sampling": "lttb"}]
+    assert js.count('sampling: "lttb"') == 1, "抽稀只能经过 feed() 打开"
 
 
 def test_controls_markup():
