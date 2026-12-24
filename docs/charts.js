@@ -151,8 +151,8 @@
     // ---- 版面：走势图（主图）在上；勾了副图的项依次往下排；最下面是区间滑块。
     // 叠加的都画在走势图里（用户 12-10：不要在下面另放色带）：趋势档、超跌分级是背景色，温度档给指数线上色
     function geom() {
-      var fb = fullBox(), nw = narrow(), av = fb ? fb.clientHeight : 0;
-      Z = !fb || nw || window.innerHeight < 560 ? 1 : window.innerWidth >= 1600 && window.innerHeight >= 800 ? 1.45 : 1.2;
+      var fb = fullBox(), V = fb ? window.msView() : null, nw = fb ? V[0] <= 700 : narrow(), av = fb ? fb.clientHeight : 0;   // 竖着拿、图横过来时按横过来的宽高算
+      Z = !fb || nw || V[1] < 560 ? 1 : V[0] >= 1600 && V[1] >= 800 ? 1.45 : 1.2;
       var L = nw ? 46 : z(58), rh = z(16);
       // 右边留白只在有东西要写时才留（线尾的名字、右轴、副图的档名）
       var need = sel.ew.o || sel.erp.o || SUBS.some(function (k) { return sel[k].s; }), R = need ? (nw ? 40 : z(76)) : (nw ? 10 : 18);
@@ -837,7 +837,7 @@
       var p = pd; pd = null;
       if (!F.pin || !p || p.id !== ev.pointerId || boxMode) return;
       if (Math.abs(ev.clientX - p.x) + Math.abs(ev.clientY - p.y) > 6) return;   // 这是拖动平移，不是点选
-      var r = box.getBoundingClientRect(), pt = [ev.clientX - r.left, ev.clientY - r.top];
+      var r = box.getBoundingClientRect(), pt = fullBox() && window.msView()[2] ? [ev.clientY - r.top, r.right - ev.clientX] : [ev.clientX - r.left, ev.clientY - r.top];   // 图转了 90 度时换成图自己的坐标
       if (!chart.containPixel({ gridIndex: G.P.map(function (q, gi) { return gi; }) }, pt)) return;
       var i = Math.round(chart.convertFromPixel({ xAxisIndex: 0 }, pt[0]));
       if (i < win[0] || i > win[1]) return;

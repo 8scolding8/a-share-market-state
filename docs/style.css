@@ -2529,7 +2529,7 @@ html:not(.js) .lq-sort { display: none; }
 .is-full .mch-bar { margin: 0; }
 .is-full #tlx-bar.tlx-bar, .is-full > .hd { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; margin: 0; }
 .is-full #tlx-bar .tlx-g1 { flex: 1 1 auto; margin: 0; order: 0; } .is-full #tlx-bar .tlx-g2 { margin: 0; order: 0; }
-@media (min-width: 701px) { .is-full #tlx-bar.tlx-bar { padding-right: 13.5rem; } .is-full #tlx-bar .tlx-g1 { flex: none; } .is-full #tlx-bar .fsb-g { position: absolute; top: var(--sp-3); right: var(--sp-5); } }   /* 退出按钮在每一页都钉在右上角 */
+.has-full:not(.full-nar) #tlx-bar.tlx-bar { padding-right: 13.5rem; } .has-full:not(.full-nar) #tlx-bar .tlx-g1 { flex: none; } .has-full:not(.full-nar) .is-full #tlx-bar .fsb-g { position: absolute; top: var(--sp-3); right: var(--rp, var(--sp-5)); }   /* 退出按钮在每一页都钉在右上角 */
 .is-full #tlx.tlx { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid.mc-grid.mc-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template: "rd rd" auto "ly ch" minmax(0, 1fr) "lg lg" auto / 0 minmax(0, 1fr); gap: var(--sp-2) 0; align-items: stretch; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mc-side.mc-side { display: contents; }
@@ -2555,20 +2555,34 @@ html:not(.js) .lq-sort { display: none; }
 .ldr-calc.is-full .ldr-cg { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 27rem) minmax(0, 1fr); align-items: stretch; }
 .ldr-calc.is-full .ldr-cg > :first-child { overflow-y: auto; } .ldr-calc.is-full .ldr-cg > :last-child { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
 .ldr-calc.is-full .ldr-lg { font-size: var(--fs-md); }
-@media (max-width: 700px) {
-  .is-full.is-full.is-full { padding: var(--sp-2) var(--sp-3); }
-  .is-full #tlx-bar .tlx-g2 { display: none; }   /* 手机上只留时间段和退出：地方给图 */
-  .is-full .mc-cu { display: none; }
-  :is(#timeline, #ovm-pane, #ovs-hist).is-full.is-side .mc-grid.mc-grid.mc-grid { grid-template: "rd" auto "ly" minmax(0, 38vh) "ch" minmax(0, 1fr) "lg" auto / minmax(0, 1fr); }
-  :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { font-size: var(--fs-xs); gap: 0 var(--sp-3); } :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg { font-size: var(--fs-xs); gap: 0 var(--sp-3); max-height: 6.4em; overflow-y: auto; }   /* 图例多时自己滚 */
-  .ldr-calc.is-full .ldr-cg { grid-template-columns: minmax(0, 1fr); } .ldr-calc.is-full .ldr-cg > :first-child { display: none; }
-}
+/* 窄屏（竖着没转的时候） */
+.full-nar .is-full.is-full.is-full { padding: var(--sp-2) var(--sp-3); }
+.full-nar .is-full #tlx-bar .tlx-g2 { display: none; }   /* 手机上只留时间段和退出：地方给图 */
+.full-nar .is-full .mc-cu { display: none; }
+.full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full.is-side .mc-grid.mc-grid.mc-grid { grid-template: "rd" auto "ly" minmax(0, 38vh) "ch" minmax(0, 1fr) "lg" auto / minmax(0, 1fr); }
+.full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { font-size: var(--fs-xs); gap: 0 var(--sp-3); }
+.full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg { font-size: var(--fs-xs); gap: 0 var(--sp-3); max-height: 6.4em; overflow-y: auto; }   /* 图例多时自己滚 */
+.full-nar .ldr-calc.is-full .ldr-cg { grid-template-columns: minmax(0, 1fr); }
+.full-nar .ldr-calc.is-full .ldr-cg > :first-child { display: none; }
 /* 手机横过来：矮，图例收起，读数只留一行 */
-@media (max-height: 520px) {
-  .ldr-calc.is-full .ldr-cg { grid-template-columns: minmax(0, 1fr); } .ldr-calc.is-full .ldr-cg > :first-child { display: none; }
-  .is-full.is-full.is-full { padding-block: var(--sp-1); gap: var(--sp-1); }
-  .is-full #tlx-bar .tlx-g2, .is-full .mc-cu, :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg, :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { display: none; }
-}
+.full-low .ldr-calc.is-full .ldr-cg { grid-template-columns: minmax(0, 1fr); }
+.full-low .ldr-calc.is-full .ldr-cg > :first-child { display: none; }
+.full-low .is-full.is-full.is-full { padding-block: var(--sp-1); gap: var(--sp-1); }
+.full-low .is-full #tlx-bar .tlx-g2, .full-low .is-full .mc-cu, .full-low :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg, .full-low :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { display: none; }
+.full-low.has-full:not(.full-nar) .is-full #tlx-bar .fsb-g { top: var(--sp-1); } .full-low .is-full .ovs-from.ovs-from { display: none; }
+/* 三级指标：区间按钮并到标题行，分项的图例并到选项行，两行都让给图 */
+.full-low .ldr-s.is-full h5 { min-height: 40px; margin-right: 18.5rem; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; } .full-low .ldr-s.is-full h5 .ldr-h4s { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.full-low .ldr-s.is-full .ldr-fs { position: absolute; top: var(--sp-1); right: var(--rp); } .full-low .ldr-s.is-full > .ldr-rg { position: absolute; top: var(--sp-1); right: calc(var(--rp) + 7rem); }
+.full-low .ldr-s.is-full .ldr-rg button { padding: 0 var(--sp-2); }
+.full-low .is-full > .hd > .st { display: none; }   /* 标题图里已经有 */
+.full-low .ldr-calc.is-full .ldr-cg > :last-child { display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-4); }
+.full-low .ldr-calc.is-full .ldr-cg > :last-child > :is(.ldr-ch, .ldr-sum) { grid-column: 1 / -1; } .full-low .ldr-calc.is-full .ldr-ch { height: 100%; }
+/* 竖着拿：整块转 90 度铺满。left: 100% 是屏幕右边，从那里往下排；刘海在转过来的左边 */
+.full-rot .is-full.is-full.is-full { inset: 0 auto auto 100%; width: 100vh; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: rotate(90deg);
+  --rp: max(var(--sp-5), env(safe-area-inset-bottom)); padding-left: max(var(--sp-5), env(safe-area-inset-top)); padding-right: var(--rp); }
+.full-rot .is-full, .full-rot .is-full * { touch-action: none; }   /* 滚动和平移都自己处理（app.js 的 dragMove、图表库） */
+.full-low:not(.full-rot) .is-full.is-full.is-full { --rp: max(var(--sp-5), env(safe-area-inset-right)); padding-left: max(var(--sp-5), env(safe-area-inset-left)); padding-right: var(--rp); }
+.tpi.is-rot { transform-origin: 0 0; rotate: 90deg; width: max-content; max-width: min(520px, calc(100vh - 24px)); max-height: calc(100vw - 24px); overflow-y: auto; }
 
 /* ------------------------------------------------------------------ 打印（第三版）：白底黑字，只印当前这一页；总览缩成一张 A4 竖版，走势图换成静态图 */
 @media print {

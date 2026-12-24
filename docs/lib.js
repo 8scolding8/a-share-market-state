@@ -843,8 +843,8 @@
   function zoomed(id, q) { var w = det.z && det.z[id]; if (w) { q.start = w[0]; q.end = w[1]; } return q; }
   // 全屏时字号、留白放大、线放粗；平时都是 1
   function sizeOf(box) {
-    var on = !!box.closest(".is-full"), w = window.innerWidth;
-    zf = !on || w <= 700 || window.innerHeight < 560 ? 1 : w >= 1600 && window.innerHeight >= 800 ? 1.45 : 1.2;
+    var on = !!box.closest(".is-full"), v = on ? window.msView() : [0, 0];
+    zf = !on || v[0] <= 700 || v[1] < 560 ? 1 : v[0] >= 1600 && v[1] >= 800 ? 1.45 : 1.2;
     return on;
   }
   var zf = 1;
