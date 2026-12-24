@@ -72,16 +72,16 @@
   // 触发点：连续几天只算第一天（同 mstate/site/mainchart.trigger_days）
   function starts(a, v) { var r = []; for (var i = 0; i < a.length; i++) if (a[i] === v && (i === 0 || a[i - 1] !== v)) r.push(i); return r; }
   // 对数刻度的整数刻度：跨度大时取 1 / 2 / 5 × 10ⁿ（在对数轴上间隔均匀）；放不下 3 个时按 200 / 500 / 1000 / 2000 / 5000 点取不超过 5 个（同超跌分级页的静态图）
-  function niceTicks(lo, hi) {
+  function niceTicks(lo, hi, mx) {
     var t125 = [], e, v, j, m = [1, 2, 5];
     for (e = Math.floor(Math.log(lo) / Math.LN10); e <= Math.ceil(Math.log(hi) / Math.LN10); e++)
       for (j = 0; j < 3; j++) { v = m[j] * Math.pow(10, e); if (v >= lo && v <= hi) t125.push(v); }
-    if (t125.length >= 3) return t125;
+    if (t125.length >= (mx > 5 ? 5 : 3)) return t125;   // 全屏时图高，刻度给密一点
     var st = [200, 500, 1000, 2000, 5000];
     for (var k = 0; k < st.length; k++) {
       var s = st[k], t = [];
       for (var v = Math.ceil(lo / s) * s; v <= Math.floor(hi); v += s) t.push(v);
-      if (t.length <= 5) return t;
+      if (t.length <= mx) return t;
     }
     return [];
   }
@@ -102,6 +102,11 @@
     var chart = mk(box), read = cfg.read, sum = cfg.sum, cellNote = cfg.cellNote, bar = cfg.bar;
     var win = [0, N - 1], pin = -1, hover = -1, cur = N - 1, hl = 0, layerHp = false, boxMode = false, G = null, zt = 0;
     var om = cfg.ovs || { nmax: 1, x: 0, ext: "" };
+    // 全屏（用户 12-24）：字号、留白、符号放大 Z 倍，线放粗；平时 Z = 1，画出来和原来一样
+    var Z = 1;
+    function z(n) { return Math.round(n * Z); }
+    function lw(n) { return Z > 1 ? n * 1.3 : n; }
+    function fullBox() { return box.closest(".is-full") ? box.closest(".mc-box") : null; }
     var WAL = S.wa.map(LOG);
     var trig = { pan: starts(S.ov, 1), hot: starts(S.ov, 2), rep: starts(S.rp, 1) };
     var tk1 = cfg.ranges || ["all", "10y", "5y", "3y", "1y", "ytd"];   // 时间段按钮（用户 12-10：今年以来、近 1 / 3 / 5 / 10 年，另可自定义起止）
@@ -146,26 +151,29 @@
     // ---- 版面：走势图（主图）在上；勾了副图的项依次往下排；最下面是区间滑块。
     // 叠加的都画在走势图里（用户 12-10：不要在下面另放色带）：趋势档、超跌分级是背景色，温度档给指数线上色
     function geom() {
-      var nw = narrow(), L = nw ? 46 : 58;
+      var fb = fullBox(), nw = narrow(), av = fb ? fb.clientHeight : 0;
+      Z = !fb || nw || window.innerHeight < 560 ? 1 : window.innerWidth >= 1600 && window.innerHeight >= 800 ? 1.45 : 1.2;
+      var L = nw ? 46 : z(58), rh = z(16);
       // 右边留白只在有东西要写时才留（线尾的名字、右轴、副图的档名）
-      var need = sel.ew.o || sel.erp.o || SUBS.some(function (k) { return sel[k].s; }), R = need ? (nw ? 40 : 76) : (nw ? 10 : 18);
-      var y = 26, h0 = nw ? 190 : cfg.wide && window.innerWidth > 1100 ? cfg.wideH || 450 : 260, P = [{ k: "main", top: y, h: h0 }], SP = [];
+      var need = sel.ew.o || sel.erp.o || SUBS.some(function (k) { return sel[k].s; }), R = need ? (nw ? 40 : z(76)) : (nw ? 10 : 18);
+      var y = z(26), h0 = nw ? 190 : cfg.wide && window.innerWidth > 1100 ? cfg.wideH || 450 : 260, P = [{ k: "main", top: y, h: h0 }], SP = [];
       y += h0;
       SUBS.forEach(function (k) {
         if (!sel[k].s) return;
         var rows = k === "evt" ? ["情绪", "事件"] : k === "cell" ? [nw ? "③ / ⑨" : "在 ③ / ⑨"].concat(hl ? ["所选格"] : []) : null;
-        y += 34;
-        var h = rows ? rows.length * 16 : (nw ? 78 : 96);
+        y += z(34);
+        var h = rows ? rows.length * rh : Math.max(nw ? 78 : z(96), Math.round(av * 0.15));
         P.push({ k: k, top: y, h: h, rows: rows });
         y += h;
       });
+      var sl = F.zoom ? z(24) : 0, tail = F.zoom ? z(26) + sl + 10 : z(30);
       // 02：整张图的高度由 cfg.fill 定（占满首屏），走势图吃掉副图剩下的；勾掉副图时走势图变高，整张图不缩
-      if (cfg.fill && !nw) {
-        var d = Math.max(240 - h0, cfg.fill() - (y + 60));
+      // 全屏时三页都这样：走势图吃掉屏幕剩下的高度；副图太多放不下时图框里可以往下滚
+      if (fb || (cfg.fill && !nw)) {
+        var d = fb ? Math.max(180 - h0, av - (y + tail)) : Math.max(240 - h0, cfg.fill() - (y + tail));
         y += d; P.forEach(function (p, i) { if (i) p.top += d; else p.h += d; });
       }
-      var sl = F.zoom ? 24 : 0, slTop = y + 26;
-      return { nw: nw, L: L, R: R, P: P, SP: SP, sl: sl, slTop: slTop, H: F.zoom ? slTop + sl + 10 : y + 30 };
+      return { nw: nw, L: L, R: R, P: P, SP: SP, sl: sl, slTop: y + z(26), rh: rh, H: y + tail };
     }
     function drawBands() {
       var dpr = window.devicePixelRatio || 1, W = box.clientWidth, H = G.H;
@@ -194,7 +202,7 @@
       var full = function (h) { return function () { return h; }; }, zero = function () { return 0; };
       var lvKey = function (i) { return S.lv[i] ? S.lv[i] : null; };
       var ovCol = function (a) { return function (k) { return alpha(C.ovc, a[k]); }; };
-      var m = G.P[0];
+      var m = G.P[0], rh = G.rh, q16 = rh / 16;
       // 走势图的背景色（用户 12-10：趋势档、超跌分级叠加时都直接画进走势图的背景，同超跌分级页）。
       // 趋势档：深蓝 / 灰 / 亮一档的蓝；超跌分级：金黄三档（同超跌分级页）。两个都勾时超跌分级盖在趋势档上面
       var lh = lane(), mh = m.h - (lh ? lh + 2 : 0);
@@ -205,23 +213,23 @@
       G.P.forEach(function (p) {
         if (p.k === "evt") {
           // 情绪：情绪极端度取自哪一侧。热合成较高画在上半行，恐慌合成较高画在下半行（用位置区分，两侧同色）
-          runs(function (i) { return S.heat[i] == null || S.panic[i] == null ? null : (S.heat[i] >= S.panic[i] ? 1 : 0); }, p.top, 16,
-            function () { return C.ink2; }, function () { return 5; }, function (k) { return k ? 2 : 9; });
+          runs(function (i) { return S.heat[i] == null || S.panic[i] == null ? null : (S.heat[i] >= S.panic[i] ? 1 : 0); }, p.top, rh,
+            function () { return C.ink2; }, function () { return 5 * q16; }, function (k) { return (k ? 2 : 9) * q16; });
         } else if (p.k === "cell") {
           // 在 ③ / ⑨ 的日子：实块 = 经确认，细条 = 未确认
-          runs(function (i) { return S.c[i] === 3 || S.c[i] === 9 ? (S.cf[i] === 1 ? 1 : 0) : null; }, p.top, 16,
-            function (k) { return k ? C.ink : C.ink3; }, function (k) { return k ? 12 : 3; });
-          if (hl) runs(function (i) { return S.c[i] === hl ? 1 : null; }, p.top + 16, 16, function () { return C.ink2; });
+          runs(function (i) { return S.c[i] === 3 || S.c[i] === 9 ? (S.cf[i] === 1 ? 1 : 0) : null; }, p.top, rh,
+            function (k) { return k ? C.ink : C.ink3; }, function (k) { return (k ? 12 : 3) * q16; });
+          if (hl) runs(function (i) { return S.c[i] === hl ? 1 : null; }, p.top + rh, rh, function () { return C.ink2; }, function () { return 12 * q16; });
           // 区间右端是截止日且截止日在 ③ / ⑨ 时，在右侧单独标出它确认与否（实心 = 经确认，空心 = 未确认）：
           // 全历史视图里一天不到半个像素，截止日前后的细条会被旁边的实块盖住
           if (e === N - 1 && (S.c[e] === 3 || S.c[e] === 9)) {
-            var mx = W - G.R + 8, my = p.top + 8;
+            var mx = W - G.R + 8, my = p.top + rh / 2;
             g.beginPath(); g.arc(mx, my, 3.5, 0, Math.PI * 2);
             if (S.cf[e] === 1) { g.fillStyle = C.ink; g.fill(); }
             else { g.lineWidth = 1.5; g.strokeStyle = C.ink; g.setLineDash([2.2, 1.6]); g.stroke(); g.setLineDash([]); }   // 虚线空心 = 未确认
             // 圈旁写确认与否（「右端圆圈为截止日」见图例）；手机右边只有 40px，写在圈下面
             var cst = S.ov[e] ? "override" : S.cf[e] === 1 ? "经确认" : "未确认";
-            g.textBaseline = "middle"; g.fillStyle = C.ink; g.font = "11px " + FONT;
+            g.textBaseline = "middle"; g.fillStyle = C.ink; g.font = z(11) + "px " + FONT;
             if (!G.nw) g.fillText(cst, mx + 8, my + 0.5);
             else if (!S.ov[e]) g.fillText(cst, W - G.R + 3, my + 16.5);
           }
@@ -238,7 +246,7 @@
           var ty = Math.round(p.top + p.h - Math.min(om.x, nm) / nm * p.h) + 0.5;
           g.strokeStyle = C.band; g.lineWidth = 1; g.setLineDash([4, 3]);
           g.beginPath(); g.moveTo(G.L, ty); g.lineTo(W - G.R, ty); g.stroke(); g.setLineDash([]);
-          g.fillStyle = C.ink2; g.font = "11px " + FONT; g.textBaseline = "middle";
+          g.fillStyle = C.ink2; g.font = z(11) + "px " + FONT; g.textBaseline = "middle";
           g.fillText("x = " + om.x, W - G.R + 6, ty);
         }
       });
@@ -274,7 +282,7 @@
     function calcTicks() {
       ticks = {};
       var s = win[0], e = win[1], span = e - s + 1, bw = (box.clientWidth - G.L - G.R) / span;
-      var gap = Math.ceil((G.nw ? 36 : 46) / bw), chosen = [], i;
+      var gap = Math.ceil((G.nw ? 36 : z(46)) / bw), chosen = [], i;
       function add(i) { for (var k = 0; k < chosen.length; k++) if (Math.abs(chosen[k] - i) < gap) return; chosen.push(i); ticks[i] = 1; }
       for (i = s; i <= e; i++) if (yStart[i] && i > 0) add(i);
       if (span <= 800) for (i = s; i <= e; i++) if (mStart[i]) add(i);
@@ -291,8 +299,8 @@
       return {
         id: "x" + gi, type: "category", gridIndex: gi, data: S.date, boundaryGap: true,
         axisLine: { lineStyle: { color: C.line2 } }, axisTick: { show: false },
-        axisLabel: last ? { show: true, color: C.ink3, fontSize: 11, interval: function (i) { return tickOn(i); }, formatter: tickText,
-          rich: { y: { color: C.ink2, fontWeight: 600, fontSize: 11 } } } : { show: false },
+        axisLabel: last ? { show: true, color: C.ink3, fontSize: z(11), interval: function (i) { return tickOn(i); }, formatter: tickText,
+          rich: { y: { color: C.ink2, fontWeight: 600, fontSize: z(11) } } } : { show: false },
         splitLine: { show: true, interval: function (i) { return yStart[i] && i > 0; }, lineStyle: { color: C.line } },
         axisPointer: { label: { show: !!last } }
       };
@@ -302,7 +310,7 @@
     if (F.split) for (var si = 0; si < N; si++) if (S.date[si] >= M.p.split) { splitIdx = si; break; }
     function splitLine() {
       return splitIdx > 0 && splitIdx >= win[0] && splitIdx <= win[1] ? [{ xAxis: splitIdx, lineStyle: { color: C.ink3, type: [6, 4], width: 1 },
-        label: { show: true, formatter: "前段 | 后段", position: "end", distance: 3, color: C.ink2, fontSize: 11, fontFamily: FONT } }] : [];
+        label: { show: true, formatter: "前段 | 后段", position: "end", distance: 3, color: C.ink2, fontSize: z(11), fontFamily: FONT } }] : [];
     }
     // 走势图的纵轴：对数刻度，按区间内（含勾上的等权全A）的高低定上下限和整数刻度
     function ewK(s) {
@@ -318,7 +326,7 @@
       if (!(lo < hi)) { lo = lo > 0 && lo < Infinity ? lo : 1000; hi = lo * 1.2; lo /= 1.2; }
       lo *= 0.97; hi *= 1.03;
       var a = Math.log(lo), b = Math.log(hi), lh = lane();
-      return { min: lh ? a - (b - a) * (lh + 4) / (G.P[0].h - lh - 4) : a, max: b, ticks: niceTicks(lo, hi).map(Math.log) };   // 图底有细带时线往上让
+      return { min: lh ? a - (b - a) * (lh + 4) / (G.P[0].h - lh - 4) : a, max: b, ticks: niceTicks(lo, hi, Z > 1 ? 9 : 5).map(Math.log) };   // 图底有细带时线往上让
     }
     function gridLines(pa) {
       return pa.ticks.map(function (t) { return { yAxis: t, lineStyle: { color: C.line, type: "solid", width: 1 }, label: { show: false } }; });
@@ -337,7 +345,7 @@
     // 区间超过一年（约 260 个交易日）时外晕和面积都不画：十字线每动一下整张图都要重画，全区间时单帧已在 50 ms 上下（12-08 实测）
     function waLine(s, e) {
       var on = e - s <= 260;
-      return { color: C.wa, width: on ? 2 : 1.6, shadowBlur: on ? 8 : 0, shadowColor: on ? alpha(C.main, 0.6) : "transparent" };
+      return { color: C.wa, width: lw(on ? 2 : 1.6), shadowBlur: on ? 8 : 0, shadowColor: on ? alpha(C.main, 0.6) : "transparent" };
     }
     function waArea(s, e) {   // 透明度 0 时图表库整块跳过不画
       return { origin: "start", opacity: e - s <= 260 && !sel.trend.o && !sel.ovs.o ? 1 : 0,
@@ -352,15 +360,15 @@
       return [zone(mp.high, 1, "高温", C.m[2], tint ? pct("--op-hi") : 0), zone(mp.low, mp.high, "常温"), zone(0, mp.low, "低温", C.zlc, tint ? pct("--op-lo") : 0)];
     }
     function title(t, u, y) {
-      return { text: "{t|" + t + "}" + (u ? "{u|  " + u + "}" : ""), left: G.L, top: y - 21, padding: 0,
-        textStyle: { rich: { t: { color: C.ink, fontWeight: 600, fontSize: 12, fontFamily: FONT }, u: { color: C.ink3, fontSize: 12, fontFamily: FONT } } } };
+      return { text: "{t|" + t + "}" + (u ? "{u|  " + u + "}" : ""), left: G.L, top: y - z(21), padding: 0,
+        textStyle: { rich: { t: { color: C.ink, fontWeight: 600, fontSize: z(12), fontFamily: FONT }, u: { color: C.ink3, fontSize: z(12), fontFamily: FONT } } } };
     }
     function mainTitle() {
       var u = lane() ? "图底细带 = 每天的趋势档" : "";
       if (!G.nw) u = ["对数刻度", u, sel.temp.o ? "线色 = 温度档" : "", sel.erp.o ? "右轴 " + (cfg.erpName || "股债性价比") : ""].filter(Boolean).join(" · ");
       return title(cfg.title0 || "中证全指", u, G.P[0].top);
     }
-    var TEMP_LINE = { color: C.ink, width: 1.3 }, TEMP_DIM = { color: C.ink3, width: 1 };
+    function tempLine() { return layerHp ? { color: C.ink3, width: lw(1) } : { color: C.ink, width: lw(1.3) }; }
     function option() {
       G = geom();
       calcTicks();
@@ -375,14 +383,14 @@
       var ml = function (extra) { return { silent: true, symbol: "none", animation: false, label: { show: false }, data: extra }; };
       var bl = function (v) { return { yAxis: v, lineStyle: { color: C.band, type: [3, 3], width: 1 } }; };
       var ma = function (zs) { return { silent: true, animation: false, data: zs,
-        label: { show: true, position: "right", distance: 6, color: C.ink3, fontSize: 11, fontFamily: FONT } }; };
+        label: { show: true, position: "right", distance: 6, color: C.ink3, fontSize: z(11), fontFamily: FONT } }; };
       var yv = function (gi, min, max, tks, f) {
         return { id: "y" + (gi + 1), type: "value", gridIndex: gi, min: min, max: max, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-          axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, customValues: tks, formatter: f } };
+          axisLabel: { color: C.ink3, fontSize: z(11), fontFamily: FONT, customValues: tks, formatter: f } };
       };
       var yc = function (gi, rows) {
         return { id: "y" + (gi + 1), type: "category", gridIndex: gi, data: rows, inverse: true, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-          axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, interval: 0 } };
+          axisLabel: { color: C.ink3, fontSize: z(11), fontFamily: FONT, interval: 0 } };
       };
       var num = function (sign) { return function (v) { return fmt(v, v % 1 ? 2 : 0, sign); }; };
       var pc = function (v) { return Math.round(v * 100) + "%"; };
@@ -396,9 +404,9 @@
       // ---- 走势图
       var pa = priceAxis(s, e);
       yAxes.push({ id: "y0", type: "value", gridIndex: 0, min: pa.min, max: pa.max, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-        axisLabel: { color: C.ink3, fontSize: 11, fontFamily: FONT, customValues: pa.ticks, formatter: function (v) { return fmt(Math.exp(v), 0); } } });
+        axisLabel: { color: C.ink3, fontSize: z(11), fontFamily: FONT, customValues: pa.ticks, formatter: function (v) { return fmt(Math.exp(v), 0); } } });
       yAxes.push({ id: "y1", type: "value", gridIndex: 0, position: "right", min: 0, max: 1, axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-        axisLabel: { show: sel.erp.o, color: C.ink3, fontSize: 11, fontFamily: FONT, customValues: [0, 0.5, 1], formatter: pc } });
+        axisLabel: { show: sel.erp.o, color: C.ink3, fontSize: z(11), fontFamily: FONT, customValues: [0, 0.5, 1], formatter: pc } });
       titles.push(mainTitle());
       var wa = line("wa", cfg.waName || "中证全指", 0, 0, WAL, waLine(s, e));
       wa.areaStyle = waArea(s, e);
@@ -411,7 +419,7 @@
         var fw = feed(wa.data); wa.data = fw.data; wa.sampling = fw.sampling;
         [0, 1, 2].forEach(function (k) {
           var d = WAL.map(function (v, i) { return S.ml[i] === k || (i && S.ml[i - 1] === k) ? v : null; });
-          var t = line("wt" + k, "温度档 · " + ["低温", "常温", "高温"][k], 0, 0, d, { color: C.m[k], width: 1.8 });
+          var t = line("wt" + k, "温度档 · " + ["低温", "常温", "高温"][k], 0, 0, d, { color: C.m[k], width: lw(1.8) });
           delete t.sampling;
           t.z = 3;
           tempLines.push(t);
@@ -422,9 +430,9 @@
       series.push(wa);
       tempLines.forEach(function (t) { series.push(t); });
       if (sel.ew.o) {
-        var ew = line("ew", "等权全A", 0, 0, ewData(s), { color: C.ew, width: 1.6, type: [6, 3] });
+        var ew = line("ew", "等权全A", 0, 0, ewData(s), { color: C.ew, width: lw(1.6), type: [6, 3] });
         // 两条线的名字写在右端（窄屏放不下，线型看图例）
-        [wa, ew].forEach(function (x) { x.endLabel = { show: !G.nw, formatter: "{a}", color: x.lineStyle.color, fontSize: 11, fontFamily: FONT, distance: 6 }; x.labelLayout = { moveOverlap: "shiftY" }; });
+        [wa, ew].forEach(function (x) { x.endLabel = { show: !G.nw, formatter: "{a}", color: x.lineStyle.color, fontSize: z(11), fontFamily: FONT, distance: 6 }; x.labelLayout = { moveOverlap: "shiftY" }; });
         series.push(ew);
       }
       // 指数线按温度档上色时，白线的数据大多是空的，线尾名字会落到别处：不写（看图例）
@@ -434,8 +442,8 @@
         // 触发点标在指数线上（用户 12-10）：恐慌 ▲ 在线下、尖朝上指着低点（荧光黄 --ev-pan），过热 ▼ 在线上、尖朝下指着高点（杏橙 --ev-hot，同「高温」）；
         // 放大到 14px、描一圈台面色，压在背景色和线上也看得清。形状同事件行和图例
         var tri = function (id, idx, pan) {
-          return { id: id, type: "scatter", xAxisIndex: 0, yAxisIndex: 0, silent: true, animation: false, symbol: "triangle", symbolRotate: pan ? 0 : 180, symbolSize: 14,
-            symbolOffset: [0, pan ? 13 : -13], itemStyle: { color: pan ? C.pan : C.hot, borderColor: C.bg, borderWidth: 1.5, opacity: 1 }, z: 6,
+          return { id: id, type: "scatter", xAxisIndex: 0, yAxisIndex: 0, silent: true, animation: false, symbol: "triangle", symbolRotate: pan ? 0 : 180, symbolSize: z(14),
+            symbolOffset: [0, z(pan ? 13 : -13)], itemStyle: { color: pan ? C.pan : C.hot, borderColor: C.bg, borderWidth: 1.5, opacity: 1 }, z: 6,
             data: idx.filter(function (i) { return WAL[i] != null; }).map(function (i) { return [i, WAL[i]]; }) };
         };
         series.push(tri("tp", trig.pan, true), tri("th", trig.hot, false));
@@ -447,24 +455,24 @@
         if (p.k === "trend") {
           yAxes.push(yv(gi, -1, 1, [-1, tp.down, tp.up, 1], num(true)));
           titles.push(title("趋势分", G.nw ? "" : "−1 ~ +1，±" + fmt(tp.up, 2) + " 分档", p.top));
-          var tr = line("trend", "趋势分", gi, yi, S.trend, { color: C.ink, width: 1.3 });
+          var tr = line("trend", "趋势分", gi, yi, S.trend, { color: C.ink, width: lw(1.3) });
           tr.markLine = ml([bl(tp.up), bl(tp.down)]);
           tr.markArea = ma([zone(tp.up, 1, "上行", C.t[2], pct("--op-up")), zone(tp.down, tp.up, "走平"), zone(-1, tp.down, "下行", C.t[0], pct("--op-dn"))]);
           series.push(tr);
         } else if (p.k === "temp") {
           yAxes.push(yv(gi, 0, 1, [0, mp.low, mp.high, 1], num(false)));
           titles.push(title("温度分", G.nw ? "" : "0 ~ 1，" + fmt(mp.low, 2) + " / " + fmt(mp.high, 2) + " 分档", p.top));
-          var te = line("temp", "温度分", gi, yi, S.temp, layerHp ? TEMP_DIM : TEMP_LINE);
+          var te = line("temp", "温度分", gi, yi, S.temp, tempLine());
           te.markLine = ml([bl(mp.low), bl(mp.high)]);
           te.markArea = ma(tempZones(!layerHp));
           te.markArea.label.show = !layerHp;
           series.push(te);
           if (F.layerHp) {
             // 热合成、恐慌合成（02 的「热 / 恐慌合成」按钮）：叠加时温度分的线淡下去、分档底色收起，这两条线不按 0.33 / 0.66 分档
-            var h = line("heat", "热合成", gi, yi, S.heat, { color: C.ink, width: 1.2 });
-            var pn = line("panic", "恐慌合成", gi, yi, S.panic, { color: C.ink, width: 1.2, type: [4, 3] });
+            var h = line("heat", "热合成", gi, yi, S.heat, { color: C.ink, width: lw(1.2) });
+            var pn = line("panic", "恐慌合成", gi, yi, S.panic, { color: C.ink, width: lw(1.2), type: [4, 3] });
             [h, pn].forEach(function (x) {
-              x.endLabel = { show: true, formatter: function (q) { return q.seriesName.slice(0, -2); }, color: C.ink2, fontSize: 11, fontFamily: FONT, distance: 6 };
+              x.endLabel = { show: true, formatter: function (q) { return q.seriesName.slice(0, -2); }, color: C.ink2, fontSize: z(11), fontFamily: FONT, distance: 6 };
               x.labelLayout = { moveOverlap: "shiftY" };
             });
             series.push(h, pn);
@@ -473,11 +481,11 @@
           yAxes.push(yc(gi, p.rows));
           titles.push(title("恐慌 / 过热与底部修复", G.nw ? "" : "连续几天只标第一天", p.top));
           series.push(
-            { id: "ep", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolSize: 11,
+            { id: "ep", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolSize: z(11),
               itemStyle: { color: C.pan, borderColor: C.bg, borderWidth: 1, opacity: 1 }, z: 3, data: pick(trig.pan, 1) },
-            { id: "eh", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolRotate: 180, symbolSize: 11,
+            { id: "eh", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "triangle", symbolRotate: 180, symbolSize: z(11),
               itemStyle: { color: C.hot, borderColor: C.bg, borderWidth: 1, opacity: 1 }, z: 3, data: pick(trig.hot, 1) },
-            { id: "er", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "emptyCircle", symbolSize: 7,
+            { id: "er", type: "scatter", xAxisIndex: gi, yAxisIndex: yi, silent: true, animation: false, symbol: "emptyCircle", symbolSize: z(7),
               itemStyle: { color: C.ink, borderWidth: 1.5 }, z: 3, data: pick(trig.rep, 1) });
         } else if (p.k === "cell") {
           yAxes.push(yc(gi, p.rows));
@@ -490,7 +498,7 @@
         } else if (p.k === "erp") {
           yAxes.push(yv(gi, 0, 1, [0, 0.5, 1], pc));
           titles.push(title(cfg.erpName || "股债性价比", G.nw ? "" : "0 ~ 100%，越高越偏多", p.top));
-          var r2 = line("erp2", cfg.erpName || "股债性价比", gi, yi, S.erp, { color: C.lineB, width: 1.5 });
+          var r2 = line("erp2", cfg.erpName || "股债性价比", gi, yi, S.erp, { color: C.lineB, width: lw(1.5) });
           r2.markLine = ml([bl(0.5)]);
           series.push(r2);
         }
@@ -502,7 +510,7 @@
         grid: grids, series: series, xAxis: xAxes, yAxis: yAxes,
         // 类目轴的十字线本来就落在交易日上（图表库对类目轴不做 snap），和点选用的是同一个「像素 → 第几个交易日」的换算
         tooltip: { trigger: "axis", showContent: false, axisPointer: { type: "line", animation: false, lineStyle: { color: C.main, width: 1, type: "solid" } } },
-        axisPointer: { link: [{ xAxisIndex: "all" }], label: { backgroundColor: C.raised, color: C.ink, borderColor: alpha(C.main, 0.45), borderWidth: 1, fontSize: 11, fontFamily: FONT, padding: [3, 6] } },
+        axisPointer: { link: [{ xAxisIndex: "all" }], label: { backgroundColor: C.raised, color: C.ink, borderColor: alpha(C.main, 0.45), borderWidth: 1, fontSize: z(11), fontFamily: FONT, padding: [3, 6] } },
         dataZoom: [{ id: "dzi", type: "inside", xAxisIndex: ids, startValue: s, endValue: e, minValueSpan: 20, zoomOnMouseWheel: F.zoom ? "ctrl" : false,
           moveOnMouseMove: !!F.zoom, moveOnMouseWheel: false, preventDefaultMouseMove: false, zoomLock: !F.zoom }]
       };
@@ -513,7 +521,7 @@
         selectedDataBackground: { lineStyle: { color: C.ink2, width: 0.8 }, areaStyle: { color: C.ink2, opacity: 0.2 } },
         handleStyle: { color: C.raised, borderColor: C.ink3 }, moveHandleStyle: { color: C.ink3, opacity: 0.5 },
         emphasis: { handleStyle: { borderColor: C.main }, moveHandleStyle: { color: C.main, opacity: 0.8 } },
-        textStyle: { color: C.ink2, fontSize: 11, fontFamily: FONT } });
+        textStyle: { color: C.ink2, fontSize: z(11), fontFamily: FONT } });
       return o;
     }
 
@@ -556,17 +564,20 @@
     }
 
     function build() {
+      var fb = fullBox();
+      legend();   // 先列图例：全屏时图的高度是图例、读数排完剩下的
+      if (fb) fb.style.overflow = "hidden";   // 量高度时不让旧图撑出滚动条
       var o = option();
       box.style.height = G.H + "px";
       chart.resize();
       chart.setOption(o, true);
-      legend();
+      if (fb) fb.style.overflow = "";
       drawBands();
       if (boxMode) chart.dispatchAction({ type: "takeGlobalCursor", key: "dataZoomSelect", dataZoomSelectActive: true });
       after();
     }
     // 股债性价比每天起伏大：区间长时画细一点，不然糊成一片盖住指数线
-    function erpW(s, e) { return e - s > 1300 ? 1.1 : 1.5; }
+    function erpW(s, e) { return lw(e - s > 1300 ? 1.1 : 1.5); }
     // 区间变了要跟着改的东西：纵轴上下限和刻度、等权全A 的起点、股债性价比的线宽、时间轴刻度、前后段分界线。
     // 一次 setOption 写完，图表库只重画一遍；zoom 为真时连区间本身一起写（预设、键盘、跳转）
     function windowPatch(zoom) {
@@ -850,7 +861,7 @@
         legend();
         say(layerHp ? "已在温度分副图叠加热合成（实线）和恐慌合成（虚线）" + (sel.temp.s ? "" : "；温度档的副图没勾，勾上后才看得到") : "已收起热合成和恐慌合成");
         if (sel.temp.s) soon(function () {
-          chart.setOption({ legend: { selected: { "热合成": layerHp, "恐慌合成": layerHp } }, series: [{ id: "temp", lineStyle: layerHp ? TEMP_DIM : TEMP_LINE,
+          chart.setOption({ legend: { selected: { "热合成": layerHp, "恐慌合成": layerHp } }, series: [{ id: "temp", lineStyle: tempLine(),
             markArea: { label: { show: !layerHp }, data: tempZones(!layerHp) } }] });
         });
       } else if (act === "box") setBox(!boxMode);
@@ -909,7 +920,7 @@
       win = [s0, Math.min(N - 1, s0 + sp0)];
     }
     build();
-    var api = { chart: chart, build: build, view: view, url: url,   // url：回到这一页时把地址里的区间写成图上正在看的
+    var api = { chart: chart, box: box, build: build, view: view, url: url,   // url：回到这一页时把地址里的区间写成图上正在看的
       go: function (g) {
         if (!g) return;
         if (g.cell && +g.cell >= 1 && +g.cell <= 9) setCell(+g.cell);
@@ -975,6 +986,9 @@
       MCS.forEach(function (m) { if (m.view && m.view.classList.contains("is-active")) m.build(); });
     }, 150);
   }, { passive: true });
+
+  // 进出全屏、全屏里打开勾选框：按新的大小重画（docs/app.js）
+  window.addEventListener("ms:full", function (e) { MCS.forEach(function (m) { if (e.detail.el.contains(m.box)) m.build(); }); });
 
   window.MSCharts = {
     // 进到有图的视图：视图先切过去，图随后画（新建图表是重活）

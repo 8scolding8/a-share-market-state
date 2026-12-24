@@ -16,7 +16,7 @@ from .charts import TEMP_NAME, TREND_NAME, yes
 from .fmt import E, isnan, num, pct, pp, tip
 from .icons import icon
 from .logic import Leaf, Node, Rule, gt, kleene, strict
-from .mainchart import frame as mc_frame, range_buttons as mc_ranges, static_svg as mc_static
+from .mainchart import frame as mc_frame, full_buttons as mc_full, range_buttons as mc_ranges, static_svg as mc_static
 from . import overview as OV, timeline_page as TP
 from .plane import state_plane
 from .timeline_page import readout_html
@@ -536,8 +536,8 @@ def view_overview(ctx: Ctx, asof, main: dict | None = None, oversold=None, cards
     b2 = (OV.ladder(oversold) if oversold is not None else "") + (OV.extremes(cards, lib_key, counts, asof) if cards else "")
     band2 = f'<div class="b2">{b2}</div>' if b2 else ""
     # 主图（用户 12-10）：中证全指 + 可勾选的各维指标；默认只叠加趋势档背景和恐慌 / 过热触发点（我定）。宽屏时读数、勾选、图例排在图左边一栏
-    chart = (f'<section class="b3 mc-pane" aria-labelledby="ov-main"><header class="hd"><h3 id="ov-main" class="st">中证全指</h3>{tip(E(MAIN_OPS), "主图怎么操作")}'
-             f'<div class="mch-bar ec-only" id="ovm-bar">{mc_ranges("ovm", str(o.index[0].date()), str(o.index[-1].date()))}</div>'
+    chart = (f'<section class="b3 mc-pane" id="ovm-pane" aria-labelledby="ov-main"><header class="hd"><h3 id="ov-main" class="st">中证全指</h3>{tip(E(MAIN_OPS), "主图怎么操作")}'
+             f'<div class="mch-bar ec-only" id="ovm-bar">{mc_ranges("ovm", str(o.index[0].date()), str(o.index[-1].date()))}</div>{mc_full("ovm-pane")}'
              f'<a class="lk" href="#timeline" aria-label="历史时间线">历史时间线{icon("arrow")}</a></header>'
              + mc_frame("ovm", main_keys(main), {"trend": (True, False), "evt": (True, False)}, "trend", None, readout_html(ctx),
                         mc_static(ctx), E(MAIN_OPS), side=True) + "</section>")

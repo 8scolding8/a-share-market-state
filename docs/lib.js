@@ -358,7 +358,7 @@
   [clr].concat(all("[data-clear]")).forEach(function (b) { b.addEventListener("click", clearAll); });
   // 「/」聚焦搜索框（不在输入框里、本页正显示时）
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "/" || !active() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key !== "/" || !active() || isFull() || e.ctrlKey || e.metaKey || e.altKey) return;
     var t = e.target;
     if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
     e.preventDefault();
@@ -448,6 +448,17 @@
   function plain(e) { return e.ctrlKey || e.metaKey || e.shiftKey || e.button; }   // 新标签页打开这类点击交还浏览器
 
   // ---------------------------------------------------------------- 详情：在那一行下面就地展开，同一时刻只展开一行
+  // 图表全屏（用户 12-24）：每张图所在的一段能单独铺满屏幕，全屏时标题前写上指标名。按钮由 docs/app.js 接管
+  function fullBtn(id, name) {
+    return '<span class="fsb-g ldr-fs"><button type="button" class="fsb" data-full="' + id + '">' + icon("expand") + '<span class="fsb-t">全屏</span><span class="sr">：' + name + "</span></button></span>";
+  }
+  function fullName() { return '<span class="ldr-fn fs-only">' + esc(nameOf(det.code)) + "</span>"; }
+  function rangeSeg(cls) {
+    return '<div class="seg ldr-rg' + (cls ? " " + cls : "") + '" role="group" aria-label="区间">' + [["all", "全部"], ["5y", "近 5 年"], ["1y", "近 1 年"]].map(function (x) {
+      return '<button type="button" data-range="' + x[0] + '" aria-pressed="' + (det.range === x[0]) + '">' + x[1] + "</button>";
+    }).join("") + "</div>";
+  }
+  function isFull() { return doc.classList.contains("has-full"); }
   var det = { code: null, el: null, charts: [], range: "5y", calc: "legs", ret: null, h: 0 };   // 走势图默认近 5 年，可切回全部（12-09 L13）
   function visibleCodes() { return rows().filter(match).map(function (c) { return c.getAttribute("data-code"); }); }
   function build() {
@@ -542,7 +553,7 @@
     if (det.code === code) close(true); else { push(code); open(code, { focus: true }); }
   });
   document.addEventListener("keydown", function (e) {
-    if (!det.code || !active() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!det.code || !active() || isFull() || e.ctrlKey || e.metaKey || e.altKey) return;
     var t = e.target;
     if (e.key === "Escape") { if (!overlayOpen() && !dirBox.open) { e.preventDefault(); close(true); } return; }
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -653,7 +664,7 @@
       ["读数", "利差在近 1000 个交易日里的分位", fpct(L.q, 1), 2]
     ];
     var tags = (late("us_date") ? '<span class="lb-t">美国国债暂用 ' + esc(L.us_date.slice(5)) + " 的</span>" : "") + (late("fx_date") ? '<span class="lb-t">汇率暂用 ' + esc(L.fx_date.slice(5)) + " 的</span>" : "");
-    return '<section class="ldr-s ldr-calc"><h5>怎么算出来的<span class="ldr-h4s">' + esc(L.date) + "，" + L.n + " 只股票</span>" + tags + "</h5>"
+    return '<section class="ldr-s ldr-calc" id="ldr-f3"><h5>' + fullName() + '怎么算出来的<span class="ldr-h4s">' + esc(L.date) + "，" + L.n + " 只股票</span>" + tags + fullBtn("ldr-f3", "分项走势") + "</h5>" + rangeSeg("fs-only")
       + '<div class="ldr-cg"><div><table class="tbl"><caption class="sr">股债性价比的计算步骤</caption><thead><tr><th scope="col">步骤</th><th scope="col">算式</th><th scope="col" class="num">结果</th></tr></thead><tbody>'
       + rows.map(function (r) { return "<tr" + (r[3] ? ' class="' + (r[3] === 2 ? "ans" : "sum") + '"' : "") + '><th scope="row">' + r[0] + "</th><td>" + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + "</td></tr>"; }).join("")
       + "</tbody></table>" + (c ? '<p class="ldr-sum">和兴证公布的原值比：平均差 ' + fnum(c.mean, 1) + " 个百分点，最多差 " + fnum(c.max, 1) + "（" + c.first + " ~ " + c.last + "）</p>" : "")
@@ -682,15 +693,16 @@
       if (!cur()) return;
       var c = colors(), old = E.getInstanceByDom(box);
       if (old) { det.charts = det.charts.filter(function (x) { return x !== old; }); old.dispose(); }
+      sizeOf(box);
       var ch = E.init(box, null, { renderer: "canvas" }), o = baseOpt(), col = [tk("--c-wa") || c.ink, tk("--c-ew") || tk("--line-b")], wd = +tk("--w-sub") || 1.5;   // 图的颜色单独一组令牌（--c-*），没有这组的旧版样式退回原来的两条线色；第二条粗一档，不只靠颜色分
       det.charts.push(ch);
-      o.grid = [{ left: 64, right: 16, top: 12, bottom: 28 }];
+      o.grid = [{ left: zz(64), right: 16, top: 12, bottom: zz(28) }];
       o.xAxis = [axisX(dates, 0, true)];
       o.yAxis = [axisY(0, f)];
       o.tooltip.formatter = function (ps) { var i = ps[0].dataIndex; return dates[i] + ss.map(function (s) { return "<br>" + s.name + " " + f(s.v[i]); }).join(""); };
-      o.series = ss.map(function (s, i) { return { type: "line", name: s.name, data: s.v, showSymbol: false, connectNulls: false, step: what === "loan" ? "end" : false, lineStyle: { width: i ? wd + 1 : wd, color: col[i] }, itemStyle: { color: col[i] } }; });
+      o.series = ss.map(function (s, i) { return { type: "line", name: s.name, data: s.v, showSymbol: false, connectNulls: false, step: what === "loan" ? "end" : false, lineStyle: { width: lw(i ? wd + 1 : wd), color: col[i] }, itemStyle: { color: col[i] } }; });
       if (what === "spread" || what === "loan") o.series[0].markLine = { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: c.band, type: "dashed", width: 1 }, data: [{ yAxis: 0 }] };
-      o.dataZoom = [{ type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false }];
+      o.dataZoom = [zoomed("ldr-c3", { type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false })];
       ch.setOption(o);
     }, function () {
       if (!cur()) return;
@@ -715,6 +727,7 @@
     var tok = det.tok = (det.tok || 0) + 1;
     var isCur = function () { return tok === det.tok && det.code === code; };
     disposeCharts();
+    det.z = {};
     $("ldr-t").innerHTML = '<span class="sr">' + esc(nameOf(code)) + '</span><span class="lc-c">' + esc(code) + "</span> " + esc(["data-dim", "data-l1"].map(function (a) { return c.getAttribute(a); }).concat(c.querySelector(".lc-g").textContent).join(" · "));
     $("ldr-int").textContent = "";
     paintIndex();
@@ -739,14 +752,11 @@
     var f = r.f ? r.f[key()] : null, has = r.s !== "pending" && d && d.v, res = has && d.res ? d.res[S.t][S.h] : null, L = "", M = "";
     $("ldr-int").textContent = r.s === "pending" ? "待接入：" + (meta.note || "") : r.s === "fetching" ? "补抓中：" + (meta.note || "") : interp(r, f);
     if (has) {
-      L = '<section class="ldr-s"><h5>' + (d.inv ? "净利润 ÷ 总市值与分位走势" : "读数与分位走势") + '<span class="ldr-h4s" id="ldr-ra"></span></h5>'
-        + '<div class="seg ldr-rg" role="group" aria-label="区间">'
-        + [["all", "全部"], ["5y", "近 5 年"], ["1y", "近 1 年"]].map(function (x) {
-          return '<button type="button" data-range="' + x[0] + '" aria-pressed="' + (det.range === x[0]) + '">' + x[1] + "</button>";
-        }).join("") + "</div>"
+      L = '<section class="ldr-s" id="ldr-f1"><h5>' + fullName() + (d.inv ? "净利润 ÷ 总市值与分位走势" : "读数与分位走势") + '<span class="ldr-h4s" id="ldr-ra"></span>' + fullBtn("ldr-f1", "读数与分位走势") + "</h5>"
+        + rangeSeg()
         + '<div class="ldr-ch" id="ldr-c1" aria-hidden="true"></div><p class="ldr-sum" id="ldr-s1"></p></section>';
       if (d.res && f && f[0] != null) {
-        L += '<section class="ldr-s"><h5>' + esc(IDX.targets[S.t]) + "：读数在「" + esc(r.labels[f[0]]) + "」档的日子</h5>"
+        L += '<section class="ldr-s" id="ldr-f2"><h5>' + fullName() + esc(IDX.targets[S.t]) + "：读数在「" + esc(r.labels[f[0]]) + "」档的日子" + fullBtn("ldr-f2", "同档的日子") + "</h5>" + rangeSeg("fs-only")
           + '<div class="ldr-ch ldr-ch2" id="ldr-c2" aria-hidden="true"></div><p class="ldr-sum" id="ldr-s2"></p></section>';
       }
       if (d.res) {
@@ -780,7 +790,7 @@
   }
   function tipBox() {
     var c = colors();
-    return { backgroundColor: c.raised, borderColor: alpha(c.main, 0.45), borderWidth: 1, textStyle: { color: c.ink, fontSize: 12 }, confine: true,
+    return { backgroundColor: c.raised, borderColor: alpha(c.main, 0.45), borderWidth: 1, textStyle: { color: c.ink, fontSize: zz(12) }, confine: true,
       extraCssText: "box-shadow: 0 0 12px " + alpha(c.main, 0.18) + ", 0 6px 18px " + alpha(c.bg, 0.55) + "; border-radius: 6px;" };
   }
   var ecState = 0, ecQ = [];
@@ -807,16 +817,39 @@
     return 0;
   }
   function zoomRange() {
-    var bs = det.el.querySelectorAll(".ldr-rg button");
+    var bs = det.el.querySelectorAll("[data-range]");
     [].forEach.call(bs, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-range") === det.range ? "true" : "false"); });
     if (det.code) {
       var r = IDX.rows[det.code], d = D[r.src_g][r.src];
       var f = r.f ? r.f[key()] : null;
       disposeCharts();
+      det.z = {};
       drawCharts(det.code, r, d, f);
     }
     say("区间：" + { all: "全部", "5y": "近 5 年", "1y": "近 1 年" }[det.range]);
   }
+  // 进出全屏、全屏时窗口变了：按新的大小重画，拖动缩放过的位置留着
+  function redraw() {
+    var r = det.code && IDX && IDX.rows[det.code], d = r && D[r.src_g] && D[r.src_g][r.src];
+    if (!d || !d.v || !$("ldr-c1")) return;
+    keepZoom();
+    disposeCharts();
+    drawCharts(det.code, r, d, r.f ? r.f[key()] : null);
+  }
+  function keepZoom() {
+    det.z = {};
+    det.charts.forEach(function (c) { var o = c.getOption(), q = o && o.dataZoom && o.dataZoom[0]; if (q) det.z[c.getDom().id] = [q.start, q.end]; });
+  }
+  function zoomed(id, q) { var w = det.z && det.z[id]; if (w) { q.start = w[0]; q.end = w[1]; } return q; }
+  // 全屏时字号、留白放大、线放粗；平时都是 1
+  function sizeOf(box) {
+    var on = !!box.closest(".is-full"), w = window.innerWidth;
+    zf = !on || w <= 700 || window.innerHeight < 560 ? 1 : w >= 1600 && window.innerHeight >= 800 ? 1.45 : 1.2;
+    return on;
+  }
+  var zf = 1;
+  function zz(n) { return Math.round(n * zf); }
+  function lw(n) { return zf > 1 ? n * 1.3 : n; }
   function summary(dates, v, unit, labels) {
     var lo = Infinity, hi = -Infinity, il = -1, ih = -1, last = null, id = -1;
     v.forEach(function (x, i) { if (x == null) return; if (x < lo) { lo = x; il = i; } if (x > hi) { hi = x; ih = i; } last = x; id = i; });
@@ -843,21 +876,21 @@
     // 图表库第一次加载期间又换了指标：旧指标的回调不再画（12-09 复核 B：原来会画进新指标的图框、和新图的配置合在一起）
     var tk = det.tok, cur = function () { return tk === det.tok && det.code === code; };
     withEc(function (E) { if (cur()) ecCharts(E, dates, v, vd, p, b, close, kNow, unit, labels, d, r); },
-      function () { if (cur()) svgCharts(dates, vd, p, b, close, kNow, r.kind === "value" && unit === "share"); });
+      function () { if (!cur()) return; det.el.classList.add("no-ec"); svgCharts(dates, vd, p, b, close, kNow, r.kind === "value" && unit === "share"); });
     drawCalc();
   }
   function baseOpt() {
     var c = colors();
-    return { animation: false, backgroundColor: "transparent", textStyle: { fontFamily: c.font, color: c.ink2, fontSize: 12 },
+    return { animation: false, backgroundColor: "transparent", textStyle: { fontFamily: c.font, color: c.ink2, fontSize: zz(12) },
       aria: { enabled: false }, tooltip: Object.assign({ trigger: "axis", axisPointer: { type: "line", lineStyle: { color: c.main }, link: [{ xAxisIndex: "all" }] } }, tipBox()) };
   }
   function axisX(dates, gi, show) {
     var c = colors();
     return { type: "category", data: dates, gridIndex: gi, boundaryGap: false, axisLine: { lineStyle: { color: c.line2 } }, axisTick: { show: false },
-      axisLabel: { show: show, color: c.ink3, hideOverlap: true, formatter: function (s) { return s.slice(0, 7); } }, splitLine: { show: false } };
+      axisLabel: { show: show, color: c.ink3, fontSize: zz(12), hideOverlap: true, formatter: function (s) { return s.slice(0, 7); } }, splitLine: { show: false } };
   }
   function axisY(gi, fmt, extra) {
-    var c = colors(), o = { type: "value", gridIndex: gi, scale: true, splitNumber: 3, axisLabel: { color: c.ink3, formatter: fmt },
+    var c = colors(), o = { type: "value", gridIndex: gi, scale: true, splitNumber: zf > 1 ? 6 : 3, axisLabel: { color: c.ink3, fontSize: zz(12), formatter: fmt },
       splitLine: { lineStyle: { color: c.line } }, axisLine: { show: false } };
     for (var k in extra || {}) o[k] = extra[k];
     return o;
@@ -872,12 +905,15 @@
     // 图 1：读数（上）与分位（下），十字线联动；分位档用淡灰分层
     var box1 = $("ldr-c1");
     if (box1) {
-      box1.style.height = hasP ? "300px" : "200px";
+      var on1 = sizeOf(box1), H1 = hasP ? 300 : 200;
+      box1.style.height = on1 ? "" : H1 + "px";   // 全屏时由样式撑满
+      if (on1) H1 = Math.max(box1.clientHeight, 180);
+      var h2 = on1 ? Math.max(60, Math.round(H1 * 0.27)) : 80;   // 分位那一格的高度
       var ch = E.init(box1, null, { renderer: "canvas" });
       det.charts.push(ch);
       var o = baseOpt();
       var vf = function (x) { return fmtV(unit, x, labels); };
-      o.grid = hasP ? [{ left: 64, right: 16, top: 12, height: 150 }, { left: 64, right: 16, top: 192, height: 80 }] : [{ left: 64, right: 16, top: 12, bottom: 28 }];
+      o.grid = hasP ? [{ left: zz(64), right: 16, top: 12, height: H1 - h2 - 42 - zz(28) }, { left: zz(64), right: 16, top: H1 - h2 - zz(28), height: h2 }] : [{ left: zz(64), right: 16, top: 12, bottom: zz(28) }];
       o.xAxis = hasP ? [axisX(dates, 0, false), axisX(dates, 1, true)] : [axisX(dates, 0, true)];
       var pctAx = function (x) { return Math.round(x * 100) + "%"; };
       var yf = d.inv ? function (x) { return fpct(x, 1); } : vf;
@@ -891,7 +927,7 @@
       };
       // 读数是这张图的主线：同时间线的加权全A，浅色线芯加冰蓝外晕、线下渐隐面积；分位线不加
       o.series = [{ type: "line", data: vd, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, connectNulls: false,
-        lineStyle: { width: 1.3, color: c.ink, shadowBlur: 8, shadowColor: alpha(c.main, 0.6) },
+        lineStyle: { width: lw(1.3), color: c.ink, shadowBlur: 8, shadowColor: alpha(c.main, 0.6) },
         areaStyle: { origin: "start", color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(c.main, 0.18) }, { offset: 1, color: alpha(c.main, 0) }]) },
         step: unit === "label" ? "end" : false }];
       if (d.inv) o.series[0].markLine = { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: c.ink3, type: "dashed", width: 1 }, data: [{ yAxis: 0 }] };   // 0 线以下 = 合计亏损
@@ -899,27 +935,28 @@
         var edges = [0, 0.05, 0.2, 0.4, 0.6, 0.8, 0.95, 1];
         var areas = [];
         for (var k = 0; k < 7; k++) areas.push([{ yAxis: edges[k], itemStyle: { color: k % 2 ? "transparent" : c.track } }, { yAxis: edges[k + 1] }]);
-        o.series.push({ type: "line", data: p, xAxisIndex: 1, yAxisIndex: 1, showSymbol: false, lineStyle: { width: 1.2, color: c.ink2 }, connectNulls: false,
+        o.series.push({ type: "line", data: p, xAxisIndex: 1, yAxisIndex: 1, showSymbol: false, lineStyle: { width: lw(1.2), color: c.ink2 }, connectNulls: false,
           markArea: { silent: true, data: areas }, markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: c.band, type: "dashed", width: 1 },
             data: [{ yAxis: 0.05 }, { yAxis: 0.95 }] } });
       }
-      o.dataZoom = [{ type: "inside", xAxisIndex: hasP ? [0, 1] : [0], zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false }];
+      o.dataZoom = [zoomed("ldr-c1", { type: "inside", xAxisIndex: hasP ? [0, 1] : [0], zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false })];
       ch.setOption(o);
     }
     // 图 2：标的收盘，读数在当前这一档的日子打点
     var box2 = $("ldr-c2");
     if (box2) {
+      sizeOf(box2);
       var ch2 = E.init(box2, null, { renderer: "canvas" });
       det.charts.push(ch2);
       var o2 = baseOpt();
-      o2.grid = [{ left: 64, right: 16, top: 12, bottom: 28 }];
+      o2.grid = [{ left: zz(64), right: 16, top: 12, bottom: zz(28) }];
       o2.xAxis = [axisX(dates, 0, true)];
       o2.yAxis = [axisY(0, function (x) { return Math.round(x); })];
       var pts = close.map(function (x, i) { return b[i] === kNow ? x : null; });
       o2.tooltip.formatter = function (ps) { var i = ps[0].dataIndex; return dates[i] + "<br>" + esc(IDX.targets[S.t]) + " " + fnum(close[i], 1) + (b[i] === kNow ? "<br>读数在这一档" : ""); };
-      o2.series = [{ type: "line", data: close, showSymbol: false, lineStyle: { width: 1.2, color: c.ink2 } },
-        { type: "scatter", data: pts, symbolSize: 4, itemStyle: { color: c.ink }, silent: true }];
-      o2.dataZoom = [{ type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false }];
+      o2.series = [{ type: "line", data: close, showSymbol: false, lineStyle: { width: lw(1.2), color: c.ink2 } },
+        { type: "scatter", data: pts, symbolSize: zz(4), itemStyle: { color: c.ink }, silent: true }];
+      o2.dataZoom = [zoomed("ldr-c2", { type: "inside", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false })];
       ch2.setOption(o2);
     }
   }
@@ -947,8 +984,9 @@
   var rz = 0;
   window.addEventListener("resize", function () {
     clearTimeout(rz);
-    rz = setTimeout(function () { det.charts.forEach(function (c) { c.resize(); }); }, 120);
+    rz = setTimeout(function () { if (isFull() && active()) redraw(); else det.charts.forEach(function (c) { c.resize(); }); }, 120);
   });
+  window.addEventListener("ms:full", function (e) { if (det.el && det.el.contains(e.detail.el)) redraw(); });
 
   // ---------------------------------------------------------------- 路由：#lib/编号 展开那一行；#lib-g-二级 切到按二级并跳过去；其他地址收起
   function fromHash(back) {

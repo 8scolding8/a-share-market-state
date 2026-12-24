@@ -25,7 +25,7 @@ import pandas as pd
 
 from .fmt import E, isnan, num, pct, ret_cls, table, tip
 from .icons import icon
-from .mainchart import controls as mc_controls, custom_range
+from .mainchart import controls as mc_controls, custom_range, full_buttons
 from . import oversold_page as P
 
 # 主图（12-10 用户要求，与 01、02 同一个组件）在这一页能勾的项；默认超跌分级叠加（背景）并作副图（指标个数）、股债性价比叠加（我定，与改版前画的内容对应）
@@ -574,7 +574,7 @@ def view_oversold(o, n: str, view_header, lib_codes=()) -> str:
   <p class="note ovs-src">原文、操作 = 《框架(1).xlsx》判定标准第 10–13 行 · 口径按经理 12-08 通知 · 没有接入市场状态的判断{note}</p></section>
   {P.matrix_section(o, lib_codes)}</div>
   {P.all_list(o, lib_codes)}
-  <section class="ovs-b" aria-labelledby="ovs-h-hist"><header class="hd"><h3 id="ovs-h-hist" class="st">放在历史上看</h3>{_range_bar(w, o)}
+  <section class="ovs-b" id="ovs-hist" aria-labelledby="ovs-h-hist"><header class="hd"><h3 id="ovs-h-hist" class="st">放在历史上看</h3>{_range_bar(w, o)}{full_buttons("ovs-hist")}
   <span class="hd-s ovs-from" id="ovs-from">{E(range_label(o, w))}</span></header>
   <div class="mc-grid"><div class="mc-side">{_legend(o)}
   {mc_controls("ovs-ly", keys, {"ovs": (True, True), "erp": (True, False)}, "ovs")}

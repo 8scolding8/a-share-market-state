@@ -753,12 +753,92 @@
     openGuide();
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (full || e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
     var t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     e.preventDefault();
     openGuide();
   });
+
+  // ---------------------------------------------------------------- 图表全屏（用户 12-24 要求）：data-full 是要铺满的那一块的 id。
+  // 先用样式把它铺满窗口（.is-full），再向浏览器要真正的全屏；不给（iPhone、嵌在别的页面里）就停在铺满窗口的样子，操作都一样。
+  // 块不挪地方，按钮、勾选、读数照常用；原处放一个同样高的占位，退出后页面停在原来的位置。图自己听 ms:full 按新大小重画（charts.js、lib.js）
+  var full = null;
+  function fsNow() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsLeave() { var f = document.exitFullscreen || document.webkitExitFullscreen; if (f && fsNow()) { try { var p = f.call(document); if (p && p.catch) p.catch(function () {}); } catch (e) { /* 已经退出 */ } } }
+  function fullBtn(b, on) {
+    b.querySelector(".fsb-t").textContent = on ? "退出全屏" : "全屏";
+    b.querySelector("use").setAttribute("href", on ? "#i-shrink" : "#i-expand");
+  }
+  function sideOpen(t, on) {
+    var b = t.querySelector("[data-side]");
+    t.classList.toggle("is-side", on);
+    if (b) b.setAttribute("aria-expanded", on ? "true" : "false");
+  }
+  function fullTell(t, on) { window.dispatchEvent(new CustomEvent("ms:full", { detail: { el: t, on: on } })); }
+  function openFull(t, b) {
+    if (full) closeFull();
+    closeTips();
+    var ph = document.createElement("div"), off = [], n, k;
+    ph.style.height = t.offsetHeight + "px"; ph.setAttribute("aria-hidden", "true");
+    // 背后的内容键盘和读屏都不该走到（播报区除外）
+    for (n = t; n && n !== document.body; n = n.parentNode) {
+      for (k = n.parentNode.firstElementChild; k; k = k.nextElementSibling) {
+        if (k !== n && k !== live && !k.inert && !/^(SCRIPT|STYLE)$/.test(k.tagName) && k.getAttribute("role") !== "status") { k.inert = true; off.push(k); }
+      }
+    }
+    full = { el: t, btn: b, ph: ph, off: off, y: window.scrollY, real: false };
+    t.parentNode.insertBefore(ph, t);
+    t.classList.add("is-full");
+    doc.classList.add("has-full");
+    fullBtn(b, true);
+    fullTell(t, true);
+    say("图已全屏，按 Esc 退出");
+    var me1 = full, rq = t.requestFullscreen || t.webkitRequestFullscreen;
+    if (rq) try {
+      var p = rq.call(t);
+      if (p && p.then) p.then(function () { if (full !== me1) fsLeave(); }, function () {});   // 还没进去就已经退出了
+    } catch (e) { /* 不给全屏：停在铺满窗口 */ }
+  }
+  function closeFull(moved) {   // moved：换页了，位置和焦点交给路由
+    var f = full;
+    if (!f) return;
+    full = null;
+    closeTips();
+    f.off.forEach(function (k) { k.inert = false; });
+    f.el.classList.remove("is-full");
+    sideOpen(f.el, false);
+    doc.classList.remove("has-full");
+    fullBtn(f.btn, false);
+    if (f.ph.parentNode) f.ph.parentNode.removeChild(f.ph);
+    fsLeave();
+    fullTell(f.el, false);
+    if (moved) return;
+    window.scrollTo(0, f.y);
+    f.btn.focus({ preventScroll: true });
+    say("已退出全屏");
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-full], [data-side]");
+    if (!b) return;
+    if (b.hasAttribute("data-side")) { if (full) { sideOpen(full.el, !full.el.classList.contains("is-side")); fullTell(full.el, true); } return; }
+    var t = document.getElementById(b.getAttribute("data-full"));
+    if (full && full.el === t) closeFull(); else if (t) openFull(t, b);
+  });
+  ["fullscreenchange", "webkitfullscreenchange"].forEach(function (n) {
+    document.addEventListener(n, function () {
+      if (!full) return;
+      if (fsNow() === full.el) full.real = true; else if (full.real && !fsNow()) closeFull();   // 浏览器自己退出的（Esc、F11、切走）
+    });
+  });
+  // Esc 先于页面上别的 Esc（收起指标、解除固定）；开着提示时先关提示
+  window.addEventListener("keydown", function (e) {
+    if (!full || e.key !== "Escape" || openTips().length) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    closeFull();
+  }, true);
+  window.addEventListener("hashchange", function () { closeFull(true); });
+  window.addEventListener("popstate", function () { closeFull(true); });
 
   // ---------------------------------------------------------------- 低频信号：两张单信号表按离阈值 / 按期望换次序（两种名次都写在行上，这里只挪行）；手机上先列几条，点一下看全部
   var lqTabs = Array.prototype.slice.call(document.querySelectorAll(".lq-one"));

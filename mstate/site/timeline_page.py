@@ -13,7 +13,7 @@ from ..model import CIRCLED, neutral_name
 from .charts import TEMP_NAME, TREND_NAME, timeline_svg, yes
 from .fmt import E, num, pct, ret_cls, table, tip
 from .icons import icon, trend_mark
-from .mainchart import frame, range_buttons, trigger_days
+from .mainchart import frame, full_buttons, range_buttons, trigger_days
 
 # ---------------------------------------------------------------------- 年历：一行的画法（纵向单位 = CSS 像素，横向单位 = 交易日）
 LANE = 22                                   # 一行画面的高
@@ -245,7 +245,7 @@ TLX_OPS = ('<span class="tl h-m">鼠标移到图上看每日读数，点一下�
 def _toolbar(d0: str, d1: str) -> str:
     """两组：看哪一段（时间段、起止日期）、去哪一天和怎么看。宽屏排成一行，放不下时正好两行。"""
     return f"""<div id="tlx-bar" class="tlx-bar ec-only">
-    <div class="tlx-g tlx-g1">{range_buttons("tlx", d0, d1)}</div>
+    <div class="tlx-g tlx-g1">{range_buttons("tlx", d0, d1)}{full_buttons("timeline")}</div>
     <div class="tlx-g tlx-g2">
       <div class="seg" role="group" aria-label="事件跳转">
         <button type="button" data-ev="-1">{icon("chevron", "ic flip")}上一个事件</button>

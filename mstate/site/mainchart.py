@@ -15,6 +15,7 @@ import numpy as np
 
 from .charts import TREND_NAME
 from .fmt import E, tip
+from .icons import icon
 
 # (键, 名字, 能叠加, 能做副图, 图例小样的类名)
 ITEMS = (
@@ -125,6 +126,13 @@ def static_legend() -> str:
             '<span class="lg-g"><span class="lg-k">触发点（连续几天只标第一天）</span><span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-pan" d="M1 8h8l-4-7z"/></svg>恐慌 override（线下）</span>'
             '<span class="lg"><svg class="ic" viewBox="0 0 10 10" aria-hidden="true"><path class="ev-hot" d="M1 2h8l-4 7z"/></svg>过热 override（线上）</span></span>'
             '<span class="lg-g"><span class="lg-k">走势图</span><span class="lg"><i class="ln"></i>中证全指（对数刻度）</span></span></p>')
+
+
+def full_buttons(target: str, name: str = "走势图") -> str:
+    """「全屏」按钮（用户 12-24 要求）：把 id 是 target 的那一块铺满屏幕，再点或按 Esc 退出（docs/app.js）；图表库没加载时不出现。
+    「选指标」只在全屏时出现：勾选框平时收着，把地方让给图，点了才在图旁边打开。"""
+    return (f'<span class="fsb-g ec-only"><button type="button" class="fsb fs-only" data-side aria-expanded="false">选指标</button>'
+            f'<button type="button" class="fsb" data-full="{target}">{icon("expand")}<span class="fsb-t">全屏</span><span class="sr">：{E(name)}</span></button></span>')
 
 
 def frame(pid: str, keys, on: dict, bg: str, ranges: str | None, read: str, static: str = "", help_text: str = "", side: bool = False) -> str:
