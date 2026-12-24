@@ -55,7 +55,6 @@ def trend_items(ctx: Ctx) -> list[dict]:
 
 def iv_item(ctx: Ctx) -> dict:
     """温度分的 IV 项（用户 12-09 要求接入；方案 3.1：三者可用项分位等权）。没有 IV 数据时仍标「未接入」。"""
-    from ..bridge import iv_is_substitute
     r, ir, pr = ctx.r, ctx.ir, ctx.pr
     it = dict(k="iv", name="IV 分位", rid="si-iv")
     if not uses_iv(ctx):
@@ -65,8 +64,7 @@ def iv_item(ctx: Ctx) -> dict:
     parts = [f"{IV_NAME[c]} IV {pct(ir[c], 1)} · 分位 {pct(pr[c], 1)}" for c in av]
     miss = [IV_NAME[c] for c in IV_CODES if c not in av]
     calc = f"({' + '.join(pct(pr[c], 1) for c in av)}) ÷ {len(av)} = {pct(r['iv'], 1)}" if av else "—"
-    # iFinD 文件以后接 tushare 反推（用户 12-14 定）：标签露在行上，不只写在收起的「数据来源」里（test_words 的防误读标签规则）；品种不齐也写在行上
-    raw = (f"{len(av)} 个品种" if not miss else f'{len(av)} / {len(IV_CODES)} 个品种') + ('<span class="tag-q">替代口径</span>' if iv_is_substitute(ctx.info) else "")
+    raw = f"{len(av)} 个品种" if not miss else f"{len(av)} / {len(IV_CODES)} 个品种"      # 品种不齐写在行上
     return it | dict(raw=raw, more=[
         ("来源指标", "MS-15-01 300ETF、MS-15-02 50ETF、MS-15-04 500ETF 期权隐含波动率（30日平值）"),
         ("计算", f"三者已出分位的 Pct(·, {PCT_WINDOWS['MS-15-01']} 日) 等权平均：{calc}"),

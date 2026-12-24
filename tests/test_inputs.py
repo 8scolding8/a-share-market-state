@@ -97,3 +97,49 @@ def test_listed_days():
     assert d[0, 1] == 1 and d[59, 1] == 60     # 上市当日记 1
     assert d[0, 2] < 1                         # 尚未上市
     assert (d[:, 3] < 1).all()                 # 没有上市日期的不纳入
+
+
+def test_flat_stocks_count_neither_up_nor_down(tmp_path):
+    """收盘价等于前收盘价的股票不算涨也不算跌（12-24 修：价格存成 float32，以前平盘股的收益是 ±3e-8，被算成涨或跌）；
+    价格一直不变的股票不算站上均线。价格取各种小数，两处算法（方案指标、指标库）都查。"""
+    from mstate import inputs
+    from mstate.lib import compute as lib
+
+    T, N = 130, 600
+    idx = pd.bdate_range("2021-01-04", periods=T)
+    codes = [f"60{j:04d}" for j in range(N)]
+    px = np.tile(np.round(3.01 + 0.07 * np.arange(N), 2), (T, 1))
+    px[-1, :5] += 0.01                                  # 最后一天 5 只涨一分、3 只跌一分，其余平
+    px[-1, 5:8] -= 0.01
+    pre = np.vstack([px[:1], px[:-1]])
+    wide = lambda a: pd.DataFrame(a, index=idx, columns=codes).astype("float32")
+    meta = pd.DataFrame({"board": "main", "list_date": pd.Timestamp("2010-01-04"), "delist_date": pd.NaT, "is_st_now": False, "name": "某"}, index=pd.Index(codes, name="code"))
+    meta["delist_date"] = pd.to_datetime(meta["delist_date"])
+
+    class D:
+        hist, ts, root, start = None, False, tmp_path, None
+
+        def panel(self):
+            return {"close": wide(px), "preclose": wide(pre), "amount": wide(np.full((T, N), 1e8)), "turnover": wide(np.full((T, N), 1.0))}
+
+        def meta(self):
+            return meta
+
+        def stock_wide(self, fields):
+            return {f: wide(px) for f in fields}
+
+        def fundamentals(self):
+            return None
+
+        def st_desc(self):
+            return ""
+    out, _ = inputs.stock_block(D(), log=lambda *a: None, use_fund=False)
+    last = out.iloc[-1]
+    assert last["N_U"] == N
+    assert np.isclose(out["AD"].diff().iloc[-1], (5 - 3) / N, atol=1e-12) and np.allclose(out["AD"].iloc[:-1].diff().iloc[1:], 0, atol=1e-12)
+    assert np.allclose(out["MS-05-01"].iloc[20:-1], 0) and np.isclose(last["MS-05-01"], 5 / N)
+    o = lib.stock_core(D(), tmp_path, lambda *a: None)[0] if hasattr(lib, "stock_core") else None
+    if o is not None:
+        assert np.isclose(o["MS-07-01"].iloc[-1], 5 / N) and np.isclose(o["OS-02-03"].iloc[-1], 3 / N)
+        assert (o["MS-07-01"].iloc[1:-1] == 0).all() and (o["OS-02-03"].iloc[1:-1] == 0).all()
+        assert np.isclose(o["MS-06-02"].iloc[-1], (N - 3) / N) and np.isclose(o["MS-06-05"].iloc[-1], (N - 5) / N)   # 和之前最高、最低一样高也算新高、新低（P0-1 的 ≥、≤）

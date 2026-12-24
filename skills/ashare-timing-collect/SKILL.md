@@ -87,7 +87,7 @@ metadata:
   - `scripts/fetch_lib.py`（`update.py` 的 libextra 步）12-16 起只取中证风格指数（中证全指低波动 932833 tushare 只有 2026-11-24 起）；官网当晚没给到的日子，计算时用 tushare 同一只指数的收盘补（12-22 起）。交易所期权分品种统计（持仓量 PCR 改用 tushare `opt_daily` 的 oi，当天到期的合约不计）、申万官网行业归属（改用 tushare `index_member_all`）、申万一级日报 sw_l1 12-16 起不取；申万大类风格 801271～801276 12-15 起不取（MS-35-02/11 改由申万一级拼板块，用户 12-15 定）；
   - 要给补充来源加任务时，先在 `mstate/` 里查有没有代码读它（`series_pit`、`series_raw`、`bars`），没人读的不加进每日更新。
   - 股债性价比 3.0（MS-30-01，12-23 起自己算）：美元兑人民币在岸价、中长期贷款余额、H 股和 B 股股本 tushare 都没有，由 `scripts/fetch_erp3.py` 取（`update.py` 的 erp3 步）；美国国债（`us_tycr`）和 A+H 名单（`stk_ah_comparison`）走 tushare。
-  - 期权 IV：用户的 iFinD 文件，接缝后用 tushare 期权收盘价反推（`scripts/build_iv_ts.py`，`update.py` 的 iv 步）。
+  - 期权 IV：2015 年起整段用 tushare 期权收盘价反推，历史合约条款借用户 iFinD 文件的记录（`scripts/build_iv_ts.py`，`update.py` 的 iv 步）。
 - 数据源被封、被限流时不要加大并发；baostock 6 个进程就被拉黑过（12-14 起不再用 baostock）。
 
 ## 验收

@@ -79,6 +79,9 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
     der.mkdir(exist_ok=True)
     vp = der / "lib_values.parquet"
     inc, redo_boot = None, False
+    if incremental and vp.exists() and not incr.same_rules(der / "lib_meta.json"):
+        log("历史口径改过，已存结果是旧口径的：这次整段重算")
+        incremental = False
     if incremental and vp.exists() and (der / "lib_meta.json").exists():
         stored = pd.read_parquet(vp)
         t0, r0 = incr.window(stored.index)
@@ -144,6 +147,7 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
         s = vals[k].dropna()
         cover[k] = {"first": str(s.index[0].date()) if len(s) else None, "last": str(s.index[-1].date()) if len(s) else None,
                     "n": int(len(s))}
+    info["rules"] = incr.RULES
     chk = E3.compare(E3.series(extra), U.xz_erp3(extra))
     if chk:
         info["erp3_check"] = chk

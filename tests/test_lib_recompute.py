@@ -361,7 +361,7 @@ def stock_state(vals):
     meta = meta.set_index("code").reindex(codes)
     ld, dd = pd.to_datetime(meta["list_date"]), pd.to_datetime(meta["delist_date"])
 
-    c = P["close"].to_numpy(dtype=float)
+    c = _cents(P["close"].to_numpy(dtype=float))
     prev = _cents(pd.DataFrame(c).ffill().shift(1).to_numpy())
     prev[np.isnan(c)] = np.nan
     cash = np.nan_to_num(P["cash"].to_numpy(dtype=float)) if "cash" in P else 0.0

@@ -5,7 +5,7 @@
   2. supp     tushare 没有的补充来源（中证全指 PE、中证全指股息率、10 年国债），scripts/fetch_supp.py；--skip-supp 跳过
   3. erp3     股债性价比 3.0（MS-30-01，用户 12-23 给的公式）：先取 tushare 没有的三样（scripts/fetch_erp3.py：美元兑人民币、
               中长期贷款余额、H 股和 B 股股本；--skip-supp 时不取），再算（python -m mstate erp3）；取数单项失败不停，沿用旧数
-  4. iv       期权 IV：iFinD 文件以后的日子用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
+  4. iv       期权 IV：整段用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
   5. build    原始层 → 工作数据（默认只重建最后 40 个交易日）
   6. libextra 指标库要的、tushare 没有的公开数据（scripts/fetch_lib.py：12-16 起只剩中证风格指数；--skip-libextra 跳过）
   7. lib      三级指标库（默认 --incremental；bootstrap 距上次超过 7 天才做）
@@ -203,7 +203,7 @@ def main() -> int:
             print("提醒：股债性价比没算出来，停在上次算到的日子（看 erp3.log）", flush=True)
             rec[-1]["failed_jobs"] = ["股债性价比"]
 
-    # 期权 IV：用户的 iFinD 文件到哪天用到哪天，之后用 tushare 期权收盘价反推（用户 12-14 定；只读原始层，不联网）
+    # 期权 IV：整段用 tushare 期权收盘价反推（用户 12-24 定；只读原始层，不联网；iFinD 文件只借历史合约条款）
     if (extra / "iv-user" / "user_contracts.parquet").is_file():
         cmd = py + ["-I", str(REPO / "scripts" / "build_iv_ts.py"), "--extra", str(extra), "--src", str(raw / "tushare"),
                     "--out", str(extra / "iv-ts")]

@@ -6,12 +6,11 @@
 - T：距到期自然日；到期日用数据里的合约到期日，没有时按合约月份第四个星期三推（遇节假日顺延）。
 - 近月剩余不足 7 天改用次月与第三个月；近月剩余不少于 30 天直接用近月，不插值。
 - 只用标准合约，分红调整后的非标准合约不用（调整前的日子仍按标准合约计入）。
-- 合约 IV 的来源（用户 12-08：「我直接给你IV数据文件」）：用户提供的 iFinD「期权日收盘行情」合约级日频 IV
-  （由期权收盘价反推，qe/data/iv-user/user_contracts.parquet，由作业 20261208-24 从
-  《A股ETF期权_合约级日频隐含波动率_2015-2026.csv》原样转存）。没有这份文件时退回上交所「期权风险指标」公布值（load_risk）；
-  上交所公布值已抓的部分（2015-02 至 2021-06）用来核对。
-- iFinD 文件以后的日子（用户 2026-12-14：「这 4 天用 tushare 反推」）：接 scripts/build_iv_ts.py 由 tushare 期权日线
-  收盘价反推的合约 IV（qe/data/iv-ts/ts_contracts.parquet，替代口径），只取 iFinD 最后一天以后的日子（load_ts_contracts）。
+- 合约 IV 的来源（用户 2026-12-24 定：整段用同一个来源）：2015-02-09 起全部由 tushare 上交所期权日线收盘价反推
+  （scripts/build_iv_ts.py：Black-Scholes，不计分红，r 取 Shibor 3 个月，期限按自然日 / 365）。
+  早段在 iv-ts/ts_hist.parquet（算一次存着），之后每天新增的在 iv-ts/ts_contracts.parquet。
+  tushare 合约表只有现在的条款，历史上每天的行权价、是否标准合约（ETF 除息会改）取用户 12-08 给的 iFinD 文件里记的；只借条款，不用它的 IV。
+- iFinD 文件自带的 IV（load_user_contracts）和上交所公布值（load_risk，2015-02 至 2021-06）只用来核对。
 """
 from __future__ import annotations
 
@@ -28,6 +27,7 @@ from .extra import nth_weekday, roll_to_trading
 
 CODE_RE = re.compile(r"^(\d{6})([CP])(\d{2})(\d{2})([MA])(\d+)$")
 UNDERS = ("510050", "510300", "510500")
+HIST_RULES = "2026-12-24"      # 早段反推的规则版本：改了反推办法就改它，下次自动整段重算
 
 
 def load_risk(extra: Path, unders=UNDERS) -> pd.DataFrame:
@@ -63,21 +63,28 @@ def load_user_contracts(extra: Path, unders=UNDERS) -> tuple[pd.DataFrame, dict]
     return x[["date", "under", "cp", "ym", "strike", "iv", "exp"]].reset_index(drop=True), info
 
 
-def load_ts_contracts(extra: Path, after, unders=UNDERS) -> tuple[pd.DataFrame, dict]:
-    """tushare 期权收盘价反推的合约级 IV（iv-ts/ts_contracts.parquet），只取 after（iFinD 最后一天）以后的日子；列同 load_user_contracts。"""
-    p = extra / "iv-ts" / "ts_contracts.parquet"
-    if not p.exists() or after is None:
+def load_ts_contracts(extra: Path, unders=UNDERS) -> tuple[pd.DataFrame, dict]:
+    """tushare 期权收盘价反推的合约级 IV，2015-02-09 起整段：早段 iv-ts/ts_hist.parquet + 之后的 iv-ts/ts_contracts.parquet。
+    列同 load_user_contracts。两份都没有时返回空表；只有后一份（早段还没算）时报错，不拿别的来源顶上。"""
+    d = extra / "iv-ts"
+    hist, tail = d / "ts_hist.parquet", d / "ts_contracts.parquet"
+    if not hist.exists():
+        if tail.exists():
+            raise FileNotFoundError(f"没有 {hist}：先跑 scripts/build_iv_ts.py 把 2015 年起的早段算出来")
         return pd.DataFrame(), {}
-    x = pd.read_parquet(p, columns=["date", "under", "cp", "strike", "exp", "iv", "std"])
+    cols = ["date", "under", "cp", "strike", "exp", "iv", "std"]
+    x = pd.read_parquet(hist, columns=cols)
     x["date"] = pd.to_datetime(x["date"])
-    x = x[x["under"].isin(unders) & (x["date"] > pd.Timestamp(after))]
-    if not len(x):
-        return pd.DataFrame(), {}
+    if tail.exists():
+        t = pd.read_parquet(tail, columns=cols)
+        t["date"] = pd.to_datetime(t["date"])
+        x = pd.concat([x, t[t["date"] > x["date"].max()]], ignore_index=True)
+    x = x[x["under"].isin(unders)]
     meta = {}
     with contextlib.suppress(OSError, ValueError):
-        meta = json.loads((p.parent / "ts_contracts_info.json").read_text("utf-8"))
-    info = {"source": meta.get("source", "tushare 期权日线收盘价反推的合约级 IV（替代口径）"), "method": meta.get("method", ""),
-            "after": str(pd.Timestamp(after).date()), "rows": int(len(x)), "nonstd_rows_dropped": int((~x["std"]).sum()),
+        meta = json.loads((d / "ts_contracts_info.json").read_text("utf-8"))
+    info = {"source": meta.get("source", "tushare 期权日线收盘价反推的合约级 IV"), "method": meta.get("method", ""),
+            "rows": int(len(x)), "nonstd_rows_dropped": int((~x["std"]).sum()),
             "iv_missing_rows": int((~(x["iv"] > 0)).sum()), "first": str(x["date"].min().date()), "last": str(x["date"].max().date()),
             "overlap_iv30": meta.get("overlap_iv30")}
     x = x[x["std"] & (x["iv"] > 0)].copy()

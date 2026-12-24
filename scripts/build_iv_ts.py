@@ -1,7 +1,8 @@
-"""用 tushare 期权日线收盘价反推合约级 IV，接在用户 iFinD 文件后面（用户 2026-12-14 定）。
+"""用 tushare 期权日线收盘价反推合约级 IV，2015-02-09 起整段（用户 2026-12-24 定；12-14 到 12-23 只接在 iFinD 文件后面）。
 
-用户提供的 iFinD 合约级 IV（qe/data/iv-user/user_contracts.parquet）只到 2026-12-07，IV 进了温度分。用户 12-14 选：
-iFinD 到哪天就用到哪天，之后的日子用 tushare 期权收盘价自己反推，标「替代口径」。
+以前 2026-12-07 及以前用用户给的 iFinD 合约级 IV、之后用这里的反推，前后差约 0.3 个百分点，成了接缝。现在早段也反推：
+早段（到 iFinD 文件最后一天，下面叫「接缝」）算一次存成 ts_hist.parquet；接缝以后每次重算，写 ts_contracts.parquet。
+iFinD 文件（iv-user/user_contracts.parquet）只借它逐日的合约条款，不用它的 IV。
 
 反推：Black-Scholes 欧式（上交所 ETF 期权都是欧式），不计分红（q = 0），r 取当日 Shibor 3 个月，期限按自然日 / 365，
 价格取收盘价，二分法求解；收盘价不高于内在价值下限、或解出来超过 500% 的不出值。
@@ -19,7 +20,8 @@ iFinD 到哪天就用到哪天，之后的日子用 tushare 期权收盘价自�
 接缝检查（不过就停下）：iFinD 最后一天两边要有共同的合约。
 --check-from 给了时，另把这一天起到接缝的重叠期也反推一遍，按看板同一套 iv30 与 iFinD 比（写进 info）。
 
-输出：<out>/ts_contracts.parquet（只含接缝以后的日子，列同 user_contracts：date under code name cp strike exp close iv std）
+输出：<out>/ts_hist.parquet、ts_hist_info.json（早段；规则版本 mstate/lib/iv.py 的 HIST_RULES 或接缝变了才重算）
+     <out>/ts_contracts.parquet（只含接缝以后的日子，列同 user_contracts：date under code name cp strike exp close iv std）
      <out>/ts_contracts_info.json（来源、做法、接缝、检查结果）
 用法：python -I -X utf8 scripts/build_iv_ts.py --extra <数据根目录> [--end YYYY-MM-DD] [--check-from 2024-01-01]
 """
@@ -37,7 +39,9 @@ from scipy.special import ndtr
 
 pd.set_option("compute.use_numexpr", False)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mstate.lib.iv import UNDERS, iv30, load_user_contracts  # noqa: E402
+from mstate.lib.iv import HIST_RULES, UNDERS, iv30, load_user_contracts  # noqa: E402
+
+HIST_START = pd.Timestamp("2015-02-09")      # 50ETF 期权上市日
 
 METHOD = "Black-Scholes 欧式，q = 0，r = 当日 Shibor 3 个月，期限 = 自然日 / 365，价格 = 收盘价，二分法"
 
@@ -173,6 +177,37 @@ def contracts(src: Path, since: pd.Timestamp, end: pd.Timestamp, terms: pd.DataF
     return o.sort_values(["date", "code"]).reset_index(drop=True), used, tinfo
 
 
+def history(src: Path, out: Path, root: Path, seam: pd.Timestamp, log=print) -> dict:
+    """早段（期权上市日到接缝，含接缝那天）：一年一年反推，写 ts_hist.parquet。已有同一规则、同一接缝的就不重算；算一遍约几分钟。"""
+    p, ip = out / "ts_hist.parquet", out / "ts_hist_info.json"
+    try:
+        old = json.loads(ip.read_text("utf-8"))
+        if p.is_file() and old["rules"] == HIST_RULES and old["last"] == str(seam.date()) and old["bytes"] == p.stat().st_size:
+            return old
+    except (OSError, ValueError, KeyError):
+        pass
+    t = pd.read_parquet(root / "iv-user" / "user_contracts.parquet", columns=["date", "under", "code", "name", "strike", "std"])
+    t = t[t["under"].isin(UNDERS)]
+    parts, files = [], {}
+    for y in range(HIST_START.year, seam.year + 1):
+        a, b = max(HIST_START, pd.Timestamp(y, 1, 1)), min(seam, pd.Timestamp(y, 12, 31))
+        x, used, _ = contracts(src, a, b, t[(t["date"] >= a) & (t["date"] <= b)][["code", "date", "strike", "std", "name"]], seam)
+        parts.append(x)
+        files |= {q.relative_to(src).as_posix(): _sha(q)[:16] for q in used if q.relative_to(src).as_posix() not in files}
+        log(f"早段 {y}：{len(x)} 行，没有 IV 的 {int((~(x['iv'] > 0)).sum())} 行", flush=True)
+    h = pd.concat(parts, ignore_index=True)
+    if h["date"].max() != seam:
+        raise SystemExit(f"早段只到 {h['date'].max().date()}，没到 {seam.date()}：原始层的期权日线不全")
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = out / "ts_hist.parquet.tmp"
+    h.to_parquet(tmp, index=False)
+    tmp.replace(p)
+    info = {"rules": HIST_RULES, "method": METHOD, "rows": int(len(h)), "iv_missing_rows": int((~(h["iv"] > 0)).sum()),
+            "first": str(h["date"].min().date()), "last": str(seam.date()), "bytes": p.stat().st_size, "inputs": files}
+    ip.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    return info
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--extra", default="", help="数据根目录（下面有 iv-user/、p2-raw/）")
@@ -198,7 +233,7 @@ def main(argv=None):
     old = out / "ts_contracts.parquet"      # 上次的结果：已经算过的日子沿用当时的合约条款（除息后合约表会变）
     prev = pd.read_parquet(old, columns=["date", "code", "strike", "std", "name"]) if old.is_file() else None
     x, used, tinfo = contracts(src, since, end, u0[["code", "date", "strike", "std", "name"]], seam, prev)
-    info = {"source": "tushare 期权日线收盘价反推的合约级 IV（替代口径，用户 2026-12-14 定）", "method": METHOD,
+    info = {"source": "tushare 期权日线收盘价反推的合约级 IV", "method": METHOD,
             "terms": "合约条款 iFinD 有的用 iFinD（接缝以后取 iFinD 最后一天的），没有的用 tushare 合约表（合约单位 10000 且简称不以 A 结尾算标准）；"
                      "接缝以后 ETF 又除息的，除息前挂牌的合约不再用，只用除息日（含）以后挂牌的",
             "seam_last_user_day": str(seam.date()), "inputs": {p.relative_to(src).as_posix(): _sha(p)[:16] for p in used}}
@@ -211,6 +246,8 @@ def main(argv=None):
         print(json.dumps(info, ensure_ascii=False, indent=1))
         raise SystemExit("接缝检查没过：iFinD 最后一天两边没有共同合约，先核对再接")
 
+    h = history(src, out, root, seam)
+    info["history"] = {k: h[k] for k in ("rules", "rows", "iv_missing_rows", "first", "last")}
     if a.check_from:   # 重叠期按看板 iv30 比：各标的 30 日平值 IV（百分点）
         ov = x[(x["date"] <= seam) & x["std"] & (x["iv"] > 0)].copy()
         ov["ym"] = ov["exp"].dt.year * 100 + ov["exp"].dt.month

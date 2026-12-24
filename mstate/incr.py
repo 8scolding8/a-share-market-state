@@ -14,13 +14,26 @@
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
+RULES = "2026-12-24"  # 历史口径的版本：改了会动到旧日子的算法、数据来源就改它；已存结果的版本对不上时自动整段重算，不会新旧拼在一起
 WINDOW = 750          # 个股面板重算的行数
 REPLACE = 250         # 用新值替换的已存行数（其余 500 行是回看期，≥ 最长回看 400 行）
 MULT = ("EW", "EW_MIN5", "EW_MA60", "MICRO")     # 按比例对齐（EW 一族用 EW 的比例）
 ADD = ("AD", "MS-08-01")                         # 按差值对齐（AD 一族用 AD 的差值）
+
+
+def same_rules(info_file: Path) -> bool:
+    """已存结果是不是用现在这版口径算的（derived/info.json、lib_meta.json 里的 rules）。"""
+    try:
+        m = json.loads(Path(info_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return m.get("rules", m.get("info", {}).get("rules") if isinstance(m.get("info"), dict) else None) == RULES
 
 
 def window(index: pd.DatetimeIndex) -> tuple[pd.Timestamp, pd.Timestamp]:

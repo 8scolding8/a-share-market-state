@@ -22,8 +22,8 @@ NEED: dict[str, tuple[str, ...]] = {
     "a-share-market-state/series": (),          # 补充来源：中证全指 PE、股息率、10 年国债等
     "a-share-market-state/bars": (),
     "lib-extra": (),                            # 中证风格指数
-    "iv-user": (),                              # 用户给的 iFinD 期权 IV
-    "iv-ts": (),                                # 之后由 tushare 反推的 IV
+    "iv-user": (),                              # 用户给的 iFinD 期权文件（只借历史合约条款）
+    "iv-ts": (),                                # 由 tushare 反推的期权 IV
     "user-xlsx": (),                            # 用户给的 LPPLS、兴证股债性价比原值（对照用）
     "erp3": (),                                 # 股债性价比 3.0：贷款余额、汇率、H 股和 B 股股本、算好的分项
     "etf-ts": (),                               # ETF 名单

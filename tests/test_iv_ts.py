@@ -1,8 +1,8 @@
-"""iFinD 合约级 IV 以后接 tushare 收盘价反推的合约 IV（用户 2026-12-14：「这 4 天用 tushare 反推」）。
+"""期权合约 IV 整段由 tushare 收盘价反推（用户 2026-12-24 定，不再前段 iFinD、后段反推）。
 
-- load_ts_contracts 只取 iFinD 最后一天以后的日子，非标准、没有 IV 的不取；没有接缝日时什么都不给。
-- scripts/build_iv_ts.py 的反推能还原 Black-Scholes 价格；价格不高于内在价值下限时不出值。
-- 网站「方法与数据」里的 IV 来源写明到哪天是 iFinD、哪天起是 tushare 反推。
+- load_ts_contracts 把早段和之后每天的接成一段，非标准、没有 IV 的不取；早段还没算时报错，不拿别的来源顶上。
+- scripts/build_iv_ts.py 的早段只算一次，规则版本或接缝变了才重算；反推能还原 Black-Scholes 价格；价格不高于内在价值下限时不出值。
+- 网站上的 IV 来源只写一个来源。
 """
 import importlib.util
 import json
@@ -10,29 +10,56 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from mstate import bridge
 from mstate.lib.iv import load_ts_contracts
 
 
-def test_load_ts_contracts_only_after_seam(tmp_path):
+def _contracts(rows):
+    d = pd.DataFrame(rows, columns=["date", "under", "cp", "strike", "iv", "std"])
+    return d.assign(date=pd.to_datetime(d["date"]), exp=pd.Timestamp("2026-12-23"))
+
+
+def test_load_ts_contracts_joins_history_and_daily(tmp_path):
+    assert load_ts_contracts(tmp_path)[0].empty
     d = tmp_path / "iv-ts"
     d.mkdir()
-    pd.DataFrame({
-        "date": pd.to_datetime(["2026-12-07", "2026-12-08", "2026-12-08", "2026-12-08", "2026-12-09"]),
-        "under": ["510050", "510050", "510050", "510050", "588000"],
-        "cp": ["C", "C", "P", "C", "C"], "strike": [2.9, 2.9, 2.9, 2.947, 1.5],
-        "exp": pd.to_datetime(["2026-12-23"] * 5), "iv": [0.15, 0.16, np.nan, 0.17, 0.2],
-        "std": [True, True, True, False, True]}).to_parquet(d / "ts_contracts.parquet", index=False)
+    _contracts([("2026-12-07", "510050", "C", 2.9, 0.99, True), ("2026-12-08", "510050", "C", 2.9, 0.16, True),
+                ("2026-12-08", "510050", "P", 2.9, np.nan, True), ("2026-12-08", "510050", "C", 2.947, 0.17, False),
+                ("2026-12-09", "588000", "C", 1.5, 0.2, True)]).to_parquet(d / "ts_contracts.parquet", index=False)
+    with pytest.raises(FileNotFoundError):              # 早段还没算：报错，不悄悄用别的来源
+        load_ts_contracts(tmp_path)
+    _contracts([("2026-12-04", "510050", "C", 2.9, 0.14, True), ("2026-12-07", "510050", "C", 2.9, 0.15, True)]).to_parquet(d / "ts_hist.parquet", index=False)
     (d / "ts_contracts_info.json").write_text(json.dumps({"source": "s", "method": "m"}), "utf-8")
-    r, info = load_ts_contracts(tmp_path, "2026-12-07")
-    assert r["date"].dt.strftime("%Y-%m-%d").tolist() == ["2026-12-08"]   # 12-07 是 iFinD 的；没 IV、非标准、588000 都不取
-    assert r["ym"].tolist() == [202612] and r["strike"].tolist() == [2.9]
-    assert info["after"] == "2026-12-07" and info["first"] == info["last"] == "2026-12-08"
-    assert info["iv_missing_rows"] == 1 and info["nonstd_rows_dropped"] == 1 and info["source"] == "s"
-    r0, i0 = load_ts_contracts(tmp_path, None)
-    assert r0.empty and i0 == {}
-    assert load_ts_contracts(tmp_path, "2026-12-09")[0].empty
+    r, info = load_ts_contracts(tmp_path)
+    assert r["date"].dt.strftime("%m-%d").tolist() == ["12-04", "12-07", "12-08"] and r["iv"].tolist() == [0.14, 0.15, 0.16]   # 重叠那天以早段为准
+    assert set(r["ym"]) == {202612} and set(r["strike"]) == {2.9}
+    assert info["first"] == "2026-12-04" and info["last"] == "2026-12-08" and info["source"] == "s"
+    assert info["iv_missing_rows"] == 1 and info["nonstd_rows_dropped"] == 1
+
+
+def test_history_is_built_once(tmp_path, monkeypatch):
+    m = _build_module()
+    src, out = tmp_path / "src", tmp_path / "iv-ts"
+    src.mkdir()
+    (src / "f").write_bytes(b"1")
+    (tmp_path / "iv-user").mkdir()
+    day = pd.Timestamp("2016-01-05")
+    pd.DataFrame({"date": [day], "under": ["510050"], "code": ["x"], "name": ["n"], "strike": [2.0], "std": [True]}).to_parquet(tmp_path / "iv-user" / "user_contracts.parquet")
+    calls = []
+
+    def fake(src_, a, b, terms, seam):
+        calls.append((str(a.date()), str(b.date()), len(terms)))
+        return _contracts([(str(b.date()), "510050", "C", 2.0, 0.2, True)]), [src_ / "f"], {}
+    monkeypatch.setattr(m, "contracts", fake)
+    m.history(src, out, tmp_path, day, log=lambda *a, **k: None)
+    assert calls == [("2015-02-09", "2015-12-31", 0), ("2016-01-01", "2016-01-05", 1)]
+    m.history(src, out, tmp_path, day, log=lambda *a, **k: None)
+    assert len(calls) == 2                              # 第二次直接用存好的
+    monkeypatch.setattr(m, "HIST_RULES", "new")
+    m.history(src, out, tmp_path, day, log=lambda *a, **k: None)
+    assert len(calls) == 4                              # 规则变了重算
 
 
 def _build_module():
@@ -55,18 +82,13 @@ def test_implied_inverts_bs():
     assert np.isnan(low[0])   # 低于内在价值下限
 
 
-def test_bridge_iv_source_names_the_seam(tmp_path):
+def test_bridge_iv_source_is_one_source(tmp_path):
     idx = pd.to_datetime(["2026-12-07", "2026-12-08"])
     pd.DataFrame({"MS-15-01": [0.18, 0.19]}, index=idx).to_parquet(tmp_path / "lib_values.parquet")
     info = {}
     bridge.from_lib(pd.DataFrame(index=idx), tmp_path, info)
-    assert info["iv_source"] == bridge.SOURCES["iv_source"]          # 没有 lib_meta.json：照旧
-    assert not bridge.iv_is_substitute(info)
-    (tmp_path / "lib_meta.json").write_text(json.dumps({"info": {
-        "iv_user_contracts": {"last": "2026-12-07"}, "iv_ts_contracts": {"first": "2026-12-08"}}}), "utf-8")
-    bridge.from_lib(pd.DataFrame(index=idx), tmp_path, info)
-    assert "（到 2026-12-07）" in info["iv_source"] and "2026-12-08 起用 tushare 期权日线收盘价反推" in info["iv_source"]
-    assert bridge.iv_is_substitute(info)   # 网站在 IV 项上标「替代口径」
+    assert info["iv_source"] == bridge.SOURCES["iv_source"]
+    assert "tushare" in info["iv_source"] and "iFinD" not in info["iv_source"]
 
 
 def test_post_terms_after_exdiv():

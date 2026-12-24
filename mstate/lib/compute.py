@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from ..data import Data, coverage_start, trading_calendar
-from ..inputs import _avg_corr, _delisting_mask, _listed_days, index_block, limit_pct, round_cents
+from ..inputs import TOL, _avg_corr, _delisting_mask, _listed_days, index_block, limit_pct, round_cents
 from ..pct import rolling_pct
 from . import erp3 as E3
 from . import extra as X
@@ -200,7 +200,7 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     info = {"panel_start": str(cal[0].date()), "panel_end": str(cal[-1].date()), "n_codes": len(codes)}
     log(f"个股面板 {cal[0].date()} ~ {cal[-1].date()}，{len(codes)} 只")
 
-    c = close.loc[idx].astype("float64")
+    c = round_cents(close.loc[idx].astype("float64"))   # 先取整到分，平盘股收益才是 0（同 inputs.stock_block）
     cash = P["cash"].loc[idx].astype("float64").fillna(0.0) if "cash" in P else 0.0      # 新目录没有派现送转（同 inputs.stock_block）
     ratio = P["ratio"].loc[idx].astype("float64").fillna(0.0) if "ratio" in P else 0.0
     prev = round_cents(c.ffill().shift(1)).where(c.notna())
@@ -272,7 +272,7 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
     for n, col in ((5, "OS-12-01"), (20, "MS-05-01"), (60, "MS-05-02"), (120, "MS-05-03")):
         ma = adj.rolling(n, min_periods=int(n * 0.75)).mean().to_numpy()
         valid = U & ~np.isnan(ma)
-        out[col] = ((a > ma) & valid).sum(axis=1) / np.maximum(valid.sum(axis=1), 1)
+        out[col] = ((a > ma * (1 + TOL)) & valid).sum(axis=1) / np.maximum(valid.sum(axis=1), 1)
         out.loc[valid.sum(axis=1) == 0, col] = np.nan
         del ma
     for n, hi_col, lo_col in ((20, "MS-06-01", "MS-06-04"), (60, "MS-06-02", "MS-06-05"), (250, "MS-06-03", "MS-06-06")):
@@ -280,10 +280,10 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
         mx = roll.max().to_numpy()
         valid = U & ~np.isnan(mx) & ~np.isnan(a)
         nv = valid.sum(axis=1)
-        out[hi_col] = np.where(nv > 0, ((a >= mx) & valid).sum(axis=1) / np.maximum(nv, 1), np.nan)
+        out[hi_col] = np.where(nv > 0, ((a >= mx * (1 - TOL)) & valid).sum(axis=1) / np.maximum(nv, 1), np.nan)
         del mx
         mn = roll.min().to_numpy()
-        out[lo_col] = np.where(nv > 0, ((a <= mn) & valid).sum(axis=1) / np.maximum(nv, 1), np.nan)
+        out[lo_col] = np.where(nv > 0, ((a <= mn * (1 + TOL)) & valid).sum(axis=1) / np.maximum(nv, 1), np.nan)
         del mn
     del adj, a
 
@@ -678,15 +678,13 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
             v[code] = _ma(fb[f"B_{vv}"], 20)
     iv_src = {}
     spots = {und: _bar_close(data, "sh" + und) for und in IV_UNDER.values()}
-    risk, uinfo = load_user_contracts(extra)   # 12-08 起：用户提供的合约级 IV；没有时退回上交所公布值
-    src = "user_contracts"
-    info["iv_user_contracts"] = uinfo
-    if len(risk):   # 用户 12-14：iFinD 文件以后的日子接 tushare 收盘价反推的合约 IV（替代口径）
-        tsr, tinfo = load_ts_contracts(extra, uinfo.get("last"))
-        if len(tsr):
-            risk = pd.concat([risk, tsr], ignore_index=True)
-            src = "user_contracts+ts_contracts"
-            info["iv_ts_contracts"] = tinfo
+    risk, tinfo = load_ts_contracts(extra)     # 用户 12-24：2015 年起整段用 tushare 收盘价反推，不再前后两个来源拼接
+    src = "ts_contracts"
+    if len(risk):
+        info["iv_ts_contracts"] = tinfo
+    else:                                      # 没有反推结果时整段换用别的来源，同样不拼接
+        risk, info["iv_user_contracts"] = load_user_contracts(extra)
+        src = "user_contracts"
     if not len(risk):
         risk, src = load_risk(extra), "sse_risk"
     user = load_user(extra)

@@ -37,13 +37,16 @@ def cmd_run(a):
     der = data.root / "derived"
     der.mkdir(exist_ok=True)
     inc = stored = None
+    from . import incr
+    if getattr(a, "incremental", False) and (der / "indicators.parquet").exists() and not incr.same_rules(der / "info.json"):
+        _log("历史口径改过，已存指标是旧口径的：这次整段重算")
+        a.incremental = False
     if a.reuse:  # 指标不变，只重跑状态机、评估和网站（改了方案层参数或评估代码时用）
         _log("沿用上次的指标…")
         ind = pd.read_parquet(der / "indicators.parquet")
         info = json.loads((der / "info.json").read_text(encoding="utf-8"))
     elif getattr(a, "incremental", False) and (der / "indicators.parquet").exists() and (der / "info.json").exists():
         # 增量（用户 12-14：只算新增的几天）：个股面板只重算最后一段，接到已存指标上（见 incr.py）
-        from . import incr
         stored = pd.read_parquet(der / "indicators.parquet")
         t0, r0 = incr.window(stored.index)
         _log(f"增量：个股面板从 {t0.date()} 起重算，{r0.date()} 起替换已存指标（已存到 {stored.index[-1].date()}）")
@@ -67,11 +70,12 @@ def cmd_run(a):
     last = ind["WA"].last_valid_index()
     ind = ind.loc[:last]
     if inc is not None:
-        from . import incr
         ind, rep = incr.splice(stored, ind, inc)
         info["incremental"] = {k: rep[k] for k in ("replace_from", "stored_last", "new_last", "new_days", "changed_cols")}
         (der / "incremental.json").write_text(json.dumps(rep, ensure_ascii=False, default=_json_default, indent=1), encoding="utf-8")
         _log(f"增量：新增 {rep['new_days']} 天，替换段里有改动的列 {rep['changed_cols']} 个")
+    if not a.reuse:
+        info["rules"] = incr.RULES
     pct = percentiles(ind)
     _log(f"指标 {ind.index[0].date()} ~ {ind.index[-1].date()}，运行状态机…")
     out = run(ind, pct, p)

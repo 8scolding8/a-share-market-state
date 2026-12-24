@@ -604,6 +604,20 @@ def test_small_machine_skips_full(cfg, monkeypatch, capsys):
     assert daily.main(cfg, force=True) == 1 and f.steps == ["采集", "增量计算"] and "换大内存的机器" in capsys.readouterr().out
 
 
+def test_changed_rules_mean_full(cfg, monkeypatch, capsys):
+    """代码改过历史口径（incr.RULES），已存结果还是旧口径的：这一次整段重算，不新旧拼在一起。"""
+    from mstate import incr
+    f = Fake(cfg, monkeypatch, [{}, {}])
+    (cfg.work / "derived" / "update_log.jsonl").write_text('{"date":"2026-12-20","full":true,"ok":true}\n', "utf-8")
+    (cfg.work / "derived" / "info.json").write_text(json.dumps({"rules": incr.RULES}), "utf-8")
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0 and f.steps == ["采集", "增量计算"]
+    f.steps.clear()
+    (cfg.work / "derived" / "info.json").write_text(json.dumps({"rules": "2026-01-01"}), "utf-8")
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 19:30"))
+    assert daily.main(cfg, force=True) == 0 and f.steps == ["采集", "整段重算"]
+
+
 def test_rejected_result_never_becomes_the_baseline(cfg, monkeypatch, capsys):
     flip = {"cell": [1, 1, 1, 1, 1, 5]}                               # 旧日子的状态改了 5 天
     f = Fake(cfg, monkeypatch, [{}, flip, flip, flip, flip])

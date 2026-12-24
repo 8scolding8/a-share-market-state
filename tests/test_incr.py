@@ -55,3 +55,18 @@ def test_window_bounds():
     assert t0 == idx[1000 - incr.WINDOW] and r0 == idx[1000 - incr.REPLACE]
     t0, r0 = incr.window(idx[:100])
     assert t0 == idx[0] and r0 == idx[0]
+
+
+def test_old_rules_force_full(tmp_path):
+    """历史口径改过（incr.RULES 变了）：已存结果不能再接着用，要整段重算。"""
+    import json
+    f = tmp_path / "info.json"
+    assert not incr.same_rules(f)
+    f.write_text("{}", "utf-8")
+    assert not incr.same_rules(f)
+    f.write_text(json.dumps({"rules": incr.RULES}), "utf-8")
+    assert incr.same_rules(f)
+    f.write_text(json.dumps({"info": {"rules": incr.RULES}}), "utf-8")       # lib_meta.json 的写法
+    assert incr.same_rules(f)
+    f.write_text(json.dumps({"info": {"rules": "2026-12-01"}}), "utf-8")
+    assert not incr.same_rules(f)

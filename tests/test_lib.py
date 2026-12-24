@@ -6,7 +6,7 @@
   F3 MS-02-01  多头排列                                             → 不是触发型取值，安静
   F4 OS-11-01  确认、4 次                                           → 触发（需要注意）
   F5 MS-31-01  待接入（12-23 起真实数据里已接入，这里仍当待接入，留着测这种状态的画法） → 不出任何读数
-  F6 MS-15-01  替代口径、分位 45%                                    → 安静，标「替代口径」
+  F6 MS-15-01  按 P0-1 计算、分位 45%                                 → 安静，不标口径
   F7 OS-06-01  替代口径（用户文件）、数据到 2024-08-16                → 标「数据到 2024-08-16」，没有当前档
   （12-15 P0-1 删了原来的 F5 MS-20-02、F6 MS-20-01、F7 MS-21-03，换成同类状态的这三个，预期不变；
    12-16 P0-1 又删了 F7 MS-21-01 北向资金净买入，P0-1 里已没有「部分覆盖」的指标，F7 换成文件停在某天的负向泡沫置信指标，
@@ -199,7 +199,7 @@ def test_attention_rules(cards):
     assert by["MS-02-01"]["hot"] == ""             # 多头排列不是触发型取值
     assert by["OS-11-01"]["hot"] == "hot"          # R2：确认
     assert by["MS-30-01"]["hot"] == "hot"
-    assert by["MS-15-01"]["hot"] == "" and by["MS-15-01"]["status"] == "substitute"
+    assert by["MS-15-01"]["hot"] == "" and by["MS-15-01"]["status"] == "computed"
     assert by["OS-01-17"]["hot"] == "hot"
     f7 = by["OS-06-01"]
     assert f7["stale"] == "2024-08-16" and f7["facts"]["WA_20"]["k"] is None and f7["hot"] == ""   # R3
@@ -211,7 +211,7 @@ def test_attention_rules(cards):
 
 def test_header_counts(cards):
     k = LP.counts(cards)
-    assert k == {"hot": 3, "hot_lo": 2, "hot_hi": 0, "strong": 2, "sub": 3, "pending": 1, "fetching": 0, "n": 8, "rows": 9}
+    assert k == {"hot": 3, "hot_lo": 2, "hot_hi": 0, "strong": 2, "sub": 2, "pending": 1, "fetching": 0, "n": 8, "rows": 9}
 
 
 def _view(lib, cards):
@@ -236,7 +236,7 @@ def test_view_has_every_code_once_and_quiet_pending(lib, cards):
 def test_view_header_cells_and_map(lib, cards):
     h = _view(lib, cards)
     kv = dict(re.findall(r'data-k="(\w+)".*?<b data-kv>(\d+)</b>', h))
-    assert kv == {"hot": "3", "strong": "2", "sub": "3", "pending": "1"}
+    assert kv == {"hot": "3", "strong": "2", "sub": "2", "pending": "1"}
     assert "低端 2 · 高端 0 · 触发 1" in h
     sq = re.findall(r'<a class="pm-s([^"]*)"', h)
     assert len(sq) == 9

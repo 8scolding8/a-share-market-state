@@ -33,6 +33,9 @@ PCT_WINDOWS = {
 }
 
 
+TOL = 1e-9   # 复权价是逐日连乘出来的，价格相同也会差 1e-16 左右；比均线、比新高新低时差在十亿分之一以内算相等
+
+
 def round_cents(x):
     """四舍五入到分。价格以 float32 存储（10.15 读出来是 10.1499996），先加一个极小量再取整。"""
     return np.floor(x * 100 + 0.5 + 1e-6) / 100
@@ -108,7 +111,7 @@ def stock_block(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFr
         info["data_source"] = {k: data.source.get(k) for k in ("panel", "st", "pb", "meta", "end", "built_utc")}
     log(f"个股面板 {cal[0].date()} ~ {cal[-1].date()}，{len(codes)} 只")
 
-    c = close.loc[idx].astype("float64")
+    c = round_cents(close.loc[idx].astype("float64"))   # 存成 float32，先取整到分：不然平盘股的收益是 ±3e-8，会被算成涨或跌
     # 新目录（tushare 整段）没有派现送转，整段用交易所前收盘价；只有前收盘缺的格子才按前一日收盘算
     cash = P["cash"].loc[idx].astype("float64").fillna(0.0) if "cash" in P else 0.0
     ratio = P["ratio"].loc[idx].astype("float64").fillna(0.0) if "ratio" in P else 0.0
@@ -176,7 +179,7 @@ def stock_block(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFr
     for n, col in ((20, "MS-05-01"), (60, "MS-05-02")):
         ma = adj.rolling(n, min_periods=int(n * 0.75)).mean().to_numpy()
         valid = U & ~np.isnan(ma)
-        out[col] = ((a > ma) & valid).sum(axis=1) / np.maximum(valid.sum(axis=1), 1)
+        out[col] = ((a > ma * (1 + TOL)) & valid).sum(axis=1) / np.maximum(valid.sum(axis=1), 1)
         out.loc[valid.sum(axis=1) == 0, col] = np.nan
         del ma
     del adj, a

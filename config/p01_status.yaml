@@ -69,18 +69,18 @@ items:
   MS-14-04: {unit: mult, source: tushare 期权逐合约日线持仓量按标的、认购认沽汇总（510050、510300、159919）, note: 2019-12-23 以前只有 50ETF 期权（P0-1 已写明）。当天到期的合约收盘后已了结，不计入（我定 12-16）。深交所 159919 的 tushare 持仓量比深交所公布的未平仓数多，中位数约 7.6%（成交量逐日相同），原因不明，照 tushare 原值用（用户 12-16 定全部用 tushare）}
   MS-15-01:
     unit: vol
-    status: substitute
-    source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推，到 2026-12-07）；2026-12-08 起 tushare 期权日线收盘价反推；300ETF 日线；2019-12-23 起
-    note: 30 日平值按 P0-1 公式由合约 IV 插值。iFinD 部分取文件原值；iFinD 文件以后的日子用户 12-14 定用 tushare 期权收盘价反推（Black-Scholes，不计分红，r 取 Shibor 3 个月，期限按自然日 / 365），与 iFinD 重叠期（2024-01 至 2026-12-07）比，30 日平值 IV 中位数高约 0.3 个百分点。分红调整后的非标准合约不用（调整前仍计入）
+    status: computed
+    source: tushare 上交所期权日线收盘价用 Black-Scholes 反推的合约隐含波动率；300ETF 日线；2019-12-23 起
+    note: 2015 年起整段同一个来源（用户 12-24 定，以前 2026-12-07 及以前用 iFinD 文件）。反推不计分红，r 取 Shibor 3 个月，期限按自然日 / 365。逐日的行权价、是否标准合约（ETF 分红会改）取 iFinD 文件的记录，tushare 只有现在的条款；分红调整后的非标准合约不用（调整前仍计入）。2015–2016 年与上交所公布值比，中位差 0.1 至 0.2 个百分点
   MS-15-02:
     unit: vol
-    status: substitute
-    source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推，到 2026-12-07）；2026-12-08 起 tushare 期权日线收盘价反推；50ETF 日线；2015-02-09 起
+    status: computed
+    source: tushare 上交所期权日线收盘价用 Black-Scholes 反推的合约隐含波动率；50ETF 日线；2015-02-09 起
     note: 同 MS-15-01
   MS-15-04:
     unit: vol
-    status: substitute
-    source: 用户提供的 iFinD 期权合约级日频隐含波动率（由收盘价反推，到 2026-12-07）；2026-12-08 起 tushare 期权日线收盘价反推；500ETF 日线；2022-09-19 起
+    status: computed
+    source: tushare 上交所期权日线收盘价用 Black-Scholes 反推的合约隐含波动率；500ETF 日线；2022-09-19 起
     note: 同 MS-15-01
   MS-16-01: {unit: ret, source: tushare 中金所期货逐合约日线、沪深300日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
   MS-16-02: {unit: ret, source: tushare 中金所期货逐合约日线、上证50日线, note: 到期日按合约月份第三个星期五，遇节假日顺延}
@@ -224,4 +224,4 @@ items:
   OS-13-01: {unit: count, source: 个股日线}
   OS-13-02: {unit: share, source: 个股日线}
   OS-13-03: {unit: label, source: 个股日线（最高价、收盘价）}
-  OS-14-01: {unit: label, status: substitute, source: 同 MS-15-02、MS-11-01, note: 用到 MS-15-02 的 IV，2026-12-08 起是 tushare 期权收盘价反推（同 MS-15-01 说明）}
+  OS-14-01: {unit: label, source: 同 MS-15-02、MS-11-01}

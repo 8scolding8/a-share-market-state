@@ -134,6 +134,12 @@ def python() -> str:
     return str(q if p.name.lower() == "pythonw.exe" and q.is_file() else p)
 
 
+def changed_rules(work: Path) -> bool:
+    """这版代码改过历史口径、已存结果还是旧口径的：要整段重算（旧日子会变，发布时要人用 --accept-history 放行）。"""
+    from mstate import incr
+    return any((work / "derived" / f).is_file() and not incr.same_rules(work / "derived" / f) for f in ("info.json", "lib_meta.json"))
+
+
 def last_full(work: Path) -> str | None:
     """最近一次整段重算成功的日期（YYYY-MM-DD）。"""
     p, last = work / "derived" / "update_log.jsonl", None
@@ -318,7 +324,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     today = target == now.strftime("%Y%m%d")
     early = today and not clock.is_last_slot(now, cfg["schedule"]["slots"])      # 今晚后面还有机会再试
     lf = last_full(cfg.work)
-    due = not lf or (now.date() - dt.date.fromisoformat(lf)).days >= cfg["schedule"]["full_days"]
+    due = not lf or changed_rules(cfg.work) or (now.date() - dt.date.fromisoformat(lf)).days >= cfg["schedule"]["full_days"]
     fits = room_for_full(cfg["schedule"]["full_memory_gb"])
     if due and not full and not fits:
         run.rep["full_overdue"] = lf or "从来没有"
