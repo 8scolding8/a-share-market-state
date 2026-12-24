@@ -54,6 +54,7 @@
     if (unit === "frac8") return rint(x * 8) + "/8";
     if (unit === "share" || unit === "vol") return fpct(x, 1);
     if (unit === "ret") return fpct(x, 2, true);
+    if (unit === "ey") return fpct(x, 2);       // 净利润 ÷ 总市值（微盘PE 的图）
     if (unit === "pctnum") return fnum(x, 2, true) + "%";
     if (unit === "corr" || unit === "mult") return fnum(x, 2);
     if (unit === "yuan") return fnum(x / 1e8, 1, x < 0) + " 亿元";
@@ -738,7 +739,7 @@
     var f = r.f ? r.f[key()] : null, has = r.s !== "pending" && d && d.v, res = has && d.res ? d.res[S.t][S.h] : null, L = "", M = "";
     $("ldr-int").textContent = r.s === "pending" ? "待接入：" + (meta.note || "") : r.s === "fetching" ? "补抓中：" + (meta.note || "") : interp(r, f);
     if (has) {
-      L = '<section class="ldr-s"><h5>读数与分位走势<span class="ldr-h4s" id="ldr-ra"></span></h5>'
+      L = '<section class="ldr-s"><h5>' + (d.inv ? "净利润 ÷ 总市值与分位走势" : "读数与分位走势") + '<span class="ldr-h4s" id="ldr-ra"></span></h5>'
         + '<div class="seg ldr-rg" role="group" aria-label="区间">'
         + [["all", "全部"], ["5y", "近 5 年"], ["1y", "近 1 年"]].map(function (x) {
           return '<button type="button" data-range="' + x[0] + '" aria-pressed="' + (det.range === x[0]) + '">' + x[1] + "</button>";
@@ -824,14 +825,8 @@
       return '<span class="ldr-nb">' + x[0] + " " + esc(fmtV(unit, x[1], labels)) + "（" + dates[x[2]] + "）</span>";
     }).join("");
   }
-  // 画图用的上下界：四分位数外 6 倍四分位距；没有超出的返回 null（同 mstate/pct.py 的 fence）
-  function fence(v) {
-    var s = v.filter(function (x) { return x != null; }).sort(function (a, b) { return a - b; });
-    if (s.length < 20) return null;
-    var q = function (p) { var i = p * (s.length - 1), k = Math.floor(i); return s[k] + (i - k) * ((k + 1 < s.length ? s[k + 1] : s[k]) - s[k]); };
-    var a = q(0.25), b = q(0.75), lo = a - 6 * (b - a), hi = b + 6 * (b - a), mn = s[0], mx = s[s.length - 1];
-    return mn < lo || mx > hi ? [Math.max(lo, mn), Math.min(hi, mx)] : null;
-  }
+  // 微盘PE：图上画 1 ÷ 市盈率（净利润 ÷ 总市值）。利润由盈转亏时市盈率从正几百翻到负几百，倒过来就是连续的（同 mstate/pct.py 的 earn_yield）
+  function earnYield(v) { return v.map(function (x) { return x ? 1 / x : null; }); }
   function drawCharts(code, r, d, f) {
     var cal = BASE.cal, i0 = d.i0, n = d.v.length;
     var s0 = rangeStart(n);
@@ -840,8 +835,8 @@
     var kNow = f ? f[0] : null;
     var unit = r.unit, labels = r.labels;
     $("ldr-ra").textContent = dates.length ? dates[0] + " ~ " + dates[dates.length - 1] : "";
-    var cut = d.cut ? fence(v) : null, vd = cut ? v.map(function (x) { return x == null ? null : Math.min(Math.max(x, cut[0]), cut[1]); }) : v;   // 微盘PE：画的线截到正常范围，悬停看真实读数
-    $("ldr-s1").innerHTML = summary(dates, v, unit, labels) + (cut ? '<span class="ldr-nb">图截到 ' + fnum(cut[0], 0) + " ~ " + fnum(cut[1], 0) + "</span>" : "");
+    var vd = d.inv ? earnYield(v) : v;
+    $("ldr-s1").innerHTML = d.inv ? summary(dates, vd, "ey", labels) + '<span class="ldr-nb">市盈率 ' + esc(fmtV(unit, v[v.length - 1], labels)) + "</span>" : summary(dates, v, unit, labels);
     var same = 0;
     b.forEach(function (x) { if (x === kNow) same++; });
     if ($("ldr-s2")) $("ldr-s2").textContent = kNow == null ? "" : "区间内读数在这一档的有 " + same + " 天（点），线为" + IDX.targets[S.t] + "收盘";
@@ -885,10 +880,11 @@
       o.grid = hasP ? [{ left: 64, right: 16, top: 12, height: 150 }, { left: 64, right: 16, top: 192, height: 80 }] : [{ left: 64, right: 16, top: 12, bottom: 28 }];
       o.xAxis = hasP ? [axisX(dates, 0, false), axisX(dates, 1, true)] : [axisX(dates, 0, true)];
       var pctAx = function (x) { return Math.round(x * 100) + "%"; };
-      o.yAxis = hasP ? [axisY(0, vf), axisY(1, pctAx, { min: 0, max: 1, scale: false, interval: 0.2 })] :
+      var yf = d.inv ? function (x) { return fpct(x, 1); } : vf;
+      o.yAxis = hasP ? [axisY(0, yf), axisY(1, pctAx, { min: 0, max: 1, scale: false, interval: 0.2 })] :
         [cap01 ? axisY(0, pctAx, { min: 0, max: 1, scale: false, interval: 0.2 }) : axisY(0, vf)];
       o.tooltip.formatter = function (ps) {
-        var i = ps[0].dataIndex, s = dates[i] + "<br>读数 " + vf(v[i]);
+        var i = ps[0].dataIndex, s = dates[i] + (d.inv ? "<br>净利润 ÷ 总市值 " + fpct(vd[i], 2) : "") + "<br>" + (d.inv ? "市盈率 " : "读数 ") + vf(v[i]);
         if (hasP) s += "<br>分位 " + fpct(p[i], 1);
         if (b[i] != null && labels) s += "<br>档 " + esc(labels[b[i]]);
         return s;
@@ -898,6 +894,7 @@
         lineStyle: { width: 1.3, color: c.ink, shadowBlur: 8, shadowColor: alpha(c.main, 0.6) },
         areaStyle: { origin: "start", color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(c.main, 0.18) }, { offset: 1, color: alpha(c.main, 0) }]) },
         step: unit === "label" ? "end" : false }];
+      if (d.inv) o.series[0].markLine = { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: c.ink3, type: "dashed", width: 1 }, data: [{ yAxis: 0 }] };   // 0 线以下 = 合计亏损
       if (hasP) {
         var edges = [0, 0.05, 0.2, 0.4, 0.6, 0.8, 0.95, 1];
         var areas = [];

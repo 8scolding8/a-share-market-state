@@ -35,15 +35,10 @@ def pe_order(x: pd.Series) -> pd.Series:
     return -1 / x.where(x != 0)
 
 
-def fence(x, k: float = 6.0) -> tuple[float, float] | None:
-    """画图用的上下界：四分位数外 k 倍四分位距。市盈率在利润接近 0 时会冲到几万再翻成负的，照全范围画别的日子就成了一条直线。
-    没有超出的就返回 None，不截。docs/lib.js 的 fence 是同一个算法。"""
-    v = np.asarray([y for y in x if y is not None and y == y], dtype="float64")
-    if len(v) < 20:
-        return None
-    a, b = np.percentile(v, [25, 75])
-    lo, hi = a - k * (b - a), b + k * (b - a)
-    return (max(lo, v.min()), min(hi, v.max())) if v.min() < lo or v.max() > hi else None
+def earn_yield(x) -> list:
+    """画图用：1 ÷ 市盈率（净利润 ÷ 总市值）。利润由盈转亏时市盈率从正几百翻到负几百，倒过来是连续的（用户 12-24 要看这样画）。
+    docs/lib.js 的 earnYield 是同一个算法。"""
+    return [1 / y if y is not None and y == y and y != 0 else None for y in x]
 
 
 def rolling_pct(x: pd.Series, window: int, snap_sig: int | None = None) -> pd.Series:

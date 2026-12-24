@@ -287,7 +287,7 @@ def group_payload(lib: Lib, l2_code: str, cards: list[dict]) -> dict:
                       "b": [] if e is None else _bucket_series(code, e, raw, pc)[i0:], "kind": c["kind"], "labels": c["labels"],
                       "res": None if e is None else e["res"], "clusters": clus.get(code, [])})
             if code in SIGNED_PE:
-                d["cut"] = True      # 纵轴截到正常范围（lib.js 的 fence），悬停和最高最低仍是真实读数
+                d["inv"] = True      # 图上画 1 ÷ 市盈率（lib.js 的 earnYield），读数、最高最低仍是市盈率
             if code in lib.parts:
                 d["calc"] = erp_calc(lib.parts[code], cal[i0:n_cal], lib.meta.get("info", {}).get("erp3_check"))
         out[code] = d
