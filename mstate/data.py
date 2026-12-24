@@ -129,7 +129,9 @@ class Data:
         df = self.series_raw(field).dropna()
         df = df.sort_values(["period_end", "release_date"]).drop_duplicates("period_end", keep="first")
         df = df.sort_values(["release_date", "period_end"]).drop_duplicates("release_date", keep="last")
-        left = pd.DataFrame({"t": dates})
+        # 日期统一成纳秒：不同版本 pandas 写出的文件精度不同（微秒 / 纳秒），不统一会对不上
+        left = pd.DataFrame({"t": pd.DatetimeIndex(dates).as_unit("ns")})
+        df["release_date"] = pd.to_datetime(df["release_date"]).dt.as_unit("ns")
         m = pd.merge_asof(left, df.rename(columns={"release_date": "t"}), on="t", direction="backward")
         stale = (m["t"] - m["period_end"]).dt.days > max_stale_days
         return pd.Series(m["value"].where(~stale).to_numpy(), index=dates, name=field)

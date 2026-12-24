@@ -207,3 +207,29 @@ def test_optional_dataset_down_is_a_reminder_not_a_failure(tmp_path):
     assert not c.fails and c.soft[0]["dataset"] == "report_rc" and len(pd.read_parquet(f / "report_rc_2026.parquet")) == 1
     chk = [{"dataset": x["dataset"], "level": "WARN", "what": "没有数据", "detail": {}} for x in c.soft]
     assert not_ready({"checks": chk}, "20260112") == ([], ["report_rc"])
+
+
+def test_all_a_pe_has_one_source(tmp_path):
+    """中证全指滚动市盈率整段只用 tushare 指数每日指标，当日可用，不写截止日以后的（用户 12-24 定）。"""
+    from mstate import build as B
+    raw, out = tmp_path / "raw", tmp_path / "out"
+    for d in ("trade_cal", "margin", "index_dailybasic"):
+        (raw / d).mkdir(parents=True)
+    pd.DataFrame({"cal_date": CAL, "is_open": 1}).to_parquet(raw / "trade_cal" / "trade_cal_SSE.parquet")
+    for ex in ("SSE", "SZSE"):
+        pd.DataFrame({"trade_date": CAL, "rzye": 1.0, "rzmre": 1.0, "_fetched_utc": "2026-12-14T10:00:00Z"}).to_parquet(raw / "margin" / f"margin_{ex}.parquet")
+    pd.DataFrame({"ts_code": "000985.CSI", "trade_date": CAL, "pe_ttm": [19.0, 19.1, 19.2, 19.3, 19.4, 19.5],
+                  "_fetched_utc": "2026-12-14T10:00:00Z"}).to_parquet(raw / "index_dailybasic" / "index_dailybasic_000985_CSI.parquet")
+    made = B.build_series(raw, out, "20261211")
+    s = pd.read_parquet(out / "series" / "pe_ttm_000985.parquet")
+    assert made["pe_ttm_000985"][1:] == ["2026-12-11", 5]
+    assert (s["release_date"] == s["period_end"]).all() and set(s["source"]) == {"tushare/index_dailybasic.pe_ttm"}
+    spec = next(x for x in SPECS if x.name == "index_dailybasic")
+    assert spec.files == ["index_dailybasic_000985_CSI"] and spec.daily and not spec.core
+    from mstate.data import Data
+    d = Data.__new__(Data)                                     # 只试取序列，不用整套工作数据
+    d.root = out
+    for unit in ("us", "ns"):                                  # 文件和日历的日期精度不同也能对上（不同版本 pandas 写的文件）
+        s.assign(release_date=s["release_date"].dt.as_unit(unit)).to_parquet(out / "series" / "pe_ttm_000985.parquet", index=False)
+        for u2 in ("us", "ns"):
+            assert d.series_pit("pe_ttm_000985", pd.to_datetime(CAL[:5]).as_unit(u2)).tolist() == [19.0, 19.1, 19.2, 19.3, 19.4]

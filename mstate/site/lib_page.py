@@ -12,6 +12,7 @@ import math
 from collections import OrderedDict
 
 from ..lib import evidence as EV
+from ..pct import SIGNED_PE, fence
 from .fmt import E, num, tip
 from .icons import icon
 from .lib_payload import DEFAULT, EXTREME_K
@@ -236,9 +237,12 @@ def fact_html(f: dict, h: int, no_eval: bool = False) -> str:
             f'<span aria-hidden="true"><b>{f["win"]}</b><em>{f["base"]}</em><u>{f["ep"]} 次</u></span></span>')
 
 
-def spark(vals: list) -> str:
-    """近 250 个交易日的小线：一天一格的相对坐标路径，横向拉伸到列宽，线宽不跟着变（vector-effect）。缺数据处断开，不当 0 画。"""
+def spark(vals: list, cut: bool = False) -> str:
+    """近 250 个交易日的小线：一天一格的相对坐标路径，横向拉伸到列宽，线宽不跟着变（vector-effect）。缺数据处断开，不当 0 画。
+    cut：读数会冲到几万又翻负的（微盘PE），超出 fence 的压在上下边上。"""
     v = [None if x is None or (isinstance(x, float) and math.isnan(x)) else float(x) for x in vals]
+    if cut and (w := fence(v)):
+        v = [None if x is None else min(max(x, w[0]), w[1]) for x in v]
     ok = [x for x in v if x is not None]
     if len(ok) < 2:
         return '<svg class="lc-sp" viewBox="0 0 1 40" aria-hidden="true"></svg>'
@@ -306,7 +310,7 @@ def card_html(c: dict, l1: int, b: int) -> str:
         # 三个读数本身就是 0–100% 的指标没有另算分位，直接按读数放（与总图、总览同一处理），悬停写明
         ptxt = f'<span class="sr">分位 </span>{q}' if c.get("pct") is not None else f'<span title="读数本身是 0–100%，直接按读数放">{q}</span>'
         mid = f'<span class="lc-p">{ptxt}</span><span class="lsc" aria-hidden="true"><i style="left:{min(max(c["pos"], 0), 1) * 100:.2f}%"></i></span>'
-    body = (f'{head}{val}{mid}{spark(c["spark"])}{fact_html(f, DEFAULT[1], c.get("no_eval"))}'
+    body = (f'{head}{val}{mid}{spark(c["spark"], c["src"] in SIGNED_PE)}{fact_html(f, DEFAULT[1], c.get("no_eval"))}'
             f'{"<span class=pips></span>" if c.get("no_eval") else pips(f.get("stars"))}{way}')
     return f'<li {attrs}><a class="lc-a" href="#lib/{E(code)}">{body}{icon("chevron", "ic lc-o")}</a>{x}</li>'
 

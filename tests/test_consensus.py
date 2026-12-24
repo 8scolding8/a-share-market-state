@@ -115,7 +115,7 @@ def test_real_values_by_definition():
     e = e[[c for c in e.index if c in on and c in mv.index and not c.endswith(".BJ")]]
     want = float(mv[e.index].sum() / e.sum())
     assert abs(pe["pe"].iloc[-1] / want - 1) < 1e-6 and int(pe["n"].iloc[-1]) == len(e)
-    y10 = 100 / val["PE_CSI"] - val["MS-29-01"]
+    y10 = 100 / val["PE_WA"] - val["MS-29-01"]
     got = (100 / val[CF.PE] - y10).dropna()
     np.testing.assert_allclose(val.loc[got.index, CF.CODE], got, atol=1e-9)
     ev = json.loads((DER / "lib_eval.json").read_text("utf-8"))["indicators"]

@@ -126,7 +126,14 @@ items:
     unit: share
     source: tushare 个股每日总市值；国家统计局季度名义 GDP（tushare）
     note: 分母为已公布的最近四个季度 GDP 之和；公布日保守取季度结束后次月最后一天；GDP 用现在的数（含后来的修订）
-  MS-29-01: {unit: pctnum, source: 中证指数公司 中证全指滚动市盈率；东方财富 10 年期国债收益率}
+  MS-29-01:
+    unit: pctnum
+    source: tushare 指数每日指标的中证全指（000985）滚动市盈率；东方财富 10 年期国债收益率
+    note: 市盈率整段用 tushare 一个来源（用户 12-24 定）。原来用中证指数公司公布的，它 2021-05-06、2024-05-06 换过口径，前后不可比
+    replace:
+      formula: 100 / PE^{TTM}_t − y10_t（百分点）；PE^{TTM} 取 tushare 指数每日指标的中证全指滚动市盈率
+      formula_text: 100 ÷ 中证全指滚动市盈率（整体法，亏损公司计入）− 10年期国债到期收益率（%）
+      available: t 日盘后
   MS-30-01:
     unit: share
     status: substitute
@@ -178,7 +185,10 @@ items:
   MS-36-13:
     unit: mult
     source: tushare 个股每日总市值；合并利润表归母净利润
-    note: 微盘 400，整体法，亏损公司计入；分母合计 ≤ 0 时不计算
+    note: 微盘 400，整体法，亏损公司计入。合计亏损时显示负值（用户 12-24 定，P0-1 原写记为空）；排分位时负值算最贵，排在所有正值之上
+    replace:
+      formula: Σ_{i∈M_t} mv_{i,t} / Σ_{i∈M_t} NP^{TTM}_{i,t}（整体法，亏损公司计入）；分母 < 0 时为负值
+      formula_text: 微盘400只总市值之和 ÷ 其最近12个月归母净利润之和（整体法，亏损公司计入；财报按公告日取数）；利润之和为负时显示负值
   MS-36-14:
     unit: ret
     source: 同 MS-36-12；沪深300 成分股（tushare 指数成分权重，每月末快照）

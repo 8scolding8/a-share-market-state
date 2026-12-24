@@ -286,10 +286,10 @@ def compute(data: Data, log=print, use_fund: bool = True) -> tuple[pd.DataFrame,
     top = (ind["WA_MAX10"] > ind["WA_MAX50_L10"]) & (ad.rolling(10).max() < ad.rolling(50).max().shift(10))
     div = pd.Series(np.select([bottom, top], [1.0, -1.0], default=0.0), index=cal)
     ind["MS-08-03"] = div.where(ind["WA_MIN50_L10"].notna() & ad.shift(59).notna())
-    # MS-27-01 全A PE（TTM）：先用中证指数公司公布的中证全指滚动市盈率（整体法）按公布日取数；
+    # MS-27-01 全A PE（TTM）：先用 tushare 指数每日指标里的中证全指滚动市盈率（整体法）；
     # 有三级指标库结果时，__main__ 再用 bridge.from_lib 换成 tushare 个股数据按 P0-1 算的值（用户 12-09）
-    ind["MS-27-01"] = data.series_pit("pe_ttm_csi_all", cal)
-    info["pe_source"] = "中证全指（000985）滚动市盈率，中证指数公司"
+    ind["MS-27-01"] = data.series_pit("pe_ttm_000985", cal)
+    info["pe_source"] = "中证全指（000985）滚动市盈率，tushare 指数每日指标"
     if "OS-04-03" not in ind:
         ind["OS-04-03"] = data.series_pit("pb_below_one_ratio", cal)
         info["pb_source"] = "乐咕乐股全部A股破净率（第三方）"

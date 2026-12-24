@@ -25,6 +25,27 @@ def snap(v, sig: int = 12) -> np.ndarray:
     return np.round(v * f) / f
 
 
+SIGNED_PE = ("MS-36-13",)      # 合计亏损时显示负值的市盈率（用户 12-24 定）
+
+
+def pe_order(x: pd.Series) -> pd.Series:
+    """会出现负值的市盈率（微盘PE）排分位用的次序：按 −1 ÷ 市盈率排。都是正数时和直接排完全一样；
+    合计亏损（负值）比任何正的市盈率都贵，排在最高，亏得越多越高。直接拿负值去排，会把亏损当成最便宜。"""
+    x = pd.Series(x, dtype="float64")
+    return -1 / x.where(x != 0)
+
+
+def fence(x, k: float = 6.0) -> tuple[float, float] | None:
+    """画图用的上下界：四分位数外 k 倍四分位距。市盈率在利润接近 0 时会冲到几万再翻成负的，照全范围画别的日子就成了一条直线。
+    没有超出的就返回 None，不截。docs/lib.js 的 fence 是同一个算法。"""
+    v = np.asarray([y for y in x if y is not None and y == y], dtype="float64")
+    if len(v) < 20:
+        return None
+    a, b = np.percentile(v, [25, 75])
+    lo, hi = a - k * (b - a), b + k * (b - a)
+    return (max(lo, v.min()), min(hi, v.max())) if v.min() < lo or v.max() > hi else None
+
+
 def rolling_pct(x: pd.Series, window: int, snap_sig: int | None = None) -> pd.Series:
     """“≤ 当日值”的占比（含当日），等价于 rank(method='max') ÷ 有效值个数。
     snap_sig：先取到这么多位有效数字再比（三级指标库用 12，见 snap）；None 不取整（方案 v3.1 照旧）。"""

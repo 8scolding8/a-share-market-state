@@ -19,7 +19,7 @@ NEED: dict[str, tuple[str, ...]] = {
     "p2-raw/tushare": (),                       # 原始层
     "p2-raw/_log": (),
     "a-share-market-state-ts": ("cache",),      # 工作数据和全部计算结果
-    "a-share-market-state/series": (),          # 补充来源：中证全指 PE、股息率、10 年国债等
+    "a-share-market-state/series": (),          # 补充来源：中证全指股息率、10 年国债等
     "a-share-market-state/bars": (),
     "lib-extra": (),                            # 中证风格指数
     "iv-user": (),                              # 用户给的 iFinD 期权文件（只借历史合约条款）

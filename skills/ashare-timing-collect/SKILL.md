@@ -35,7 +35,7 @@ metadata:
 | 逐交易日 | `<接口>[_<变体>]_<年>.parquet` | daily、adj_factor、daily_basic、stk_limit、stock_st、opt_daily_SSE |
 | 一个代码一个文件 | `<代码，点换下划线>.parquet` | index_daily/000985_CSI、sw_daily、fund_daily、fund_share |
 | 按区间、按年一个文件 | `<接口>_<年>.parquet` | report_rc（券商盈利预测，回取 20 天） |
-| 一个文件按区间 | `<名>.parquet` | margin_SSE、fut_daily_CFFEX、shibor、stk_holdertrade |
+| 一个文件按区间 | `<名>.parquet` | margin_SSE、index_dailybasic_000985_CSI、fut_daily_CFFEX、shibor、stk_holdertrade |
 | 整表快照 | `<名>.parquet` | stock_basic_L/D/P、namechange_all、fund_basic_E、opt_basic、cn_gdp |
 | 按报告期 | `<名>.parquet` | income_vip、balancesheet_vip（每次重取最近 6 期） |
 
@@ -83,7 +83,7 @@ metadata:
 - **财报接口**单次有行数上限，必须翻页到空；晚报、更正靠「每次重取最近 6 个报告期」补上。
 - **限额**：hk_daily 每天 5 次（12-14 实测），不在每日采集里。券商盈利预测 report_rc 12-14 时每天只能取 10 次，12-15 起没有限制，12-23 起每天采（按年一个文件，回取 20 天）；它标了 `optional`，取不到时先等后面几档，最后一档用已存的数算。
 - **tushare 没有、只能用补充来源的**（P1 第二版结论 + 12-14 换源对账）：
-  - 用户 12-16 定「全部用 tushare」，补充来源只剩 tushare 确实没有的。由 `scripts/fetch_supp.py` 更新（`update.py` 的 supp 步），`mstate build` 原样复制：中证全指 PE、中证全指股息率、10 年国债收益率（东方财富，P1 定的替代源；yc_cb 要单独开通）。每天只取这 3 样（中证指数只取 000985）。南向资金随 MS-21-02 删除不再取；重要股东增减持 12-16 起用原始层的 `stk_holdertrade`（金额由 `mstate build` 的 `build_insider` 算，剔除不是二级市场买卖的变动，规则见该函数），不再取东方财富明细；新发基金随 MS-20-01 删除不再取；其余旧任务的文件看板不读，不再取；
+  - 用户 12-16 定「全部用 tushare」，补充来源只剩 tushare 确实没有的。由 `scripts/fetch_supp.py` 更新（`update.py` 的 supp 步），`mstate build` 原样复制：中证全指股息率、10 年国债收益率（东方财富，P1 定的替代源；yc_cb 要单独开通）。每天只取这 2 样（中证全指滚动市盈率 12-24 起用 tushare `index_dailybasic`，当日盘后可用）。南向资金随 MS-21-02 删除不再取；重要股东增减持 12-16 起用原始层的 `stk_holdertrade`（金额由 `mstate build` 的 `build_insider` 算，剔除不是二级市场买卖的变动，规则见该函数），不再取东方财富明细；新发基金随 MS-20-01 删除不再取；其余旧任务的文件看板不读，不再取；
   - `scripts/fetch_lib.py`（`update.py` 的 libextra 步）12-16 起只取中证风格指数（中证全指低波动 932833 tushare 只有 2026-11-24 起）；官网当晚没给到的日子，计算时用 tushare 同一只指数的收盘补（12-22 起）。交易所期权分品种统计（持仓量 PCR 改用 tushare `opt_daily` 的 oi，当天到期的合约不计）、申万官网行业归属（改用 tushare `index_member_all`）、申万一级日报 sw_l1 12-16 起不取；申万大类风格 801271～801276 12-15 起不取（MS-35-02/11 改由申万一级拼板块，用户 12-15 定）；
   - 要给补充来源加任务时，先在 `mstate/` 里查有没有代码读它（`series_pit`、`series_raw`、`bars`），没人读的不加进每日更新。
   - 股债性价比 3.0（MS-30-01，12-23 起自己算）：美元兑人民币在岸价、中长期贷款余额、H 股和 B 股股本 tushare 都没有，由 `scripts/fetch_erp3.py` 取（`update.py` 的 erp3 步）；美国国债（`us_tycr`）和 A+H 名单（`stk_ah_comparison`）走 tushare。

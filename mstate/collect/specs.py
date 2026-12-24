@@ -30,6 +30,7 @@ F = {  # 字段（与 p2_fetch.py 相同）
     "stk_holdertrade": "ts_code,ann_date,holder_name,holder_type,in_de,change_vol,change_ratio,after_share,after_ratio,avg_price,"
                        "total_share,begin_date,close_date",
     "index_daily": "ts_code,trade_date,close,open,high,low,pre_close,change,pct_chg,vol,amount",
+    "index_dailybasic": "ts_code,trade_date,total_mv,float_mv,total_share,float_share,free_share,turnover_rate,turnover_rate_f,pe,pe_ttm,pb",
     "sw_daily": "ts_code,trade_date,name,open,low,high,close,change,pct_change,vol,amount,pe,pb,float_mv,total_mv",
     "index_member_all": "l1_code,l1_name,l2_code,l2_name,l3_code,l3_name,ts_code,name,in_date,out_date,is_new",
     "index_weight": "index_code,con_code,trade_date,weight",
@@ -101,6 +102,8 @@ SPECS: list[Spec] = [
     Spec("dividend", "dividend", "by_day", ["ts_code", "end_date", "ann_date", "div_proc", "ex_date"], "stock", dkey="ex_date", daily=False),
     # ---- 指数（中证、深证、申万一级）
     Spec("index_daily", "index_daily", "by_code", ["ts_code", "trade_date"], "index", core=True),
+    Spec("index_dailybasic", "index_dailybasic", "by_range", ["ts_code", "trade_date"], "index",       # 中证全指的滚动市盈率（MS-29-01），2011-08-02 起
+         files=["index_dailybasic_000985_CSI"], base={"ts_code": "000985.CSI"}),
     Spec("sw_daily", "sw_daily", "by_code_day", ["ts_code", "trade_date"], "index"),
     Spec("index_weight_000300", "index_weight", "by_range", ["index_code", "con_code", "trade_date"], "index",
          files=["index_weight_000300_SH"], base={"index_code": "000300.SH"}, daily=False),

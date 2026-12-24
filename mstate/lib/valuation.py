@@ -187,14 +187,16 @@ def gdp4(extra: Path, dates: pd.DatetimeIndex) -> tuple[pd.Series, dict]:
 
 
 # ---------------------------------------------------------------- 汇总
-def _ratio(mask: np.ndarray, num_x: np.ndarray, den_x: np.ndarray, den_pos: bool, good: np.ndarray) -> np.ndarray:
-    """整体法 Σnum / Σden，只对 mask 内两者都有值的股票；den_pos 时只取分母 > 0 的股票（净资产）。分母合计 ≤ 0 记空。"""
+def _ratio(mask: np.ndarray, num_x: np.ndarray, den_x: np.ndarray, den_pos: bool, good: np.ndarray, loss: bool = False) -> np.ndarray:
+    """整体法 Σnum / Σden，只对 mask 内两者都有值的股票；den_pos 时只取分母 > 0 的股票（净资产）。
+    分母合计 ≤ 0 记空；loss 时只有正好等于 0 才记空，合计亏损就是负值（微盘PE，用户 12-24 定）。"""
     ok = mask & ~np.isnan(num_x) & ~np.isnan(den_x)
     if den_pos:
         ok &= den_x > 0
     num = np.where(ok, num_x, 0.0).sum(axis=1)
     den = np.where(ok, den_x, 0.0).sum(axis=1)
-    return np.where(good & ok.any(axis=1) & (den > 0), num / np.where(den > 0, den, 1.0), np.nan)
+    use = (den != 0) if loss else (den > 0)
+    return np.where(good & ok.any(axis=1) & use, num / np.where(use, den, 1.0), np.nan)
 
 
 def compute(extra: Path, dates: pd.DatetimeIndex, codes: pd.Index, UA: np.ndarray, M: np.ndarray,
@@ -232,7 +234,7 @@ def compute(extra: Path, dates: pd.DatetimeIndex, codes: pd.Index, UA: np.ndarra
     out["MS-28-01"] = np.where(good & (mvs > 0), mvs / g4.to_numpy(), np.nan)
     out["DY_A"] = np.where(good & (mvs > 0), np.where(has_mv, np.nan_to_num(DV) * MV, 0.0).sum(axis=1) / np.where(mvs > 0, mvs, 1.0), np.nan)
     out["MS-36-12"] = _ratio(M, MV, BV, True, good)
-    out["MS-36-13"] = _ratio(M, MV, NI, False, good)
+    out["MS-36-13"] = _ratio(M, MV, NI, False, good, loss=True)
     if H is not None:
         out["PB_HS300"] = _ratio(H, MV, BV, True, good)
         out["MS-36-14"] = out["MS-36-12"] / out["PB_HS300"] - 1

@@ -12,8 +12,10 @@
         date, open, high, low, close, volume（股）, amount（元）, source, fetched_at
   series/{field}.parquet                                 两融（margin：融资余额 rzye、融资买入额 rzmre）、ETF 份额（fund_share
         fd_share 万份 ×1e4）：period_end, release_date（下一个交易日）, value, fetched_at, source
+  series/pe_ttm_000985.parquet                           中证全指滚动市盈率（index_dailybasic pe_ttm，2011-08-02 起；当日盘后可用），12-24 起
+        代替中证指数公司公布的那份（官网 2021-05-06、2024-05-06 两次换口径，前后不可比）
   series/insider_net_amount.parquet                      股东增减持净额（MS-23-01），12-16 起由 tushare stk_holdertrade 算（build_insider）
-  其余 series/、bars/ 文件（tushare 没有的：中证指数公司市盈率、中证全指股息率、10 年国债收益率等；南向资金、新发基金等
+  其余 series/、bars/ 文件（tushare 没有的：中证全指股息率、10 年国债收益率等；南向资金、新发基金等
   指标删除后看板不再读，旧文件照样复制）从 --supp 原样复制，source.json 逐个列出。
 
 增量：panel/ 与 fund/ 已存在且不带 --full 时，只重读最后一天往前 REBUILD_DAYS 个交易日起的年份文件，重建这一段再接到旧表上；
@@ -290,6 +292,15 @@ def build_series(raw: Path, out: Path, end: str) -> dict:
         s = _series(x["d"], x["fd_share"].astype(float) * 1e4, x["_fetched_utc"], "tushare/fund_share", nxt)
         _write(s, out / "series" / f"etf_shares_{c}.parquet", index=False)
         made[f"etf_shares_{c}"] = [str(s["period_end"].min().date()), str(s["period_end"].max().date()), len(s)]
+    p = raw / "index_dailybasic" / "index_dailybasic_000985_CSI.parquet"
+    if p.exists():
+        x = pd.read_parquet(p, columns=["trade_date", "pe_ttm", "_fetched_utc"])
+        x = x.assign(d=ymd(x["trade_date"]))
+        x = x[x["d"] <= E]
+        s = _series(x["d"], x["pe_ttm"], x["_fetched_utc"], "tushare/index_dailybasic.pe_ttm", nxt)
+        s["release_date"] = s["period_end"]            # 当日收盘算出来的，当日盘后就有，不用等下一个交易日
+        _write(s, out / "series" / "pe_ttm_000985.parquet", index=False)
+        made["pe_ttm_000985"] = [str(s["period_end"].min().date()), str(s["period_end"].max().date()), len(s)]
     return made
 
 

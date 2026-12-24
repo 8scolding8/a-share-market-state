@@ -824,6 +824,14 @@
       return '<span class="ldr-nb">' + x[0] + " " + esc(fmtV(unit, x[1], labels)) + "（" + dates[x[2]] + "）</span>";
     }).join("");
   }
+  // 画图用的上下界：四分位数外 6 倍四分位距；没有超出的返回 null（同 mstate/pct.py 的 fence）
+  function fence(v) {
+    var s = v.filter(function (x) { return x != null; }).sort(function (a, b) { return a - b; });
+    if (s.length < 20) return null;
+    var q = function (p) { var i = p * (s.length - 1), k = Math.floor(i); return s[k] + (i - k) * ((k + 1 < s.length ? s[k + 1] : s[k]) - s[k]); };
+    var a = q(0.25), b = q(0.75), lo = a - 6 * (b - a), hi = b + 6 * (b - a), mn = s[0], mx = s[s.length - 1];
+    return mn < lo || mx > hi ? [Math.max(lo, mn), Math.min(hi, mx)] : null;
+  }
   function drawCharts(code, r, d, f) {
     var cal = BASE.cal, i0 = d.i0, n = d.v.length;
     var s0 = rangeStart(n);
@@ -832,14 +840,15 @@
     var kNow = f ? f[0] : null;
     var unit = r.unit, labels = r.labels;
     $("ldr-ra").textContent = dates.length ? dates[0] + " ~ " + dates[dates.length - 1] : "";
-    $("ldr-s1").innerHTML = summary(dates, v, unit, labels);
+    var cut = d.cut ? fence(v) : null, vd = cut ? v.map(function (x) { return x == null ? null : Math.min(Math.max(x, cut[0]), cut[1]); }) : v;   // 微盘PE：画的线截到正常范围，悬停看真实读数
+    $("ldr-s1").innerHTML = summary(dates, v, unit, labels) + (cut ? '<span class="ldr-nb">图截到 ' + fnum(cut[0], 0) + " ~ " + fnum(cut[1], 0) + "</span>" : "");
     var same = 0;
     b.forEach(function (x) { if (x === kNow) same++; });
     if ($("ldr-s2")) $("ldr-s2").textContent = kNow == null ? "" : "区间内读数在这一档的有 " + same + " 天（点），线为" + IDX.targets[S.t] + "收盘";
     // 图表库第一次加载期间又换了指标：旧指标的回调不再画（12-09 复核 B：原来会画进新指标的图框、和新图的配置合在一起）
     var tk = det.tok, cur = function () { return tk === det.tok && det.code === code; };
-    withEc(function (E) { if (cur()) ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r); },
-      function () { if (cur()) svgCharts(dates, v, p, b, close, kNow, r.kind === "value" && unit === "share"); });
+    withEc(function (E) { if (cur()) ecCharts(E, dates, v, vd, p, b, close, kNow, unit, labels, d, r); },
+      function () { if (cur()) svgCharts(dates, vd, p, b, close, kNow, r.kind === "value" && unit === "share"); });
     drawCalc();
   }
   function baseOpt() {
@@ -858,7 +867,7 @@
     for (var k in extra || {}) o[k] = extra[k];
     return o;
   }
-  function ecCharts(E, dates, v, p, b, close, kNow, unit, labels, d, r) {
+  function ecCharts(E, dates, v, vd, p, b, close, kNow, unit, labels, d, r) {
     var c = colors();
     ["ldr-c1", "ldr-c2"].forEach(function (id) { var x = $(id), o = x && E.getInstanceByDom(x); if (o) o.dispose(); });   // 同一个图框上不留旧实例
 
@@ -885,7 +894,7 @@
         return s;
       };
       // 读数是这张图的主线：同时间线的加权全A，浅色线芯加冰蓝外晕、线下渐隐面积；分位线不加
-      o.series = [{ type: "line", data: v, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, connectNulls: false,
+      o.series = [{ type: "line", data: vd, xAxisIndex: 0, yAxisIndex: 0, showSymbol: false, connectNulls: false,
         lineStyle: { width: 1.3, color: c.ink, shadowBlur: 8, shadowColor: alpha(c.main, 0.6) },
         areaStyle: { origin: "start", color: new E.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: alpha(c.main, 0.18) }, { offset: 1, color: alpha(c.main, 0) }]) },
         step: unit === "label" ? "end" : false }];

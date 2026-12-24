@@ -20,6 +20,7 @@ import pandas as pd
 
 from ..lib import catalog as C
 from ..lib import evidence as EV
+from ..pct import SIGNED_PE
 from .fmt import num, pct
 
 __all__ = ["Lib", "load_lib", "card_models", "write_lib_assets", "fmt_value", "LIB_ASSETS", "TRIGGER", "STALE_DAYS", "SPARK_N"]
@@ -285,6 +286,8 @@ def group_payload(lib: Lib, l2_code: str, cards: list[dict]) -> dict:
             d.update({"i0": i0, "v": _arr(raw.iloc[i0:]), "p": [] if pc is None else [None if x != x else round(float(x), 4) for x in pc.iloc[i0:]],
                       "b": [] if e is None else _bucket_series(code, e, raw, pc)[i0:], "kind": c["kind"], "labels": c["labels"],
                       "res": None if e is None else e["res"], "clusters": clus.get(code, [])})
+            if code in SIGNED_PE:
+                d["cut"] = True      # 纵轴截到正常范围（lib.js 的 fence），悬停和最高最低仍是真实读数
             if code in lib.parts:
                 d["calc"] = erp_calc(lib.parts[code], cal[i0:n_cal], lib.meta.get("info", {}).get("erp3_check"))
         out[code] = d

@@ -2,7 +2,7 @@
 
 顺序（任一步失败就停，后面不跑）：
   1. collect  tushare 原始层增量采集 + 完整性校验（ashare-timing-collect）；校验不通过退出码 2，停下
-  2. supp     tushare 没有的补充来源（中证全指 PE、中证全指股息率、10 年国债），scripts/fetch_supp.py；--skip-supp 跳过
+  2. supp     tushare 没有的补充来源（中证全指股息率、10 年国债），scripts/fetch_supp.py；--skip-supp 跳过
   3. erp3     股债性价比 3.0（MS-30-01，用户 12-23 给的公式）：先取 tushare 没有的三样（scripts/fetch_erp3.py：美元兑人民币、
               中长期贷款余额、H 股和 B 股股本；--skip-supp 时不取），再算（python -m mstate erp3）；取数单项失败不停，沿用旧数
   4. iv       期权 IV：整段用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
@@ -39,7 +39,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 # tushare 没有、仍要从原来源取的（P1 第二版结论 + 12-14 换源对账 + 用户 12-16 定「全部用 tushare」），做法见 scripts/fetch_supp.py：
-#   csi_pe        中证全指滚动市盈率（MS-29-01 股债利差、PE_CSI）和 000985 日线
 #   csindex_value 中证全指股息率（MS-32-01 的退路；接口只给最近 20 天，断几天就补不回来，所以每天取）
 #   bond_yields   10 年国债（MS-29-01、MS-32-01；tushare yc_cb 要单独开通，P1 定用东方财富）
 # scripts/fetch_lib.py 里 tushare 没有的（hs300、cffex 12-14 起由原始层的 index_weight、fut_daily 提供，不再跑；

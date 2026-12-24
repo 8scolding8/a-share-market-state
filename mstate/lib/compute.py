@@ -375,13 +375,14 @@ def stock_core(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]:
         info["hs300_members_mean"] = float(H.sum(axis=1)[H.any(axis=1)].mean())
     use_ts_val = V.available(extra)          # 12-08 起：有 tushare 个股总市值和财报时，估值按 P0-1 公式算（见下面行业块之后）
     if pb is not None and not use_ts_val:   # 退路：流通市值加权的替代写法（初版）
-        def _harm(member, x, positive_only):
+        def _harm(member, x, positive_only, loss=False):
             okx = member & ~np.isnan(fmv) & ~np.isnan(x) & ((x > 0) if positive_only else (x != 0))
             num = np.where(okx, fmv, 0).sum(axis=1)
             den = np.where(okx, fmv / np.where(okx, x, 1), 0).sum(axis=1)
-            return np.where(okx.any(axis=1) & (den > 0), num / np.where(den > 0, den, 1), np.nan)
+            use = (den != 0) if loss else (den > 0)
+            return np.where(okx.any(axis=1) & use, num / np.where(use, den, 1), np.nan)
         out["MS-36-12"] = _harm(M, pb, True)
-        out["MS-36-13"] = _harm(M, pe, False)
+        out["MS-36-13"] = _harm(M, pe, False, loss=True)
         if H is not None:
             out["PB_HS300"] = _harm(H & trading, pb, True)
             out["MS-36-14"] = out["MS-36-12"] / out["PB_HS300"] - 1
@@ -545,19 +546,19 @@ def compute_lib(data: Data, extra: Path, log=print) -> tuple[pd.DataFrame, dict]
     v["MS-23-01"] = release_sum(ins, cal, 20).where(cal <= pd.to_datetime(ins["period_end"]).max())
 
     # ---- 估值（序列按公布日）
-    pe_csi = data.series_pit("pe_ttm_csi_all", cal)
+    pe_wa = data.series_pit("pe_ttm_000985", cal)      # 中证全指滚动市盈率：tushare 指数每日指标（用户 12-24 定；以前是中证官网，官网两次换口径，前后不可比）
     y10 = data.series_pit("cn_bond_10y", cal)
     if "MS-27-01" in v:                     # 12-08 起由个股数据按 P0-1 算（stock_core → valuation.py）
         v["MS-32-01"] = v["DY_A"] - y10
         src.update({k: "tushare" for k in ("MS-27-01", "MS-27-02", "MS-27-03", "MS-27-04", "MS-28-01", "MS-32-01") if k in v})
     else:                                   # 退路：初版的替代序列
-        v["MS-27-01"] = pe_csi
+        v["MS-27-01"] = pe_wa
         v["MS-27-02"] = data.series_pit("pb_csi_all", cal)
         v["MS-28-01"] = data.series_pit("mv_to_gdp", cal)
         v["MS-32-01"] = data.series_pit("dividend_yield_csi_all", cal) - y10
-        src.update({"MS-27-01": "pe_ttm_csi_all", "MS-27-02": "pb_csi_all", "MS-28-01": "mv_to_gdp", "MS-32-01": "dividend_yield_csi_all"})
-    v["PE_CSI"] = pe_csi                    # 中证指数公司公布的中证全指滚动市盈率（MS-29-01 用它，P0-1 原文如此）
-    erp = 100 / pe_csi - y10
+        src.update({"MS-27-01": "pe_ttm_000985", "MS-27-02": "pb_csi_all", "MS-28-01": "mv_to_gdp", "MS-32-01": "dividend_yield_csi_all"})
+    v["PE_WA"] = pe_wa
+    erp = 100 / pe_wa - y10
     v["MS-29-01"] = erp
     # MS-30-01 兴业股债性价比：12-23 起按用户复现的兴证「股债性价比 3.0」公式自己算（0–1，见 erp3.py；由 `python -m mstate erp3` 先算好）。
     # 用户 12-10 给的 xlsx（user-xlsx/xz_erp3.parquet）只留作对照。还没算过时这一项不出值。

@@ -538,3 +538,39 @@ def test_valuation_gdp4_release_lag(tmp_path):
     assert s["2024-01-31"] == 70e8                               # 2023 全年 10+15+20+25
     assert s["2024-04-29"] == 70e8 and s["2024-04-30"] == 72e8   # 2024Q1 公布：15+20+25+12
     assert s["2024-07-31"] == 75e8 and info["last_quarter"] == "2024Q2"
+
+
+def test_micro_pe_shows_losses_as_negative():
+    """用户 12-24：微盘PE 合计亏损时显示负值，不留空；排分位时负值算最贵。别的估值照旧，分母 ≤ 0 记空。"""
+    from mstate.lib import valuation as V
+    from mstate.pct import fence, pe_order, rolling_pct
+    m, mv = np.ones((3, 2), bool), np.array([[100.0, 50.0]] * 3)
+    ni = np.array([[10.0, -5.0], [10.0, -40.0], [10.0, -10.0]])
+    good = np.ones(3, bool)
+    got = V._ratio(m, mv, ni, False, good, loss=True)
+    assert np.allclose(got[:2], [30.0, -5.0]) and np.isnan(got[2])           # 正好为 0 才没有
+    assert np.isnan(V._ratio(m, mv, ni, False, good)[1:]).all()
+    x = pd.Series([50.0, 80.0, 60.0, 500.0, -900.0, -200.0, 70.0])
+    p = rolling_pct(pe_order(x), 7)
+    assert p.iloc[4] == 1.0 and p.iloc[5] == 1.0                             # 负值排在所有正值之上，亏得越多越高
+    pos = x.iloc[:4]
+    pd.testing.assert_series_equal(rolling_pct(pe_order(pos), 4), rolling_pct(pos, 4))      # 全是正数时和直接排一样
+    assert fence(range(100)) is None and fence([None] + [60.0 + i % 10 for i in range(50)] + [-9000.0])[0] > 0
+    it = {i["code"]: i for i in C.items()}["MS-36-13"]
+    assert "负值" in it["formula_text"] and it["formula_p01"].endswith("记为空")
+
+
+def test_lib_js_fence_matches_python():
+    """docs/lib.js 的 fence 和 mstate/pct.py 的是同一个算法。"""
+    import shutil
+    import subprocess
+
+    from mstate.pct import fence
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("没有 node")
+    js = (Path(__file__).resolve().parents[1] / "docs" / "lib.js").read_text("utf-8")
+    fn = js[js.index("  function fence(v) {"):js.index("  function drawCharts(")]
+    v = [None, *[float(x) for x in np.random.default_rng(3).normal(60, 20, 101)], 90000.0, -30000.0]
+    out = subprocess.run([node, "-e", fn + f"console.log(JSON.stringify(fence({json.dumps(v)})))"], capture_output=True, text=True, check=True).stdout
+    assert np.allclose(json.loads(out), fence(v))

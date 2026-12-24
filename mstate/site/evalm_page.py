@@ -567,7 +567,7 @@ def method_page(ctx: Ctx, asof) -> str:
               f"<li>全A PE（MS-27-01）{pe_first.date() if pe_first is not None else '—'} 起有数值；PE 分位窗口 {W['MS-27-01']} 日、要满 {min_valid(W['MS-27-01'])} 个有效日，"
               f"{pe_start} 起才有，此前过热 override 不可能触发。</li>"
               if info.get("lib_cols") and "MS-27-01" in info["lib_cols"] else
-              f"<li>个股总市值、归母净利润没有，全A PE 用中证全指官方滚动市盈率代替；PE 分位要满 {min_valid(W['MS-27-01'])} 个有效日，{pe_start} 起才有，此前过热 override 不可能触发。</li>")
+              f"<li>个股总市值、归母净利润没有，全A PE 用中证全指滚动市盈率（tushare）代替；PE 分位要满 {min_valid(W['MS-27-01'])} 个有效日，{pe_start} 起才有，此前过热 override 不可能触发。</li>")
     sn, (_, _, mom) = trend_sub_names(p), trend_spec(p)
     gap_wa = (f"<li>加权全A 只有 {wa_first.year} 年起的数据，所以 {max(mom)} 日动量的 5 年分位 {E(ev['first'][:7])} 才满足 40% 门槛，前段只有约 {num(years(ev['train']), 1)} 年。</li>"
               if ev["train"][0] > p["validation"]["train"][0] else "")

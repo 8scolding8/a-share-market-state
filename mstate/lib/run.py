@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ..data import Data
-from ..pct import rolling_pct
+from ..pct import SIGNED_PE, pe_order, rolling_pct
 from . import catalog as C
 from . import consensus as CF
 from . import erp3 as E3
@@ -18,7 +18,7 @@ from .compute import END, compute_lib
 from .lppl import os_06_01
 
 AUX = ["WA", "EW", "AD", "N_U", "N_UL", "MICRO", "A", "FMV", "D", "DM", "PB_HS300", "ETF_FLOW", "PCR_N_UNDER", "SW_N_IND",
-       "MS-15-01_user", "MS-15-02_user", "MS-15-04_user", "touch_n", "break_n", "DY_A", "PE_CSI",
+       "MS-15-01_user", "MS-15-02_user", "MS-15-04_user", "touch_n", "break_n", "DY_A", "PE_WA",
        "SWB_周期", "SWB_金融地产", "SWB_先进制造", "SWB_科技TMT", "SWB_消费", "SWB_医药医疗"]   # 6 个板块日收益（MS-35-02/11，12-15 起）
 
 
@@ -122,7 +122,7 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
         va = _forecast(va, data, extra, der, True, log)
     cal = va.index
     vals = va[codes]
-    pct = pd.DataFrame({it["code"]: rolling_pct(vals[it["code"]], it["pct_w"], snap_sig=12)   # 12-14：先取 12 位有效数字，见 pct.snap
+    pct = pd.DataFrame({it["code"]: rolling_pct(pe_order(vals[it["code"]]) if it["code"] in SIGNED_PE else vals[it["code"]], it["pct_w"], snap_sig=12)   # 12-14：先取 12 位有效数字，见 pct.snap
                         for it in items if it["code"] in vals and it.get("pct_w")}, index=cal)
     ep = der / "lib_eval.json"
     try:

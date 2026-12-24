@@ -1,6 +1,6 @@
-"""补充来源：tushare 没有、看板还要用的三样，增量更新到指定截止日（update.py 的 supp 步）。
+"""补充来源：tushare 没有、看板还要用的两样，增量更新到指定截止日（update.py 的 supp 步）。
 
-  csi_pe         中证全指 000985 日线和滚动市盈率（中证指数公司）    bars/000985、series/pe_ttm_csi_all
+  csi_pe         中证全指 000985 日线和滚动市盈率（中证指数公司）    bars/000985、series/pe_ttm_csi_all；12-24 起看板改用 tushare，默认不取，对账时用 --tasks 点名
   csindex_value  中证全指股息率（中证指数公司，接口只给最近 20 天）  series/dividend_yield_csi_all
   bond_yields    中美国债 2 年、10 年收益率（东方财富）              series/cn_bond_10y 等 4 个
 
@@ -11,7 +11,7 @@
 - 截止日以后的行不写；北京时间 16 点以前不写当天的行（盘中数据不完整）。
 旧文件原样接着用。日期、时间一律按北京时间，不看机器的时区设置。
 
-用法：python -I -X utf8 scripts/fetch_supp.py --supp <补充来源目录> --end YYYY-MM-DD [--tasks csi_pe csindex_value bond_yields]
+用法：python -I -X utf8 scripts/fetch_supp.py --supp <补充来源目录> --end YYYY-MM-DD [--tasks csindex_value bond_yields]
 每个任务打印一行「JOB <名字> <json>」。单个任务失败不影响其余任务，退出码仍是 0（update.py 读这几行）。
 """
 from __future__ import annotations
@@ -154,6 +154,7 @@ def bond_yields(s: Supp, ak) -> int:
 
 
 TASKS = {"csi_pe": csi_pe, "csindex_value": csindex_value, "bond_yields": bond_yields}
+DEFAULT = ["csindex_value", "bond_yields"]
 MAIN = {"csi_pe": "pe_ttm_csi_all", "csindex_value": "dividend_yield_csi_all", "bond_yields": "cn_bond_10y"}
 STALE_DAYS = 7          # 看板取序列时，超过 7 个自然日没有新数就不用了（mstate/data.py 的 series_pit）
 
@@ -162,7 +163,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--supp", required=True, help="补充来源目录（下面有 series/、bars/）")
     ap.add_argument("--end", required=True, help="截止日 YYYY-MM-DD")
-    ap.add_argument("--tasks", nargs="+", choices=sorted(TASKS), default=list(TASKS))
+    ap.add_argument("--tasks", nargs="+", choices=sorted(TASKS), default=DEFAULT)
     a = ap.parse_args(argv)
     default_timeout()
     import akshare as ak
