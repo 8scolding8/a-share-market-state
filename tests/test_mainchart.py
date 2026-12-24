@@ -119,7 +119,7 @@ def test_real_site_has_the_three_main_charts(tmp_path):
     assert html.index('id="ovm-ly"') < html.index('id="ovm-lg"') < html.index('id="ovm-chart"') < html.index('class="mcs"')
     assert 'id="tlx-lg"' in html and 'id="ovs-lg"' in html                    # 三页都有按勾选列的图例
     assert html.index('id="today"') < html.index('id="ovm-chart"') < html.index('id="timeline"')
-    # 全屏（用户 12-24）：三页的主图各一个按钮，指向的那一块真的在页面上，图也在那一块里
+    # 放大（用户 12-24）：三页的主图各一个按钮，指向的那一块真的在页面上，图也在那一块里
     assert re.findall(r'data-full="([\w-]+)"', html) == ["ovm-pane", "timeline", "ovs-hist"]
     for t, c in (("ovm-pane", "ovm-chart"), ("timeline", "tlx-chart"), ("ovs-hist", "ovs-mc")):
         assert html.count(f'id="{t}"') == 1 and html.index(f'id="{t}"') < html.index(f'data-full="{t}"') < html.index(f'id="{c}"')

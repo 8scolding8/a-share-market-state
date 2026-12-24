@@ -129,10 +129,10 @@ def static_legend() -> str:
 
 
 def full_buttons(target: str, name: str = "走势图") -> str:
-    """「全屏」按钮（用户 12-24 要求）：把 id 是 target 的那一块铺满屏幕，再点或按 Esc 退出（docs/app.js）；图表库没加载时不出现。
-    「选指标」只在全屏时出现：勾选框平时收着，把地方让给图，点了才在图旁边打开。"""
+    """「放大」按钮（用户 12-24 要求）：把 id 是 target 的那一块放大到屏幕的 3/4，再点、按 Esc 或点图外面关掉（docs/app.js）；图表库没加载时不出现。
+    「选指标」只在放大时出现：勾选框平时收着，把地方让给图，点了才在图旁边打开。"""
     return (f'<span class="fsb-g ec-only"><button type="button" class="fsb fs-only" data-side aria-expanded="false">选指标</button>'
-            f'<button type="button" class="fsb" data-full="{target}">{icon("expand")}<span class="fsb-t">全屏</span><span class="sr">：{E(name)}</span></button></span>')
+            f'<button type="button" class="fsb" data-full="{target}">{icon("expand")}<span class="fsb-t">放大</span><span class="sr">：{E(name)}</span></button></span>')
 
 
 def frame(pid: str, keys, on: dict, bg: str, ranges: str | None, read: str, static: str = "", help_text: str = "", side: bool = False) -> str:

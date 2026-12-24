@@ -665,14 +665,14 @@
   // 这里只做两件事：打开时贴在按钮旁边；鼠标悬停 120ms 打开、移开 200ms 关（悬停打开的再点一下就钉住，不会被点关）
   function tipBtn(t) { return document.querySelector('[popovertarget="' + t.id + '"]'); }
   function placeTip(b, t, fit) {
-    var r = b.getBoundingClientRect(), V = msView(), W = V[0], H = V[1];
-    if (V[2]) r = { left: r.top, top: window.innerWidth - r.right, bottom: window.innerWidth - r.left };   // 图横过来时提示也横着弹：先按横过来的方向算，最后换回屏幕坐标
-    t.classList.toggle("is-rot", V[2]);
+    var r = b.getBoundingClientRect(), rot = doc.classList.contains("full-rot"), W = rot ? window.innerHeight : window.innerWidth, H = rot ? window.innerWidth : window.innerHeight;
+    if (rot) r = { left: r.top, top: window.innerWidth - r.right, bottom: window.innerWidth - r.left };   // 图横过来时提示也横着弹：先按横过来的方向算，最后换回屏幕坐标
+    t.classList.toggle("is-rot", rot);
     t.style.inset = "auto"; t.style.margin = "0";
     var w = fit ? t.offsetWidth : 0, h = fit ? t.offsetHeight : 0;
     var left = Math.max(12, Math.min(W - w - 12, r.left - 8)), top = r.bottom + 6;
     if (fit && top + h > H - 12) top = Math.max(12, r.top - h - 6);
-    t.style.left = (V[2] ? window.innerWidth - top : left) + "px"; t.style.top = (V[2] ? left : top) + "px";
+    t.style.left = (rot ? window.innerWidth - top : left) + "px"; t.style.top = (rot ? left : top) + "px";
   }
   document.addEventListener("beforetoggle", function (e) {
     var t = e.target;
@@ -762,18 +762,24 @@
     openGuide();
   });
 
-  // ---------------------------------------------------------------- 图表全屏（用户 12-24 要求）：data-full 是要铺满的那一块的 id。
-  // 先用样式把它铺满窗口（.is-full），再向浏览器要真正的全屏；不给（iPhone、嵌在别的页面里）就停在铺满窗口的样子，操作都一样。
-  // 块不挪地方，按钮、勾选、读数照常用；原处放一个同样高的占位，退出后页面停在原来的位置。图自己听 ms:full 按新大小重画（charts.js、lib.js）
-  // 手机、平板竖着拿时图横过来（用户 12-24）：能锁屏幕方向的（安卓）让系统转成横屏；锁不了的（iPhone）把这一块转 90 度铺满（html.full-rot），真把手机横过来就不再转。
-  // 三个类都只在全屏时有，按横过来以后的宽高算：full-rot 转了 90 度，full-low 矮（≤520，手机横着），full-nar 窄（≤700，竖着没转）
-  var full = null, coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches), back = null;
-  function msView() { var r = doc.classList.contains("full-rot"), w = window.innerWidth, h = window.innerHeight; return r ? [h, w, true] : [w, h, false]; }
-  window.msView = msView;   // charts.js、lib.js 量屏幕也用它
+  // ---------------------------------------------------------------- 图表放大（用户 12-24：不要整屏，占屏幕的 3/4）：data-full 是要放大的那一块的 id。
+  // 那一块从页面里浮起来，居中，长宽各占窗口的 87%（面积 3/4），后面压暗。不用浏览器的全屏：各家行为不一样，窗口还会跟着变大小。
+  // 块不挪地方，按钮、勾选、读数照常用；原处放一个同样高的占位，关掉后页面停在原来的位置。图自己听 ms:full 按新大小重画（charts.js、lib.js）
+  // 手机、平板竖着拿时整块转 90 度（html.full-rot），横过来看；真把手机横过来就不再转。大小和位置都由这里算成像素写进样式，不靠 vh / dvh。
+  // full-low 矮（≤520，手机横着），full-nar 窄（≤700，电脑上很窄的窗口），按放大后那一块自己的宽高算
+  var full = null, coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches), SHARE = Math.sqrt(0.75);
+  function msView() { return full ? full.v : [window.innerWidth, window.innerHeight, false]; }
+  window.msView = msView;   // charts.js、lib.js 按它定字号；第三项：转了 90 度没有
   function turn() {
-    var old = doc.className, on = !!full;
-    doc.classList.toggle("full-rot", on && !full.wait && coarse && window.innerHeight > window.innerWidth);
-    var v = msView();
+    var old = doc.className, on = !!full, W = window.innerWidth, H = window.innerHeight, rot = on && coarse && H > W, v = [0, 0, rot];
+    if (on) {
+      v[0] = Math.round((rot ? H : W) * SHARE / 2) * 2; v[1] = Math.round((rot ? W : H) * SHARE / 2) * 2;
+      full.v = v;
+      var st = full.el.style;
+      st.setProperty("--fw", v[0] + "px"); st.setProperty("--fh", v[1] + "px");
+      st.setProperty("--fl", Math.round(rot ? (W + v[1]) / 2 : (W - v[0]) / 2) + "px"); st.setProperty("--ft", Math.round((H - (rot ? v[0] : v[1])) / 2) + "px");
+    }
+    doc.classList.toggle("full-rot", rot);
     doc.classList.toggle("full-low", on && v[1] <= 520);
     doc.classList.toggle("full-nar", on && v[0] <= 700 && v[1] > 520);
     return doc.className !== old;
@@ -794,21 +800,9 @@
     drag.el.scrollTop = drag.top + dx;
   }
   function dragBind(t, on) { var f = on ? "addEventListener" : "removeEventListener"; t[f]("touchstart", dragOn, { capture: true, passive: true }); t[f]("touchmove", dragMove, { capture: true, passive: false }); }
-  function settle(f) { if (full === f && f.wait) { f.wait = false; if (turn()) fullTell(f.el, true); } }   // 锁方向有了结果（成或不成）
-  function lockWide(f) {
-    try { screen.orientation.lock("landscape").then(function () { f.locked = true; if (full !== f) unlock(f); setTimeout(function () { settle(f); }, 400); }, function () { settle(f); }); } catch (e) { settle(f); }
-  }
-  function unlock(f) { if (f.locked) try { screen.orientation.unlock(); } catch (e) { /* 退出全屏时系统已经解了 */ } }
-  // 退出后回到原来的位置；屏幕方向过一会儿才转回来，转回来时再对一次
-  function putBack(f) { if (window.innerWidth === f.w) window.scrollTo(0, f.y); else window.scrollBy(0, f.btn.getBoundingClientRect().top - f.top); }
-  window.addEventListener("resize", function () {
-    if (full) { if (turn()) { closeTips(); fullTell(full.el, true); } }
-    else if (back && Date.now() < back.till) putBack(back);
-  }, { passive: true });
-  function fsNow() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
-  function fsLeave() { var f = document.exitFullscreen || document.webkitExitFullscreen; if (f && fsNow()) { try { var p = f.call(document); if (p && p.catch) p.catch(function () {}); } catch (e) { /* 已经退出 */ } } }
+  window.addEventListener("resize", function () { if (full && turn()) { closeTips(); fullTell(full.el, true); } }, { passive: true });   // 只是大小变了：图自己听窗口变化重画
   function fullBtn(b, on) {
-    b.querySelector(".fsb-t").textContent = on ? "退出全屏" : "全屏";
+    b.querySelector(".fsb-t").textContent = on ? "关闭" : "放大";
     b.querySelector("use").setAttribute("href", on ? "#i-shrink" : "#i-expand");
   }
   function sideOpen(t, on) {
@@ -828,23 +822,19 @@
         if (k !== n && k !== live && !k.inert && !/^(SCRIPT|STYLE)$/.test(k.tagName) && k.getAttribute("role") !== "status") { k.inert = true; off.push(k); }
       }
     }
-    var rq = t.requestFullscreen || t.webkitRequestFullscreen, me1;
-    full = me1 = { el: t, btn: b, ph: ph, off: off, y: window.scrollY, w: window.innerWidth, top: b.getBoundingClientRect().top, real: false,
-      fs: coarse ? doc : t,   // 触屏上让整页进全屏：浏览器不许全屏的那个元素自己旋转
-      wait: !!(coarse && t.requestFullscreen && window.screen && screen.orientation && screen.orientation.lock) };
+    var dim = document.createElement("div"), bar = window.innerWidth - doc.clientWidth;
+    dim.className = "full-dim"; dim.addEventListener("click", function () { closeFull(); });   // 点图外面也能关
+    full = { el: t, btn: b, ph: ph, dim: dim, off: off, y: window.scrollY };
     t.parentNode.insertBefore(ph, t);
+    t.parentNode.insertBefore(dim, t);
+    if (bar > 0) doc.style.paddingRight = bar + "px";   // 滚动条收起来，背后的页面不要跟着变宽
     t.classList.add("is-full");
     if (coarse) dragBind(t, true);
     doc.classList.add("has-full");
     turn();
     fullBtn(b, true);
     fullTell(t, true);
-    say("图已全屏，按 Esc 退出");
-    if (rq) try {
-      var p = rq.call(full.fs);
-      if (p && p.then) p.then(function () { if (full !== me1) fsLeave(); else if (me1.wait) lockWide(me1); }, function () { settle(me1); });   // 还没进去就已经退出了
-    } catch (e) { settle(me1); /* 不给全屏：停在铺满窗口 */ }
-    if (full.wait) setTimeout(function () { settle(me1); }, 2000);   // 一直没有回音：自己转
+    say("图已放大，按 Esc 关闭");
   }
   function closeFull(moved) {   // moved：换页了，位置和焦点交给路由
     var f = full;
@@ -852,21 +842,22 @@
     full = null;
     closeTips();
     f.off.forEach(function (k) { k.inert = false; });
+    doc.classList.add("full-out");   // 图还是放大时的宽度，先裁住：不然手机上会把页面撑宽，图按宽屏重画
     f.el.classList.remove("is-full");
     if (coarse) dragBind(f.el, false);
     sideOpen(f.el, false);
     doc.classList.remove("has-full");
     turn();
     fullBtn(f.btn, false);
-    if (f.ph.parentNode) f.ph.parentNode.removeChild(f.ph);
-    unlock(f);
-    fsLeave();
+    [f.ph, f.dim].forEach(function (x) { if (x.parentNode) x.parentNode.removeChild(x); });
+    ["--fw", "--fh", "--fl", "--ft"].forEach(function (k) { f.el.style.removeProperty(k); });
+    doc.style.paddingRight = "";
     fullTell(f.el, false);
+    doc.classList.remove("full-out");
     if (moved) return;
-    putBack(f);
-    f.till = Date.now() + 1500; back = f;
+    window.scrollTo(0, f.y);
     f.btn.focus({ preventScroll: true });
-    say("已退出全屏");
+    say("已关闭放大");
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-full], [data-side]");
@@ -874,12 +865,6 @@
     if (b.hasAttribute("data-side")) { if (full) { sideOpen(full.el, !full.el.classList.contains("is-side")); fullTell(full.el, true); } return; }
     var t = document.getElementById(b.getAttribute("data-full"));
     if (full && full.el === t) closeFull(); else if (t) openFull(t, b);
-  });
-  ["fullscreenchange", "webkitfullscreenchange"].forEach(function (n) {
-    document.addEventListener(n, function () {
-      if (!full) return;
-      if (fsNow() === full.fs) full.real = true; else if (full.real && !fsNow()) closeFull();   // 浏览器自己退出的（Esc、F11、切走）
-    });
   });
   // Esc 先于页面上别的 Esc（收起指标、解除固定）；开着提示时先关提示
   window.addEventListener("keydown", function (e) {

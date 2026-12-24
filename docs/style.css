@@ -2500,8 +2500,8 @@ html:not(.js) .lq-sort { display: none; }
 }
 @media (forced-colors: active) { .mcs-t0, .mcs-t1, .mcs-t2, .mcs-sw0, .mcs-sw1, .mcs-sw2 { forced-color-adjust: none; } }
 
-/* ------------------------------------------------------------------ 图表全屏（用户 12-24）：一块（按钮、读数、图、图例）铺满屏幕，图吃掉剩下的高度；字号由 charts.js / lib.js 放大。
-   先铺满窗口再要真全屏，要不到（iPhone）也是同一个样子。勾选框平时收着，点「选指标」在图左边打开 */
+/* ------------------------------------------------------------------ 图表放大（用户 12-24）：一块（按钮、读数、图、图例）浮起来居中，占屏幕的 3/4，图吃掉剩下的高度；字号由 charts.js / lib.js 放大。
+   大小和位置（--fw --fh --fl --ft）由 app.js 算成像素。勾选框平时收着，点「选指标」在图左边打开 */
 .fsb-g { display: inline-flex; gap: var(--sp-2); } .fsb-g.ec-only { display: none; } .ec .fsb-g.ec-only { display: inline-flex; }
 .fsb { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 28px; padding: 0 var(--sp-2); border: 1px solid var(--line-2); border-radius: var(--r-md);
   font-size: var(--fs-sm); font-weight: 400; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
@@ -2515,74 +2515,60 @@ html:not(.js) .lq-sort { display: none; }
 .fs-only { display: none; }
 @media (hover: none) and (pointer: coarse) { .fsb, .ldr-fs .fsb { min-height: 40px; padding: 0 var(--sp-3); } }
 
-.has-full { overflow: hidden; }
-.is-full.is-full.is-full { position: fixed; inset: 0; z-index: var(--z-skip); box-sizing: border-box; width: auto; height: auto; max-width: none; margin: 0; border: 0;
-  padding: var(--sp-3) var(--sp-5) var(--sp-2); background: var(--bg); color: var(--ink); overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-2); animation: none; }
-.is-full.is-full.is-full:fullscreen { width: 100%; height: 100%; }
-.is-full::backdrop { background: var(--bg); }
+.has-full { overflow: hidden; } .full-out :is(.tlx-stage, .tlx-chart, .ldr-ch) { overflow: hidden; }
+.full-dim { position: fixed; inset: 0; z-index: var(--z-skip); background: color-mix(in srgb, var(--bg) 82%, transparent); }
+.is-full.is-full.is-full { position: fixed; inset: auto; left: var(--fl); top: var(--ft); width: var(--fw); height: var(--fh); z-index: var(--z-skip); box-sizing: border-box; max-width: none; margin: 0;
+  padding: var(--sp-3) var(--sp-5); background: var(--bg); color: var(--ink); border: 1px solid var(--main-line); border-radius: var(--r-md); box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-2); animation: none; }
+.full-rot .is-full.is-full.is-full { transform-origin: 0 0; transform: rotate(90deg); }
+.full-rot .is-full, .full-rot .is-full * { touch-action: none; }   /* 滚动和平移都自己处理（app.js 的 dragMove、图表库） */
 .is-full > * { flex: none; }
 .is-full .fs-only { display: inline-flex; }
-.is-full .fsb-g { margin-left: auto; order: 9; } .is-full .ovs-from { margin-left: 0; font-size: var(--fs-sm); }
-.is-full .fsb { min-height: 32px; font-size: var(--fs-md); padding: 0 var(--sp-3); }
-/* 主图三页：只留按钮行、读数、图、图例 */
-#timeline.is-full > :not(#tlx-bar, #tlx), #ovm-pane.is-full > :not(.hd, .mc-grid), #ovm-pane.is-full .hd > .lk { display: none; }
-.is-full .mch-bar { margin: 0; }
-.is-full #tlx-bar.tlx-bar, .is-full > .hd { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; margin: 0; }
-.is-full #tlx-bar .tlx-g1 { flex: 1 1 auto; margin: 0; order: 0; } .is-full #tlx-bar .tlx-g2 { margin: 0; order: 0; }
-.has-full:not(.full-nar) #tlx-bar.tlx-bar { padding-right: 13.5rem; } .has-full:not(.full-nar) #tlx-bar .tlx-g1 { flex: none; } .has-full:not(.full-nar) .is-full #tlx-bar .fsb-g { position: absolute; top: var(--sp-3); right: var(--rp, var(--sp-5)); }   /* 退出按钮在每一页都钉在右上角 */
+/* 第一行：标题、时间段在左，「选指标」「关闭」在右，三页和三级指标都一样 */
+#timeline.is-full > :not(#tlx-bar, #tlx), #ovm-pane.is-full > :not(.hd, .mc-grid), #ovm-pane.is-full .hd > .lk, .is-full #tlx-bar .tlx-g2, .is-full .ovs-from.ovs-from { display: none; }
+.is-full #tlx-bar.tlx-bar, .is-full > .hd { display: flex; flex-wrap: nowrap; justify-content: flex-start; align-items: center; gap: var(--sp-3); margin: 0; min-height: 40px; }
+.is-full #tlx-bar .tlx-g1 { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; margin: 0; order: 0; } .is-full .mch-bar { flex: none; margin: 0; }
+.is-full .fsb-g { flex: none; margin-left: auto; order: 9; } .is-full .fsb { min-height: 32px; font-size: var(--fs-md); padding: 0 var(--sp-3); }
+/* 主图三页：读数、图、图例 */
 .is-full #tlx.tlx { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid.mc-grid.mc-grid { flex: 1 1 0; min-height: 0; display: grid; grid-template: "rd rd" auto "ly ch" minmax(0, 1fr) "lg lg" auto / 0 minmax(0, 1fr); gap: var(--sp-2) 0; align-items: stretch; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mc-side.mc-side { display: contents; }
-:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) { grid-area: rd; min-height: 0; margin: 0; padding: 0; border: 0; }
+:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) { grid-area: rd; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mc-ly.mc-ly.mc-ly { grid-area: ly; display: none; align-content: start; overflow-y: auto; margin: 0; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-box, .ovs-g1) { grid-area: ch; min-height: 0; min-width: 0; }
-:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mc-box { height: 100%; overflow: hidden auto; }
+:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mc-box { height: 100%; overflow: hidden; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg { grid-area: lg; display: flex; flex-wrap: wrap; gap: var(--sp-0) var(--sp-5); margin: 0; font-size: var(--fs-sm); }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg .lg-g { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); } :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg .lg-k { flex: none; }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full.is-side .mc-grid.mc-grid.mc-grid { grid-template-columns: 248px minmax(0, 1fr); column-gap: var(--sp-5); }
 :is(#timeline, #ovm-pane, #ovs-hist).is-full.is-side .mc-grid .mc-ly.mc-ly.mc-ly { display: grid; }
-/* 读数排成一行：前面是哪一天、哪一格，后面各维读数 */
-.is-full :is(.mc-read, .ovs-read) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-5); }
+/* 读数固定两行，不折行：换一天字数变了，图的高度也不跟着跳 */
+.is-full :is(.mc-read, .ovs-read) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-5); white-space: nowrap; overflow: hidden; }
 .is-full :is(.mc-read, .ovs-read) .rd-h b { font-size: var(--fs-lg); } .is-full :is(.mc-read, .ovs-read) .rd-e { margin: 0; font-size: var(--fs-sm); }
-:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 0 var(--sp-5); margin: 0; font-size: var(--fs-md); }
-:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l > div { display: flex; gap: var(--sp-2); } :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l dd small { display: inline; }
-/* 三级指标：标题和区间一行，图撑满，摘要在下面 */
-.ldr-s.is-full h5 { flex: none; align-items: center; margin: 0; font-size: var(--fs-md); } .is-full .ldr-fn { font-size: var(--fs-lg); margin-right: var(--sp-2); }
-.ldr-s.is-full .ldr-h4s { font-size: var(--fs-sm); }
-.ldr-s.is-full .ldr-rg { align-self: flex-start; margin: 0; } .ldr-s.is-full .ldr-rg button { font-size: var(--fs-md); min-height: 32px; padding: 0 var(--sp-3); }
+:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { flex: 1 0 100%; display: flex; flex-wrap: nowrap; gap: 0 var(--sp-5); margin: 0; font-size: var(--fs-md); }
+:is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l > div { display: flex; flex: none; gap: var(--sp-2); } :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l dd small { display: inline; }
+/* 三级指标：标题、区间、关闭一行，图撑满，摘要在下面 */
+.ldr-s.is-full h5 { flex: none; flex-wrap: nowrap; align-items: center; min-height: 40px; margin: 0 21rem 0 0; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; }
+.is-full .ldr-fn { font-size: var(--fs-lg); margin-right: var(--sp-2); } .ldr-s.is-full .ldr-h4s { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); }
+.ldr-s.is-full .ldr-fs { position: absolute; top: var(--sp-3); right: var(--sp-5); height: 40px; align-items: center; } .ldr-s.is-full .ldr-fs .fsb { width: 5.5rem; justify-content: center; }
+.ldr-s.is-full > .ldr-rg { position: absolute; top: var(--sp-3); right: calc(var(--sp-5) + 6.25rem); margin: 0; } .ldr-s.is-full .ldr-rg button { font-size: var(--fs-md); min-height: 32px; padding: 0 var(--sp-3); }
 .ldr-s.is-full .ldr-sum { font-size: var(--fs-md); margin: 0; }
 .ldr-s.is-full .ldr-ch { flex: 1 1 0; height: auto; min-height: 0; }
-.ldr-calc.is-full .ldr-cg { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 27rem) minmax(0, 1fr); align-items: stretch; }
-.ldr-calc.is-full .ldr-cg > :first-child { overflow-y: auto; } .ldr-calc.is-full .ldr-cg > :last-child { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; }
-.ldr-calc.is-full .ldr-lg { font-size: var(--fs-md); }
-/* 窄屏（竖着没转的时候） */
-.full-nar .is-full.is-full.is-full { padding: var(--sp-2) var(--sp-3); }
-.full-nar .is-full #tlx-bar .tlx-g2 { display: none; }   /* 手机上只留时间段和退出：地方给图 */
-.full-nar .is-full .mc-cu { display: none; }
-.full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full.is-side .mc-grid.mc-grid.mc-grid { grid-template: "rd" auto "ly" minmax(0, 38vh) "ch" minmax(0, 1fr) "lg" auto / minmax(0, 1fr); }
-.full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { font-size: var(--fs-xs); gap: 0 var(--sp-3); }
+.ldr-calc.is-full .ldr-cg { flex: 1 1 0; min-height: 0; grid-template-columns: minmax(0, 25rem) minmax(0, 1fr); align-items: stretch; }
+.ldr-calc.is-full .ldr-cg > :first-child { overflow-y: auto; } .ldr-calc.is-full .ldr-lg { font-size: var(--fs-md); white-space: nowrap; }
+.ldr-calc.is-full .ldr-cg > :last-child { display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-4); min-height: 0; }
+.ldr-calc.is-full .ldr-cg > :last-child > .ldr-rg { margin: 0; } .ldr-calc.is-full .ldr-cg > :last-child > :is(.ldr-ch, .ldr-sum) { grid-column: 1 / -1; } .ldr-calc.is-full .ldr-ch { height: 100%; }
+/* 矮（手机横着、横过来）和窄：只留时间段、按钮、哪一天和图 */
+:is(.full-low, .full-nar) .is-full .mc-cu, :is(.full-low, .full-nar) .is-full > .hd > .st, :is(.full-low, .full-nar) .ldr-calc.is-full .ldr-cg > :first-child { display: none; }
+:is(.full-low, .full-nar) .ldr-calc.is-full .ldr-cg { grid-template-columns: minmax(0, 1fr); }
+:is(.full-low, .full-nar) .is-full :is(.seg button, .fsb) { padding: 0 var(--sp-2); }
+.full-low .is-full.is-full.is-full { padding: var(--sp-1) var(--sp-3); gap: var(--sp-1); }
+.full-low :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg, .full-low :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { display: none; }
+.full-low .ldr-s.is-full h5 { margin-right: 17rem; } .full-low .ldr-s.is-full .ldr-fs { top: var(--sp-1); right: var(--sp-3); } .full-low .ldr-s.is-full .ldr-fs .fsb { width: 4.75rem; } .full-low .ldr-s.is-full > .ldr-rg { top: var(--sp-1); right: calc(var(--sp-3) + 5.25rem); }
+.full-nar .is-full.is-full.is-full { padding: var(--sp-2) var(--sp-3); } .full-nar .is-full #tlx-bar .tlx-g1, .full-nar .is-full > .hd { flex-wrap: wrap; }
+.full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full.is-side .mc-grid.mc-grid.mc-grid { grid-template: "rd" auto "ly" minmax(0, 40%) "ch" minmax(0, 1fr) "lg" auto / minmax(0, 1fr); }
+.full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { flex-wrap: wrap; font-size: var(--fs-xs); gap: 0 var(--sp-3); }
 .full-nar :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg { font-size: var(--fs-xs); gap: 0 var(--sp-3); max-height: 6.4em; overflow-y: auto; }   /* 图例多时自己滚 */
-.full-nar .ldr-calc.is-full .ldr-cg { grid-template-columns: minmax(0, 1fr); }
-.full-nar .ldr-calc.is-full .ldr-cg > :first-child { display: none; }
-/* 手机横过来：矮，图例收起，读数只留一行 */
-.full-low .ldr-calc.is-full .ldr-cg { grid-template-columns: minmax(0, 1fr); }
-.full-low .ldr-calc.is-full .ldr-cg > :first-child { display: none; }
-.full-low .is-full.is-full.is-full { padding-block: var(--sp-1); gap: var(--sp-1); }
-.full-low .is-full #tlx-bar .tlx-g2, .full-low .is-full .mc-cu, .full-low :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid .mch-lg.mch-lg.mch-lg, .full-low :is(#timeline, #ovm-pane, #ovs-hist).is-full .mc-grid :is(.mc-read, .ovs-read) .rd-l { display: none; }
-.full-low.has-full:not(.full-nar) .is-full #tlx-bar .fsb-g { top: var(--sp-1); } .full-low .is-full .ovs-from.ovs-from { display: none; }
-/* 三级指标：区间按钮并到标题行，分项的图例并到选项行，两行都让给图 */
-.full-low .ldr-s.is-full h5 { min-height: 40px; margin-right: 18.5rem; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; } .full-low .ldr-s.is-full h5 .ldr-h4s { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.full-low .ldr-s.is-full .ldr-fs { position: absolute; top: var(--sp-1); right: var(--rp); } .full-low .ldr-s.is-full > .ldr-rg { position: absolute; top: var(--sp-1); right: calc(var(--rp) + 7rem); }
-.full-low .ldr-s.is-full .ldr-rg button { padding: 0 var(--sp-2); }
-.full-low .is-full > .hd > .st { display: none; }   /* 标题图里已经有 */
-.full-low .ldr-calc.is-full .ldr-cg > :last-child { display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); align-items: center; gap: var(--sp-1) var(--sp-4); }
-.full-low .ldr-calc.is-full .ldr-cg > :last-child > :is(.ldr-ch, .ldr-sum) { grid-column: 1 / -1; } .full-low .ldr-calc.is-full .ldr-ch { height: 100%; }
-/* 竖着拿：整块转 90 度铺满。left: 100% 是屏幕右边，从那里往下排；刘海在转过来的左边 */
-.full-rot .is-full.is-full.is-full { inset: 0 auto auto 100%; width: 100vh; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: rotate(90deg);
-  --rp: max(var(--sp-5), env(safe-area-inset-bottom)); padding-left: max(var(--sp-5), env(safe-area-inset-top)); padding-right: var(--rp); }
-.full-rot .is-full, .full-rot .is-full * { touch-action: none; }   /* 滚动和平移都自己处理（app.js 的 dragMove、图表库） */
-.full-low:not(.full-rot) .is-full.is-full.is-full { --rp: max(var(--sp-5), env(safe-area-inset-right)); padding-left: max(var(--sp-5), env(safe-area-inset-left)); padding-right: var(--rp); }
-.tpi.is-rot { transform-origin: 0 0; rotate: 90deg; width: max-content; max-width: min(520px, calc(100vh - 24px)); max-height: calc(100vw - 24px); overflow-y: auto; }
+.full-nar .ldr-s.is-full h5 { margin-right: 6.5rem; } .full-nar .ldr-s.is-full > .ldr-rg { position: static; align-self: flex-start; } .full-nar .ldr-s.is-full .ldr-fs { top: var(--sp-2); right: var(--sp-3); }
+.tpi.is-rot { transform-origin: 0 0; rotate: 90deg; width: max-content; max-width: 520px; }
 
 /* ------------------------------------------------------------------ 打印（第三版）：白底黑字，只印当前这一页；总览缩成一张 A4 竖版，走势图换成静态图 */
 @media print {

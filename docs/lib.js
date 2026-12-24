@@ -448,9 +448,9 @@
   function plain(e) { return e.ctrlKey || e.metaKey || e.shiftKey || e.button; }   // 新标签页打开这类点击交还浏览器
 
   // ---------------------------------------------------------------- 详情：在那一行下面就地展开，同一时刻只展开一行
-  // 图表全屏（用户 12-24）：每张图所在的一段能单独铺满屏幕，全屏时标题前写上指标名。按钮由 docs/app.js 接管
+  // 图表放大（用户 12-24）：每张图所在的一段能单独放大到屏幕的 3/4，放大时标题前写上指标名。按钮由 docs/app.js 接管
   function fullBtn(id, name) {
-    return '<span class="fsb-g ldr-fs"><button type="button" class="fsb" data-full="' + id + '">' + icon("expand") + '<span class="fsb-t">全屏</span><span class="sr">：' + name + "</span></button></span>";
+    return '<span class="fsb-g ldr-fs"><button type="button" class="fsb" data-full="' + id + '">' + icon("expand") + '<span class="fsb-t">放大</span><span class="sr">：' + name + "</span></button></span>";
   }
   function fullName() { return '<span class="ldr-fn fs-only">' + esc(nameOf(det.code)) + "</span>"; }
   function rangeSeg(cls) {
@@ -828,7 +828,7 @@
     }
     say("区间：" + { all: "全部", "5y": "近 5 年", "1y": "近 1 年" }[det.range]);
   }
-  // 进出全屏、全屏时窗口变了：按新的大小重画，拖动缩放过的位置留着
+  // 放大、关掉、放大时窗口变了：按新的大小重画，拖动缩放过的位置留着
   function redraw() {
     var r = det.code && IDX && IDX.rows[det.code], d = r && D[r.src_g] && D[r.src_g][r.src];
     if (!d || !d.v || !$("ldr-c1")) return;
@@ -841,10 +841,10 @@
     det.charts.forEach(function (c) { var o = c.getOption(), q = o && o.dataZoom && o.dataZoom[0]; if (q) det.z[c.getDom().id] = [q.start, q.end]; });
   }
   function zoomed(id, q) { var w = det.z && det.z[id]; if (w) { q.start = w[0]; q.end = w[1]; } return q; }
-  // 全屏时字号、留白放大、线放粗；平时都是 1
+  // 放大时字号、留白放大、线放粗；平时都是 1
   function sizeOf(box) {
     var on = !!box.closest(".is-full"), v = on ? window.msView() : [0, 0];
-    zf = !on || v[0] <= 700 || v[1] < 560 ? 1 : v[0] >= 1600 && v[1] >= 800 ? 1.45 : 1.2;
+    zf = !on || v[0] <= 700 || v[1] < 560 ? 1 : v[0] >= 1500 && v[1] >= 780 ? 1.45 : 1.2;
     return on;
   }
   var zf = 1;
@@ -906,7 +906,7 @@
     var box1 = $("ldr-c1");
     if (box1) {
       var on1 = sizeOf(box1), H1 = hasP ? 300 : 200;
-      box1.style.height = on1 ? "" : H1 + "px";   // 全屏时由样式撑满
+      box1.style.height = on1 ? "" : H1 + "px";   // 放大时由样式撑满
       if (on1) H1 = Math.max(box1.clientHeight, 180);
       var h2 = on1 ? Math.max(60, Math.round(H1 * 0.27)) : 80;   // 分位那一格的高度
       var ch = E.init(box1, null, { renderer: "canvas" });

@@ -76,7 +76,7 @@
     var t125 = [], e, v, j, m = [1, 2, 5];
     for (e = Math.floor(Math.log(lo) / Math.LN10); e <= Math.ceil(Math.log(hi) / Math.LN10); e++)
       for (j = 0; j < 3; j++) { v = m[j] * Math.pow(10, e); if (v >= lo && v <= hi) t125.push(v); }
-    if (t125.length >= (mx > 5 ? 5 : 3)) return t125;   // 全屏时图高，刻度给密一点
+    if (t125.length >= (mx > 5 ? 5 : 3)) return t125;   // 放大时图高，刻度给密一点
     var st = [200, 500, 1000, 2000, 5000];
     for (var k = 0; k < st.length; k++) {
       var s = st[k], t = [];
@@ -102,7 +102,7 @@
     var chart = mk(box), read = cfg.read, sum = cfg.sum, cellNote = cfg.cellNote, bar = cfg.bar;
     var win = [0, N - 1], pin = -1, hover = -1, cur = N - 1, hl = 0, layerHp = false, boxMode = false, G = null, zt = 0;
     var om = cfg.ovs || { nmax: 1, x: 0, ext: "" };
-    // 全屏（用户 12-24）：字号、留白、符号放大 Z 倍，线放粗；平时 Z = 1，画出来和原来一样
+    // 放大（用户 12-24）：字号、留白、符号放大 Z 倍，线放粗；平时 Z = 1，画出来和原来一样
     var Z = 1;
     function z(n) { return Math.round(n * Z); }
     function lw(n) { return Z > 1 ? n * 1.3 : n; }
@@ -152,7 +152,7 @@
     // 叠加的都画在走势图里（用户 12-10：不要在下面另放色带）：趋势档、超跌分级是背景色，温度档给指数线上色
     function geom() {
       var fb = fullBox(), V = fb ? window.msView() : null, nw = fb ? V[0] <= 700 : narrow(), av = fb ? fb.clientHeight : 0;   // 竖着拿、图横过来时按横过来的宽高算
-      Z = !fb || nw || V[1] < 560 ? 1 : V[0] >= 1600 && V[1] >= 800 ? 1.45 : 1.2;
+      Z = !fb || nw || V[1] < 560 ? 1 : V[0] >= 1500 && V[1] >= 780 ? 1.45 : 1.2;
       var L = nw ? 46 : z(58), rh = z(16);
       // 右边留白只在有东西要写时才留（线尾的名字、右轴、副图的档名）
       var need = sel.ew.o || sel.erp.o || SUBS.some(function (k) { return sel[k].s; }), R = need ? (nw ? 40 : z(76)) : (nw ? 10 : 18);
@@ -162,21 +162,22 @@
         if (!sel[k].s) return;
         var rows = k === "evt" ? ["情绪", "事件"] : k === "cell" ? [nw ? "③ / ⑨" : "在 ③ / ⑨"].concat(hl ? ["所选格"] : []) : null;
         y += z(34);
-        var h = rows ? rows.length * rh : Math.max(nw ? 78 : z(96), Math.round(av * 0.15));
+        var h = rows ? rows.length * rh : fb ? Math.max(72, Math.round(av * 0.15)) : nw ? 78 : 96;
         P.push({ k: k, top: y, h: h, rows: rows });
         y += h;
       });
       var sl = F.zoom ? z(24) : 0, tail = F.zoom ? z(26) + sl + 10 : z(30);
       // 02：整张图的高度由 cfg.fill 定（占满首屏），走势图吃掉副图剩下的；勾掉副图时走势图变高，整张图不缩
-      // 全屏时三页都这样：走势图吃掉屏幕剩下的高度；副图太多放不下时图框里可以往下滚
+      // 放大时三页都这样：走势图吃掉剩下的高度；副图太多放不下时图框里可以往下滚
       if (fb || (cfg.fill && !nw)) {
-        var d = fb ? Math.max(180 - h0, av - (y + tail)) : Math.max(240 - h0, cfg.fill() - (y + tail));
+        var d = fb ? Math.max((V[1] <= 520 ? 130 : 150) - h0, av - (y + tail)) : Math.max(240 - h0, cfg.fill() - (y + tail));
         y += d; P.forEach(function (p, i) { if (i) p.top += d; else p.h += d; });
       }
+      if (fb) fb.style.overflowY = y + tail > av + 1 ? "scroll" : "hidden";   // 放不放滚动条在画之前定好：Windows 的滚动条占 15px 宽，画完才冒出来的话底色会和线对不上
       return { nw: nw, L: L, R: R, P: P, SP: SP, sl: sl, slTop: y + z(26), rh: rh, H: y + tail };
     }
     function drawBands() {
-      var dpr = window.devicePixelRatio || 1, W = box.clientWidth, H = G.H;
+      var dpr = window.devicePixelRatio || 1, W = chart.getWidth(), H = G.H;   // 和图表库同一个宽度，底色和线永远对齐
       if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
         cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
         cv.style.width = W + "px"; cv.style.height = H + "px";
@@ -326,7 +327,7 @@
       if (!(lo < hi)) { lo = lo > 0 && lo < Infinity ? lo : 1000; hi = lo * 1.2; lo /= 1.2; }
       lo *= 0.97; hi *= 1.03;
       var a = Math.log(lo), b = Math.log(hi), lh = lane();
-      return { min: lh ? a - (b - a) * (lh + 4) / (G.P[0].h - lh - 4) : a, max: b, ticks: niceTicks(lo, hi, Z > 1 ? 9 : 5).map(Math.log) };   // 图底有细带时线往上让
+      return { min: lh ? a - (b - a) * (lh + 4) / (G.P[0].h - lh - 4) : a, max: b, ticks: niceTicks(lo, hi, Z > 1 && G.P[0].h > 260 ? 9 : 5).map(Math.log) };   // 图底有细带时线往上让
     }
     function gridLines(pa) {
       return pa.ticks.map(function (t) { return { yAxis: t, lineStyle: { color: C.line, type: "solid", width: 1 }, label: { show: false } }; });
@@ -565,13 +566,12 @@
 
     function build() {
       var fb = fullBox();
-      legend();   // 先列图例：全屏时图的高度是图例、读数排完剩下的
-      if (fb) fb.style.overflow = "hidden";   // 量高度时不让旧图撑出滚动条
+      legend();   // 先列图例：放大时图的高度是图例、读数排完剩下的
+      if (!fb) (box.closest(".mc-box") || box).style.overflowY = "";
       var o = option();
       box.style.height = G.H + "px";
       chart.resize();
       chart.setOption(o, true);
-      if (fb) fb.style.overflow = "";
       drawBands();
       if (boxMode) chart.dispatchAction({ type: "takeGlobalCursor", key: "dataZoomSelect", dataZoomSelectActive: true });
       after();
@@ -987,7 +987,7 @@
     }, 150);
   }, { passive: true });
 
-  // 进出全屏、全屏里打开勾选框：按新的大小重画（docs/app.js）
+  // 放大、关掉、放大后打开勾选框：按新的大小重画（docs/app.js）
   window.addEventListener("ms:full", function (e) { MCS.forEach(function (m) { if (e.detail.el.contains(m.box)) m.build(); }); });
 
   window.MSCharts = {
