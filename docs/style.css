@@ -1452,6 +1452,8 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .vh { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--sp-4); }
   .vh h2 { font-size: var(--fs-2xl); }
 }
+/* 320 宽的手机：右上角按钮收掉小箭头，站名和日期都留着 */
+@media (max-width: 350px) { .hx-upd { padding: 0 10px; } .hx-upd .hx-chev { display: none; } .hx-tools { gap: 4px; } }
 /* 手机横屏等矮屏：标签栏图标和文字并排，触控区仍 ≥ 44px，把高度让给内容 */
 @media (max-width: 960px) and (max-height: 480px) {
   .tabs a { flex-direction: row; gap: var(--sp-1); min-height: 44px; font-size: var(--fs-xs); }
