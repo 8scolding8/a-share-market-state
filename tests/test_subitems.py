@@ -73,6 +73,7 @@ def _ctx(frames, day):
 @needs_data
 @pytest.mark.parametrize("day", ["last", "过热", "恐慌", "常温走平", "没有IV", "缺"])
 def test_page_matches_the_model_on_any_day(frames, day):
+    from mstate.site.home import due
     from mstate.site.views import WARN_HREF, confirm_groups
     ctx = _ctx(frames, day)
     h = SP.view(ctx, str(ctx.t.date()))
@@ -88,6 +89,11 @@ def test_page_matches_the_model_on_any_day(frames, day):
         assert f"--m:{ax.pos(ax.mean):.2f}%" in sec and f"<b>{ax.total(ax.mean)}</b>" in sec
         if day != "缺":
             assert abs(sum(ok) / len(ok) - ax.mean) < 1e-9
+    # 分数越了线、档还没换：几天、指向哪一档，和总览换档进度的环同一个数、同一种说法；没有越线的那个分数不写
+    want = [f"{x}，{y}" for x, y in re.findall(r'data-tip="([^"]+)" data-tipv="(指向[^"]+)"', due(ctx))]
+    assert re.findall(r"<dt>换档</dt><dd><span>([^<]+)</span></dd>", h) == want and "候选" not in h
+    if day == "last":
+        assert len(want) == (int(ctx.r["trend_cnt"]) > 0) + (int(ctx.r["temp_cnt"]) > 0)
     # C：每条的尺和判定同向（点在满足的那一侧，当且仅当判定为满足）
     def leaves(n):
         for x in n.items:

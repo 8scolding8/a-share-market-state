@@ -188,9 +188,9 @@ def score(ctx: Ctx, dim: str, items: list[dict], warns: dict) -> str:
     if not up and not dn:
         pull = "<div><dt>各项</dt><dd><span>都等于平均分</span></dd></div>"
     cnt = int(r[f"{dim}_cnt"])
-    if cnt > 0:   # 分数已经越线、档还没换：写出候选和连续了几天，免得大字的分数和档位看着对不上
+    if cnt > 0:   # 分数已经越线、档还没换：写离开当前档几天、指向哪一档，免得大字的分数和档位看着对不上。说法同总览的换档进度（home.due）
         k = p["trend" if tr else "temperature"]["confirm_days"]
-        pull += f'<div><dt>候选</dt><dd><span>{ax.names[int(r[f"{dim}_cand"])]} 已连续 {cnt} / {k} 天</span></dd></div>'
+        pull += f'<div><dt>换档</dt><dd><span>离开{ax.names[ax.lvl]} {cnt} / {k} 天，指向{ax.names[int(r[f"{dim}_cand"])]}</span></dd></div>'
     prev = float(o[dim].iloc[-2]) if len(o) > 1 else float("nan")
     g1, g2 = ax.pos(ax.bands[0]), ax.pos(ax.bands[1])
     zones = "".join(f'<span class="{"on" if k == ax.lvl else ""}" style="left:{(a + b) / 2:.2f}%">{mark(k)}{ax.names[k]}</span>' for k, a, b in ((0, 0, g1), (1, g1, g2), (2, g2, 100)))

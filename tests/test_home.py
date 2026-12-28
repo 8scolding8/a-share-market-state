@@ -71,6 +71,16 @@ def test_every_day_is_short_labels_with_signed_returns(days):
         assert re.search(r"中证全指 [+−]?\d+\.\d\d%", d["sayv"]) and re.fullmatch(r"[+−]\d\.\d\d", d["t"]["v"]), d["d"]
 
 
+def test_names_are_never_cut_with_an_ellipsis():
+    """分项、确认条件、搜索里的名字：按最长的定宽，放不下就折行，不用省略号（2026-12-29 验收时提的）。
+    真截没截、压没压到旁边由浏览器量，这里只防有人把省略号加回来。"""
+    css = re.sub(r"/\*.*?\*/", "", (DOCS / "style.css").read_text("utf-8"), flags=re.S)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    for box in (".hx-lo", ".hx-lf", ".hx-op"):
+        mine = [(a.strip(), b) for a, b in rules if re.search(re.escape(box) + r"(?![\w-])", a)]
+        assert mine and not [a for a, b in mine if "ellipsis" in b], box
+
+
 REC = {"to": "2026-12-28", "test": {"ok": 17, "n": 17}, "x": "</script><b>"}
 
 
