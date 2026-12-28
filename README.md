@@ -9,7 +9,7 @@
 - 三级指标数据状态（138 个独立指标逐条）：[docs/三级指标数据状态.md](docs/三级指标数据状态.md)
 - 产品背景（用户、用途、硬约束）：[PRODUCT.md](PRODUCT.md)
 - 看板设计规范（令牌、语义色、组件、交互与无障碍）：[DESIGN.md](DESIGN.md)
-- 第一次看：打开 <https://8scolding8.github.io/a-share-market-state/#help>，一屏导览写了看板回答什么、先看哪页、每页回答的问题和颜色的意思（顶栏「怎么看」或按 `?` 也能打开）。
+- 第一次看：打开 <https://8scolding8.github.io/a-share-market-state/#help>，一屏导览写了看板回答什么、先看哪页、每页回答的问题和颜色的意思（页面上的「怎么看」或按 `?` 也能打开）。
 
 页面上只放名称、数字、单位、短标签和紧凑的数字事实；说明收在 ⓘ 提示和折叠里，「方法与数据」页是口径的唯一出处（用户 2026-12-09 定，规则见 DESIGN.md「文字规则」，`tests/test_words.py` 检查）。
 
@@ -154,10 +154,11 @@ export ASHARE_DATA_DIR=<qe 目录>/data TUSHARE_TOKEN=<token>
 
 四个 skill 在 `skills/`：`ashare-timing-daily`（每天值守自动更新，只看结果），以及任务书 P2-2、P3-1、P3-2 的`ashare-timing-collect`（采集）、`ashare-timing-compute`（指标计算）、`ashare-timing-signal`（状态与信号），各自写了步骤、增量规则、常见坑和验收办法。
 
-`run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`。
+`run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`；九页共用的侧栏、更新面板和搜索在 `shell.py` 和 `docs/shell.js`，总览的首屏和按天联动在 `home.py` 和 `docs/home.js`（2026-12-28 起）。
 
 交互图（市场总览、历史时间线、超跌分级三页的主图；其余的图都由生成器直接画进网页，不用图表库）：
 - 主图（用户 2026-12-10 要求）：中证全指配趋势档、温度档、恐慌 / 过热、超跌分级、股债性价比，每项都能勾「叠加」（画在走势图上）或「副图」（走势图下面单独一格）。三页共用 `docs/charts.js` 的 `mainChart`；勾选框和默认勾哪几项由 `mstate/site/mainchart.py` 写进页面；超跌分级、股债性价比两列由 `mstate/site/payload.py` 的 `main_cols` 写进 `docs/chart-data.js`（超跌分级页用它自己的 `oversold-data.js`）。画法见 [DESIGN.md](DESIGN.md)「主图」。
+- 数字滚动用 Number Flow 0.6.2 的无框架版（`docs/vendor/number-flow.lite-0.6.2.min.js`，15 KB，MIT），只在总览点选另一天时用；协议和重做的办法在同目录 `LICENSE-number-flow.txt`。
 - 图表库是 Apache ECharts 6.1.0 的 common 包，放在 `docs/vendor/echarts.common.min.js`，同源加载，不走 CDN；协议（Apache-2.0）和 NOTICE 在同一目录。这个文件不要改，测试里记着它的 SHA-256。
 - `docs/charts.js` 是手写的图表配置；`docs/chart-data.js` 由生成器写出，是这些图要用的模型输出。
 - 改了 `docs/` 下任何一个样式、脚本或数据文件，都要重新运行 `mstate site`：页面按文件内容的哈希引用它们，测试会核对。

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from ..model import CIRCLED, cell_no, neutral_name
-from .charts import TEMP_NAME, TREND_NAME, _flat, exit_line, trail_summary, yes
+from .charts import TEMP_NAME, TREND_NAME, exit_line, trail_summary, yes
 from .fmt import E, num, pct, tip
 
 MASS = (0.95, 0.80, 0.65, 0.50, 0.30)   # 五级深浅各圈住最密的多少日子，从外到里
@@ -99,8 +99,8 @@ def contours(d: np.ndarray, level: float) -> list[list[tuple[float, float]]]:
 
 
 # ---------------------------------------------------------------------- 画图
-W, H = 440, 486
-L, T, PW, PH = 40, 24, 346, 416   # 图面：左边档名、上边档名、右边和下边刻度与读数牌
+W, H = 440, 470
+L, T, PW, PH = 40, 24, 346, 416   # 图面：左边档名、上边档名、右边和下边刻度
 
 
 def _x(m: float) -> float:
@@ -168,18 +168,6 @@ def gap(p: dict, dim: str, v: float, lvl: int) -> tuple[float, float, bool]:
     return float(b), abs(v - b), False
 
 
-def _plate(x, y, w, txt, side: str) -> str:
-    """轴上的读数牌：白底深字，尖头指着刻度。"""
-    h = 20
-    if side == "r":
-        d = f"M{x:.1f} {y:.1f}l5 -5v-{h / 2 - 5:.0f}h{w}v{h}h-{w}v-{h / 2 - 5:.0f}z"
-        tx, ty = x + 5 + w / 2, y + 4.5
-    else:
-        d = f"M{x:.1f} {y:.1f}l5 5h{w / 2 - 5:.1f}v{h}h-{w}v-{h}h{w / 2 - 5:.1f}z"
-        tx, ty = x, y + 5 + h / 2 + 4.5
-    return f'<path class="sp-pl" d="{d}"/><text class="sp-pt" x="{tx:.1f}" y="{ty:.1f}" text-anchor="middle">{txt}</text>'
-
-
 def off_cell_days(o: pd.DataFrame, p: dict) -> int:
     """当天分数直接落在的格，与判定的格不同的天数（换档要越过退出线并连续确认，所以会不同）。"""
     tb, mb = p["trend"]["bands"], p["temperature"]["bands"]
@@ -193,19 +181,17 @@ def raw_cells(o: pd.DataFrame, tb, mb) -> np.ndarray:
     return (2 - tl) * 3 + ml + 1
 
 
-def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
-    """整张图加图下说明。wait：截止日在 ③ / ⑨ 且未确认。"""
+def plane_day(o: pd.DataFrame, p: dict, wait: bool, share=None) -> dict:
+    """截止到 o 最后一天，图上跟着日子变的部分：点的位置、换档缓冲带、九格的字和刻度（要让开圆圈）、到退出线的尺寸线、读屏的一段话。
+    首页日带每一天各取一份（home.day_models）。wait：那天在 ③ / ⑨ 且未确认；share：格里写的占比，不给就按 o 算（看旧日子时仍写到截止日的占比）。"""
     last, d = o.iloc[-1], o.index[-1]
     tb, mb = p["trend"]["bands"], p["temperature"]["bands"]
     tl, ml, c = int(last["trend_lvl"]), int(last["temp_lvl"]), int(last["cell"])
     base = cell_no(tl, ml)
     v_t, v_m = float(last["trend"]), float(last["temp"])
-    clt, clm = min(max(v_t, -1), 1), min(max(v_m, 0), 1)
     tx = {0: (-1.0, tb[0]), 1: (tb[0], tb[1]), 2: (tb[1], 1.0)}
     mx = {0: (0.0, mb[0]), 1: (mb[0], mb[1]), 2: (mb[1], 1.0)}
-    share = o["cell"].value_counts(normalize=True)
-    s = [f'<rect class="sp-bg" x="{L}" y="{T}" width="{PW}" height="{PH}"/>',
-         f'<g clip-path="url(#sp-clip)" aria-hidden="true">{_paths(o)}<path class="sp-dots" id="sp-dots" d=""/></g>']
+    share = o["cell"].value_counts(normalize=True) if share is None else share
     # 换档缓冲带：退出线到进入线之间，进了这一档以后分数落在这里还不会换档
     e_m, e_t = exit_line(p, "temp", ml), exit_line(p, "trend", tl)
     y0, y1 = _y(tx[tl][1]), _y(tx[tl][0])
@@ -213,31 +199,22 @@ def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
     buf = ""
     if e_m is not None:
         a, b = sorted((_x(e_m), _x(mx[ml][0] if ml == 2 else mx[ml][1])))
-        buf += f'<rect class="sp-buf" x="{a:.1f}" y="{y0:.1f}" width="{b - a:.1f}" height="{y1 - y0:.1f}"/>'
-        buf += f'<line class="sp-ex" x1="{_x(e_m):.1f}" x2="{_x(e_m):.1f}" y1="{y0:.1f}" y2="{y1:.1f}"/>'
+        buf += f'<rect class="sp-buf" x="{a:.1f}" y="{y0:.1f}" width="{b - a:.1f}" height="{y1 - y0:.1f}"/><path class="sp-ex" d="M{_x(e_m):.1f} {y0:.1f}V{y1:.1f}"/>'
     if e_t is not None:
         a, b = sorted((_y(e_t), _y(tx[tl][0] if tl == 2 else tx[tl][1])))
-        buf += f'<rect class="sp-buf" x="{x0:.1f}" y="{a:.1f}" width="{x1 - x0:.1f}" height="{b - a:.1f}"/>'
-        buf += f'<line class="sp-ex" x1="{x0:.1f}" x2="{x1:.1f}" y1="{_y(e_t):.1f}" y2="{_y(e_t):.1f}"/>'
-    s.append(f'<g aria-hidden="true">{buf}')
-    for b in mb:
-        s.append(f'<line class="sp-bd" x1="{_x(b):.1f}" x2="{_x(b):.1f}" y1="{T}" y2="{T + PH}"/>')
-    for b in tb:
-        s.append(f'<line class="sp-bd" x1="{L}" x2="{L + PW}" y1="{_y(b):.1f}" y2="{_y(b):.1f}"/>')
-    s.append("</g>")
-    px, py = _x(clm), _y(clt)
+        buf += f'<rect class="sp-buf" x="{x0:.1f}" y="{a:.1f}" width="{x1 - x0:.1f}" height="{b - a:.1f}"/><path class="sp-ex" d="M{x0:.1f} {_y(e_t):.1f}H{x1:.1f}"/>'
+    px, py = _x(min(max(v_m, 0), 1)), _y(min(max(v_t, -1), 1))
     ring_box = (px - R - 1, py - R - 1, px + R + 1, py + R + 1)
     g_m, dist_m, ex_m = gap(p, "temp", v_m, ml)
     g_t, dist_t, ex_t = gap(p, "trend", v_t, tl)
     lines = [(min(px, _x(g_m)), py - 1, max(px, _x(g_m)), py + 1), (px - 1, min(py, _y(g_t)), px + 1, max(py, _y(g_t)))]
     busy = [ring_box, *lines]   # 已经占着的地方，尺寸线的数字要绕开
-    # 九格：编号、占比；整格是到状态矩阵那一格的链接
+    s = []
     for t_ in (2, 1, 0):
         for m_ in (0, 1, 2):
             k = cell_no(t_, m_)
             cx, cy = _x(mx[m_][0]), _y(tx[t_][1])
             cw, ch = _x(mx[m_][1]) - cx, _y(tx[t_][0]) - cy
-            on = " now" if k == c else ""
             # 换档缓冲带伸进隔壁那一格：那一格的编号或占比让开退出线，不和虚线叠在一起
             dy, sx = 18, cx + cw - 7
             if e_t is not None and m_ == ml and t_ == (1 if tl != 1 else -1):
@@ -245,7 +222,7 @@ def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
             if e_m is not None and t_ == tl and m_ == 1 and ml == 2:
                 sx = min(sx, _x(e_m) - 6)
             pc = pct(float(share.get(k, 0)), 0)
-            near = cx <= px <= cx + cw and cy - 1 <= py < cy + 34   # 截止日贴着这一格的上边：圆圈和尺寸线都会压到字
+            near = cx <= px <= cx + cw and cy - 1 <= py < cy + 34   # 那天贴着这一格的上边：圆圈和尺寸线都会压到字
             if near or any(_hit(_box(cx + 8, cy + dy, CIRCLED[k - 1]), q) or _hit(_box(sx, cy + dy, pc, "end"), q) for q in (ring_box, lines[0])):
                 dy = ch - 8   # 字挪到格子下边
             # 竖的尺寸线从字中间穿过：占比让到线的左边，编号让到线的右边
@@ -253,76 +230,80 @@ def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
                 sx = px - 5
             nx = px + 5 if _hit(_box(cx + 8, cy + dy, CIRCLED[k - 1]), lines[1]) else cx + 8
             busy += [_box(nx, cy + dy, CIRCLED[k - 1]), _box(sx, cy + dy, pc, "end")]
-            say = f"{CIRCLED[k - 1]} {neutral_name(k)}，历史占比 {pct(float(share.get(k, 0)), 0)}" + ("，截止日所在格" + ("，未确认" if wait else "") if k == c else "")
-            s.append(f'<a class="sp-a{on}" href="#grid-c{k}"><title>{E(say)}</title><rect class="sp-c" x="{cx + .5:.1f}" y="{cy + .5:.1f}" width="{cw - 1:.1f}" height="{ch - 1:.1f}"/>'
-                     f'<g aria-hidden="true"><text class="sp-no" x="{nx:.1f}" y="{cy + dy:.1f}">{CIRCLED[k - 1]}</text>'
-                     f'<text class="sp-sh" x="{sx:.1f}" y="{cy + dy:.1f}" text-anchor="end">{pc}</text></g></a>')
-    # 近 20 日轨迹：按天直线相连，不平滑；③ / ⑨ 的经确认日实心、未确认空心，其余格小点
-    tr = o.tail(n_trail)
-    tv, mv = tr["trend"].astype(float).clip(-1, 1), tr["temp"].astype(float).clip(0, 1)
-    pts = [(_x(a), _y(b)) for a, b in zip(mv, tv)]
-    s.append('<g class="sp-tr" aria-hidden="true">')
-    seg = []
-    for i in range(1, len(pts)):   # 越近越亮：每一小段自己的透明度
-        (a, b), (e, f) = pts[i - 1], pts[i]
-        seg.append(f'<path class="sp-ln" style="opacity:{0.25 + 0.6 * i / max(len(pts) - 1, 1):.2f}" d="M{a:.1f} {b:.1f}L{e:.1f} {f:.1f}"/>')
-    s += seg
-    for i, ((a, b), (_, r)) in enumerate(zip(pts[:-1], tr.iloc[:-1].iterrows())):
-        k = int(r["cell"])
-        cls, rad = ("sp-dt0", 1.6) if k not in (3, 9) else ("sp-dt1", 2.6) if yes(r["confirmed"]) else ("sp-dt2", 2.6)
-        s.append(f'<circle class="{cls}" style="opacity:{0.45 + 0.55 * i / max(len(pts) - 1, 1):.2f}" cx="{a:.1f}" cy="{b:.1f}" r="{rad}"/>')
-    s.append("</g>")
-    # 尺寸线：从今天的位置量到退出线（中间档量到近的档界）
-    s.append('<g aria-hidden="true">' + _dim(px, py, _x(g_m), py, num(dist_m, 3), "temp", busy) + _dim(px, py, px, _y(g_t), num(dist_t, 3), "trend", busy) + "</g>")
-    # 截止日：实心白点；未确认时外圈虚线，经确认时外圈实线
-    ring = "sp-rg wait" if wait else "sp-rg"
-    s.append(f'<g aria-hidden="true"><circle class="{ring}" cx="{px:.1f}" cy="{py:.1f}" r="{R}"/><circle class="sp-now" cx="{px:.1f}" cy="{py:.1f}" r="5"/>'
-             f'<g id="sp-hv" class="sp-hv" visibility="hidden"><path d="M-9 0h18M0 -9v18"/><circle r="5"/></g></g>')
-    # 档名与刻度；读数牌占着的刻度不再写
-    ax = []
+            on = " on" if k == c else ""
+            s.append(f'<text class="sp-no{on}" x="{nx:.1f}" y="{cy + dy:.1f}">{CIRCLED[k - 1]}</text><text class="sp-sh{on}" x="{sx:.1f}" y="{cy + dy:.1f}" text-anchor="end">{pc}</text>')
+    # 尺寸线：从那天的位置量到退出线（中间档量到近的档界）
+    dims = _dim(px, py, _x(g_m), py, num(dist_m, 3), "temp", busy) + _dim(px, py, px, _y(g_t), num(dist_t, 3), "trend", busy)
     for k in (2, 1, 0):
         yy = (_y(tx[k][0]) + _y(tx[k][1])) / 2
         if px - R < L - 4 and abs(yy - py) < R + 14:   # 圆圈伸出左边：档名让到圆圈上面或下面
             yy = py + (R + 18) * (1 if yy >= py else -1)
-        ax.append(f'<g class="sp-bn{" now" if k == tl else ""}"><text x="{L - 8}" y="{yy + 1:.1f}" text-anchor="end">{TREND_NAME[k]}</text>'
-                  f'<use class="tg tc-{k}" href="#i-{ {2: "t-up", 1: "t-flat", 0: "t-down"}[k] }" x="{L - 26:.0f}" y="{yy + 5:.1f}" width="12" height="12"/></g>')
+        s.append(f'<g class="sp-bn{" now" if k == tl else ""}"><text x="{L - 8}" y="{yy + 1:.1f}" text-anchor="end">{TREND_NAME[k]}</text>'
+                 f'<use class="tg tc-{k}" href="#i-{ {2: "t-up", 1: "t-flat", 0: "t-down"}[k] }" x="{L - 26:.0f}" y="{yy + 5:.1f}" width="12" height="12"/></g>')
     for k in (0, 1, 2):
         xx = (_x(mx[k][0]) + _x(mx[k][1])) / 2
         if py - R < T - 4 and abs(xx - px) < R + 18:   # 圆圈伸出上边：档名让到圆圈左边或右边
             xx = px + (R + 20) * (1 if xx >= px else -1)
-        ax.append(f'<g class="sp-bn{" now" if k == ml else ""}"><text x="{xx:.1f}" y="{T - 8}" text-anchor="middle">{TEMP_NAME[k]}</text></g>')
+        s.append(f'<g class="sp-bn{" now" if k == ml else ""}"><text x="{xx:.1f}" y="{T - 8}" text-anchor="middle">{TEMP_NAME[k]}</text></g>')
+    def tick(x, y, txt, anc):   # 刻度：圆圈伸出图边压到它时不写
+        if not _hit(_box(x, y, txt, anc), ring_box):
+            s.append(f'<text class="sp-ax" x="{x:.1f}" y="{y:.1f}"{"" if anc == "start" else f" text-anchor={chr(34)}{anc}{chr(34)}"}>{txt}</text>')
     for v in (1.0, tb[1], tb[0], -1.0):
-        if abs(_y(v) - py) > 17:
-            ax.append(f'<text class="sp-ax" x="{L + PW + 7}" y="{min(max(_y(v), T + 5), T + PH - 1) + 4:.1f}">{num(v, 0 if abs(v) == 1 else 2, v > 0)}</text>')
+        tick(L + PW + 7, min(max(_y(v), T + 5), T + PH - 1) + 4, num(v, 0 if abs(v) == 1 else 2, v > 0), "start")
     for v in (0.0, mb[0], mb[1], 1.0):
-        if abs(_x(v) - px) > 34:
-            anc = "start" if v == 0 else "end" if v == 1 else "middle"
-            ax.append(f'<text class="sp-ax" x="{_x(v):.1f}" y="{T + PH + 17}" text-anchor="{anc}">{num(v, 0 if v in (0, 1) else 2)}</text>')
-    off = min(max(px + R + 1 - L - PW, 0), 6), max(py + R + 1 - T - PH, 0)   # 圆圈伸出右边、下边：读数牌往外让
-    ax.append(_plate(L + PW + 1 + off[0], py, 42, num(v_t, 2, True), "r") + _plate(min(max(px, L + 22), L + PW - 22), T + PH + 1 + off[1], 42, num(v_m, 2), "b"))
-    cap = f'x="{L + PW}" text-anchor="end"' if off[1] and px < L + 80 else f'x="{L}"'
-    ax.append(f'<text class="sp-cap" x="{W - 2}" y="{T - (8 if py > T + 14 else 14)}" text-anchor="end">趋势分</text><text class="sp-cap" {cap} y="{T + PH + 38}">温度分</text>')
-    s.append('<g aria-hidden="true">' + "".join(ax) + "</g>")
-    _, full = trail_summary(tr, tv, mv, e_m, ml, base)
+        tick(_x(v), T + PH + 17, num(v, 0 if v in (0, 1) else 2), "start" if v == 0 else "end" if v == 1 else "middle")
+    # 轴名：圆圈伸出右上角、右下角时往外让一行
+    s.append(f'<text class="sp-cap" x="{W - 2}" y="{T - (8 if py > T + 14 or px < L + PW - 40 else 15)}" text-anchor="end">趋势分</text>'
+             f'<text class="sp-cap" x="{W - 2}" y="{T + PH + 17}" text-anchor="end">温度分</text>')
+    tr = o.tail(20)
+    _, full = trail_summary(tr, tr["trend"].astype(float).clip(-1, 1), tr["temp"].astype(float).clip(0, 1), e_m, ml, base)
     where = f"{'退出线' if ex_m else '档界'} {num(g_m, 2)} 差 {num(dist_m, 3)}，趋势分离{'退出线' if ex_t else '档界'} {num(g_t, 2, g_t > 0)} 差 {num(dist_t, 3)}"
-    desc = (f"状态平面：横轴温度分 0 到 1，纵轴趋势分 −1 到 +1。截止日 {d.date()} 温度分 {num(v_m, 2)}、趋势分 {num(v_t, 2, True)}，"
+    desc = (f"状态平面：横轴温度分 0 到 1，纵轴趋势分 −1 到 +1。{d.date()} 温度分 {num(v_m, 2)}、趋势分 {num(v_t, 2, True)}，"
             f"判定在 {CIRCLED[c - 1]} {neutral_name(c)}{'，未确认' if wait else ''}；温度分离{where}。{full}底色越亮，历史上待过的日子越多。")
-    svg = (f'<svg class="sp" viewBox="0 0 {W} {H}" role="group" aria-labelledby="ov-plane" aria-describedby="sp-desc" data-l="{L}" data-t="{T}" data-w="{PW}" data-h="{PH}">'
-           '<defs><clipPath id="sp-clip"><rect x="' + f'{L}" y="{T}" width="{PW}" height="{PH}"/></clipPath>'
+    return {"x": round(px, 1), "y": round(py, 1), "wait": wait, "buf": buf, "lab": "".join(s), "dims": dims, "desc": desc}
+
+
+def plane_base(o: pd.DataFrame, p: dict, n_trail: int, day: dict, wait: bool) -> str:
+    """整张图加图下说明。底图、九格链接、轨迹是固定的；day（plane_day 的结果）是一开始显示的那一天。
+    轨迹画满 n_trail 天，每一小段写着自己是第几天（--j），选到第几天（--i）就只露出那天以前的，由样式表算。"""
+    tb, mb = p["trend"]["bands"], p["temperature"]["bands"]
+    c = int(o["cell"].iloc[-1])
+    share = o["cell"].value_counts(normalize=True)
+    ys, xs = (1.0, tb[1], tb[0], -1.0), (0.0, mb[0], mb[1], 1.0)
+    cells = ""
+    for k in range(1, 10):   # 整格是到状态矩阵那一格的链接
+        r, q = divmod(k - 1, 3)
+        cx, cy = _x(xs[q]), _y(ys[r])
+        cells += (f'<a class="sp-a{" now" if k == c else ""}" data-c="{k}" href="#grid-c{k}"><title>{CIRCLED[k - 1]} {neutral_name(k)}，历史占比 {pct(float(share.get(k, 0)), 0)}</title>'
+                  f'<rect class="sp-c" x="{cx + .5:.1f}" y="{cy + .5:.1f}" width="{_x(xs[q + 1]) - cx - 1:.1f}" height="{_y(ys[r + 1]) - cy - 1:.1f}"/></a>')
+    bd = "".join(f'<path class="sp-bd" d="M{_x(b):.1f} {T}v{PH}"/>' for b in mb) + "".join(f'<path class="sp-bd" d="M{L} {_y(b):.1f}h{PW}"/>' for b in tb)
+    # 近 n 日轨迹：按天直线相连，不平滑；③ / ⑨ 的经确认日实心、未确认空心，其余格小点
+    tr = o.tail(n_trail)
+    pts = [(_x(a), _y(b)) for a, b in zip(tr["temp"].astype(float).clip(0, 1), tr["trend"].astype(float).clip(-1, 1))]
+    trail = "".join(f'<path class="sp-ln" style="--j:{i}" d="M{a:.1f} {b:.1f}L{e:.1f} {f:.1f}"/>' for i, ((a, b), (e, f)) in enumerate(zip(pts, pts[1:]), 1))
+    for i, ((a, b), (_, r)) in enumerate(zip(pts[:-1], tr.iloc[:-1].iterrows())):
+        k = int(r["cell"])
+        cls, rad = ("sp-dt0", 1.6) if k not in (3, 9) else ("sp-dt1", 2.6) if yes(r["confirmed"]) else ("sp-dt2", 2.6)
+        trail += f'<circle class="{cls}" style="--j:{i + 1}" cx="{a:.1f}" cy="{b:.1f}" r="{rad}"/>'
+    at = f"translate({day['x']}px,{day['y']}px)"
+    svg = (f'<svg class="sp hx-plane" viewBox="0 0 {W} {H}" role="group" aria-label="状态平面" aria-describedby="hx-pd" data-l="{L}" data-t="{T}" data-w="{PW}" data-h="{PH}">'
+           f'<defs><clipPath id="sp-clip"><rect x="{L}" y="{T}" width="{PW}" height="{PH}" rx="3"/></clipPath>'
            '<pattern id="sp-hat" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="sp-hl" x1="0" x2="0" y1="0" y2="5"/></pattern></defs>'
-           + "".join(s) + "</svg>")
+           f'<rect class="sp-bg" x="{L}" y="{T}" width="{PW}" height="{PH}" rx="3"/><g clip-path="url(#sp-clip)" aria-hidden="true">{_paths(o)}<path class="sp-dots" id="sp-dots" d=""/><g id="hx-buf">{day["buf"]}</g></g>'
+           f'<g aria-hidden="true">{bd}</g>{cells}<g class="hx-lab" id="hx-lab" aria-hidden="true">{day["lab"]}</g>'
+           f'<g class="hx-trail" id="hx-trail" aria-hidden="true" style="--i:{len(pts) - 1}">{trail}</g><g class="hx-lab" id="hx-dims" aria-hidden="true">{day["dims"]}</g>'
+           f'<g id="hx-dot" class="hx-ptg" aria-hidden="true" style="transform:{at}"><circle class="sp-rg{" wait" if wait else ""}" r="{R}"/><circle class="sp-now" r="5"/></g>'
+           '<g id="sp-hv" class="sp-hv" visibility="hidden" aria-hidden="true"><path d="M-9 0h18M0 -9v18"/><circle r="5"/></g></svg>')
     n, nd = len(o), off_cell_days(o, p)
     k_t, k_m = p["trend"]["confirm_days"], p["temperature"]["confirm_days"]
     why = (f"图上的位置按当天分数画，格里的百分比按判定数。判定要越过退出线并连续确认（趋势 {k_t} 天、温度 {k_m} 天）才换档，"
            f"所以 {n} 个交易日里有 {nd} 天（{pct(nd / n, 0)}）分数已经落到别的格、判定还没换。斜纹是换档缓冲带：进了这一档以后，分数落在这里也不换档。"
            f"底色五级深浅从外到里，各圈住最密的 {'、'.join(pct(q, 0) for q in MASS)} 的日子。")
     sw = "".join(f'<i class="sp-k{i}"></i>' for i in range(1, len(MASS) + 1))
-    flat = ""
-    if _flat(tv, 2.0) and not _flat(mv, 1.0):
-        flat = f'<span>近 {len(tr)} 日趋势分都在 {num(float(tv.iloc[-1]), 2, True)}</span>'
-    elif _flat(mv, 1.0) and not _flat(tv, 2.0):
-        flat = f'<span>近 {len(tr)} 日温度分都在 {num(float(mv.iloc[-1]), 2)}</span>'
-    return (f'<figure class="sp-fig">{svg}<figcaption><span class="sp-key">待过的日子 少<span class="sp-ks" aria-hidden="true">{sw}</span>多</span>'
-            f'<span class="sp-key"><i class="sp-kl"></i>近 {len(tr)} 个交易日</span>{flat}'
-            f'<span class="sp-key">位置 = 当天分数 · 占比 = 按判定，{pct(nd / n, 0)} 的日子两者不同格{tip(E(why), "位置和占比怎么算")}</span></figcaption>'
-            f'<p id="sp-desc" class="sr">{E(desc)}</p></figure>')
+    return (svg + f'<p class="hx-key"><span>待过的日子 少<span class="sp-ks" aria-hidden="true">{sw}</span>多</span><span>位置 = 当天分数</span>'
+            f'<span>占比 = 按判定{tip(E(why), "位置和占比怎么算")}</span></p>')
+
+
+def state_plane(o: pd.DataFrame, p: dict, wait: bool, n_trail: int = 20) -> str:
+    """整张图，显示 o 的最后一天。wait：那天在 ③ / ⑨ 且未确认。"""
+    return plane_base(o, p, n_trail, plane_day(o, p, wait), wait)

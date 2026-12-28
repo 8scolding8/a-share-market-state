@@ -1,6 +1,7 @@
 """生成 GitHub Pages 站点（docs/）：一个静态 HTML。导航分四块（用户 12-09）：
 市场状态（01 市场总览、02 历史时间线、03 依据与验证：状态矩阵、指标拆解、模型验证、方法与数据）、超跌分级、三级指标、低频信号。
 
+- 九页共用左侧栏和右上角的工具（shell.py），首页的首屏和日带在 home.py（用户 12-28）。
 - 开脚本时按 URL hash 只显示一个视图（app.js），浏览器前进后退可用；不开脚本时各视图按导航顺序依次全部显示，内容完整可读。
 - 深色冰蓝 + 荧光黄；颜色只表达数据含义，令牌与规则见仓库根目录 DESIGN.md 与 docs/style.css。
 - 所有数字取自模型输出、指标、评估结果和方案参数，不写死；语义名与确认与否一律取模型输出。
@@ -14,6 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..model import CIRCLED, neutral_name
+from . import home, shell
 from .fmt import E, reset_tips
 from .icons import icon, sprite
 from .views import (BASIS, LIB_VIEW, REPO_URL, STATE, VIEWS, guide_html, make_ctx, sections, semantic_status, set_lib_links, small_groups,
@@ -28,7 +30,8 @@ from .payload import chart_payload, main_cols, to_js
 __all__ = ["build_site", "ASSETS", "ECHARTS"]
 
 ECHARTS = "vendor/echarts.common.min.js"   # Apache ECharts 6.1.0 的 common 包，放在仓库里同源加载（用户 12-03 定）
-ASSETS = ("style.css", "app.js", "charts.js", "chart-data.js", ECHARTS) + LIB_ASSETS + OVS_ASSETS   # 页面按文件内容哈希引用它们
+NUMFLOW = "vendor/number-flow.lite-0.6.2.min.js"   # Number Flow 0.6.2 无框架版（用户 12-28 批准），首页空下来才加载
+ASSETS = ("style.css", "app.js", "shell.js", "home.js", "home-data.js", "charts.js", "chart-data.js", ECHARTS, NUMFLOW) + LIB_ASSETS + OVS_ASSETS   # 页面按文件内容哈希引用它们
 
 _SVG = re.compile(r"(<svg\b.*?</svg>)", re.S)
 _TXT = re.compile(r"(?:(?<=>)|^)([^<]+)(?=<)")  # 文字节点；紧跟在 </svg> 后的文字在切分后位于段首，也要处理
@@ -47,7 +50,7 @@ def _typeset(html: str) -> str:
 
 
 def _now_chip(ctx) -> str:
-    """顶栏右边：截止日在哪一格（小九宫亮一格）、格名、确认与否。总览页有大字答案，CSS 不显示它。"""
+    """右上角：截止日在哪一格（小九宫亮一格）、格名、确认与否。总览页有大字答案，CSS 不显示它。"""
     c = ctx.c
     kind, ptxt, _ = semantic_status(ctx)
     on = ' class="on"'   # 属性值要带引号：SVG 里 class=on/> 会把斜杠吃进值里，后面的方块就嵌进这一块不见了
@@ -75,34 +78,6 @@ def _badge(b) -> str:
             f'<span class="sr">，{E(say)}</span></span>')
 
 
-def _a(v, badges=None, num=True) -> str:
-    vid, n, t, s, ic = v
-    return (f'<a href="#{vid}" data-view="{vid}">' + (f'<span class="nv-n">{n}</span>' if num and n else "")
-            + f'{icon(ic, "ic nv-i")}<span class="nv-t">{E(t)}</span>{_badge((badges or {}).get(vid))}</a>')
-
-
-def _nav(views, badges=None) -> str:
-    """顶栏导航分四块（用户 12-09：「目录太乱」）。市场状态是块标题，下面 01 总览、02 时间线、03 依据与验证；
-    03 是原生折叠（<details>）：点开是一张四页的小菜单，选了或点到别处就收起；不开脚本时也能点开。其余三块每块一页，块名就是链接。"""
-    out = []
-    for pid, name, ic, items in sections(views):
-        if pid != STATE[0]:
-            out.append(f'<li class="nv-sec nv-{pid}">{_a(items[0], badges)}</li>')
-            continue
-        rows = []
-        for it in items:
-            if it[0] == "group":
-                g = it[1]
-                rows.append(f'<li class="nv-grp"><details data-group="{g[0]}"><summary><span class="nv-n">{g[1]}</span>{icon(g[3], "ic nv-i")}'
-                            f'<span class="nv-t">{E(g[2])}</span>{icon("chevron", "ic nv-c")}</summary>'
-                            f'<ol>{"".join(f"<li>{_a(v, badges)}</li>" for v in it[2])}</ol></details></li>')
-            else:
-                rows.append(f"<li>{_a(it, badges)}</li>")
-        out.append(f'<li class="nv-sec nv-{pid}"><p class="nv-h" id="nv-h-{pid}">{icon(ic, "ic nv-i")}<span>{E(name)}</span></p>'
-                   f'<ol aria-labelledby="nv-h-{pid}">{"".join(rows)}</ol></li>')
-    return f'<ol class="nav">{"".join(out)}</ol>'
-
-
 def _state_ids(views) -> list:
     return [v[0] for v in views if v[0] in {k[0] for k in VIEWS}]
 
@@ -123,7 +98,8 @@ def _tabs(views, badges) -> str:
 
 def _subnav(views) -> str:
     """窄屏（顶栏导航收起时）市场状态各页顶上的一行：01 总览 · 02 时间线 · 03 依据与验证；在 03 组的页上再多一行，列出组里四页。
-    宽屏有顶栏导航，不显示；不开脚本时不显示（各页依次排开，底栏和导览能到每一页）。app.js 管显隐和当前项。"""
+    宽屏有顶栏导航，不显示；不开脚本时不显示（各页依次排开，底栏和导览能到每一页）。
+    打开总览时第一次画就在位（等脚本来显示会把整页往下推一截）；带锚点打开的由页内脚本先收起，app.js 管之后的显隐和当前项。"""
     row1, row2 = [], []
     for it in sections(views)[0][3]:
         if it[0] == "group":
@@ -131,8 +107,9 @@ def _subnav(views) -> str:
             row1.append(f'<a href="#{vs[0][0]}" data-part="{g[0]}" data-ids="{" ".join(v[0] for v in vs)}"><span class="nv-n">{g[1]}</span>{E(g[2])}</a>')
             row2 = [f'<a href="#{v[0]}" data-view="{v[0]}">{E(v[2])}</a>' for v in vs]
         else:
-            row1.append(f'<a href="#{it[0]}" data-view="{it[0]}"><span class="nv-n">{it[1]}</span>{E(it[3])}</a>')
-    return (f'<nav class="subnav" id="subnav" aria-label="{E(STATE[1])}" data-ids="{" ".join(_state_ids(views))}" hidden>'
+            cur = ' aria-current="page"' if it[0] == "today" else ""
+            row1.append(f'<a href="#{it[0]}" data-view="{it[0]}"{cur}><span class="nv-n">{it[1]}</span>{E(it[3])}</a>')
+    return (f'<nav class="subnav" id="subnav" aria-label="{E(STATE[1])}" data-ids="{" ".join(_state_ids(views))}">'
             f'<div class="sn-1">{"".join(row1)}</div><div class="sn-2" data-ids="{" ".join(BASIS[4])}" hidden>{"".join(row2)}</div></nav>')
 
 
@@ -154,8 +131,10 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     这三块不编号（用户 12-09 分四块时选：只编市场状态里的 01–03）。
     oversold：mstate.lib.oversold.load 的结果（读三级指标库的分位）；没有时不加这一页。
     lib：mstate.site.lib_payload.load_lib 的结果；没有时网站与以前相同。
-    lowfreq：mstate.site.lowfreq_view.load_lowfreq 的结果；有它时在最后加「低频信号」页（用户 12-08 要求上线），没有时不加。"""
+    lowfreq：mstate.site.lowfreq_view.load_lowfreq 的结果；有它时在最后加「低频信号」页（用户 12-08 要求上线），没有时不加。
+    右上角的更新记录由每日流程在检查之后盖上去（ops/page.py）；这里沿用旧页面里截止日相同的那份，没有就只写数据到哪天。"""
     docs.mkdir(parents=True, exist_ok=True)
+    old = (docs / "index.html").read_text(encoding="utf-8") if (docs / "index.html").is_file() else ""
     reset_tips()   # 提示的 id 从 tip-1 起编，同样的输入每次生成逐字节相同
     ctx = make_ctx(out, ind, pct_df, ev, info, p)
     views = list(VIEWS)
@@ -196,7 +175,9 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     # 正文按导航顺序排（不开脚本时依次显示）：01 总览、02 时间线、03 组四页，再是其余三块。
     # 生成仍按原来的先后（提示的编号 tip-N 按生成顺序给），只是拼接时把时间线排到矩阵前面
     main = main_cols(ctx, oversold)   # 主图的超跌分级、股债性价比两维（12-10 用户要求）；没有超跌分级的结果时主图不给这两项勾选
-    v_ov, v_mx, v_tl = view_overview(ctx, asof, main, oversold, cards, lib_key() if cards else ""), view_matrix(ctx, asof), view_timeline(ctx, asof, main)
+    days = home.day_models(ctx, oversold, lib_counts(cards, lib_key())["hot"] if cards else None)
+    (docs / "home-data.js").write_text(home.asset(days, _typeset), encoding="utf-8", newline="\n")
+    v_ov, v_mx, v_tl = view_overview(ctx, asof, main, oversold, cards, lib_key() if cards else "", days), view_matrix(ctx, asof), view_timeline(ctx, asof, main)
     body = _typeset(v_ov + v_tl + v_mx + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof) + ovs_html + lib_html + lf_html)
     # 交互图另外要用的数据单独成文件，进到有交互图的视图时才随图表库一起加载（首屏不带它）
     extra = {"small": sorted(small_groups(ev["semantic"]))}   # 与表格同一套「样本少」标记
@@ -205,20 +186,22 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ASSETS}
     badges = _badges(oversold, cards)
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())
-            .replace("{{NOW}}", _now_chip(ctx)).replace("{{FAV}}", _favicon(ctx.c))
-            .replace("{{NAV}}", _nav(views, badges)).replace("{{TABS}}", _tabs(views, badges)).replace("{{SUBNAV}}", _subnav(views))
-            .replace("{{GUIDE}}", guide_html(views)).replace("{{HELP}}", icon("help"))
+            .replace("{{FAV}}", _favicon(ctx.c)).replace("{{SM}}", f"{(1 - days[-1]['trend']) / 2:.3f}").replace("{{ML}}", str(days[-1]["ml"]))
+            .replace("{{SIDE}}", _typeset(shell.side(views, badges, days[-1], p))).replace("{{BAR}}", shell.bar(_now_chip(ctx), asof)).replace("{{PANELS}}", shell.panels())
+            .replace("{{TABS}}", _tabs(views, badges)).replace("{{SUBNAV}}", _subnav(views))
+            .replace("{{GUIDE}}", guide_html(views))
             .replace("{{LIBJS}}", (f'<script src="lib.js?v={ver["lib.js"]}" data-idx="lib-index.js?v={ver["lib-index.js"]}" '
                                    f'data-dir="lib/" defer onerror="document.documentElement.classList.add(\'lib-off\')"></script>')
                          if lib is not None else "")   # lib.js 加载失败：收起工具条，清单里露出公式（同关掉脚本）
             .replace("{{OVSJS}}", (f'<script src="oversold.js?v={ver["oversold.js"]}" data-d="oversold-data.js?v={ver["oversold-data.js"]}" defer></script>')
                      if oversold is not None else "")   # 试算器：进到超跌分级页才加载数据；加载失败时停在静态内容
-            .replace("{{EXT}}", icon("external")).replace("{{MX}}", icon("matrix", "ic brand-i"))
+            .replace("{{EXT}}", icon("external"))
             .replace("{{CSSV}}", ver["style.css"]).replace("{{JSV}}", ver["app.js"])
             .replace("{{ECV}}", ver[ECHARTS]).replace("{{CDV}}", ver["chart-data.js"]).replace("{{CJV}}", ver["charts.js"])
+            .replace("{{SHV}}", ver["shell.js"]).replace("{{HMV}}", ver["home.js"]).replace("{{HDV}}", ver["home-data.js"]).replace("{{NF}}", f"{NUMFLOW}?v={ver[NUMFLOW]}")
             .replace("{{ASOF}}", asof).replace("{{REPO}}", REPO_URL)
             .replace("{{BODY}}", body).replace("{{HOVER}}", hover.replace("</", "<\\/")))
-    (docs / "index.html").write_text(page, encoding="utf-8", newline="\n")
+    (docs / "index.html").write_text(shell.stamp(page, shell.kept(old, asof)), encoding="utf-8", newline="\n")
     (docs / ".nojekyll").write_text("", encoding="utf-8")
 
 
@@ -235,30 +218,31 @@ TEMPLATE = """<!doctype html>
 <link rel="preload" href="vendor/fonts/glow-head-0.93.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="vendor/fonts/barlow-500-5.3.1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css?v={{CSSV}}">
-<script>(function(d){d.classList.add("js");if(location.hash.length>1)d.classList.add("deep");if(!/[?&]static=1(&|$)/.test(location.search)&&!(window.matchMedia&&matchMedia("(forced-colors: active)").matches))d.classList.add("ec")})(document.documentElement)</script>
+<script>(function(d,q){d.classList.add("js");if(location.hash.length>1)d.classList.add("deep");else d.setAttribute("data-view","today");if(/[?&]d=/.test(q))d.classList.add("hx-wait");try{var r=localStorage.getItem("hx-rail");if(r)d.setAttribute("data-rail",r)}catch(e){}if(!/[?&]static=1(&|$)/.test(q)&&!(window.matchMedia&&matchMedia("(forced-colors: active)").matches))d.classList.add("ec")})(document.documentElement,location.search)</script>
 </head>
 <body>
 {{SPRITE}}
 <a class="skip" href="#main">跳到正文</a>
+<div class="hx-sky" id="hx-sky" data-ml="{{ML}}" style="--sm:{{SM}}" aria-hidden="true"></div>
+<div class="hx-sunbox" aria-hidden="true"><i class="hx-sun" id="hx-sun" data-ml="{{ML}}" style="--sm:{{SM}}"></i></div>
+{{SIDE}}
 <div class="app">
-  <header class="top">
-    <div class="top-in">
-      <a class="brand" href="#today">{{MX}}<h1>A股全市场状态</h1></a>
-      <nav aria-label="视图">{{NAV}}</nav>
-      <div class="top-r">{{NOW}}<span class="top-d">截至 <b>{{ASOF}}</b></span><a class="side-help" href="#help" data-guide>{{HELP}}<span>怎么看</span></a></div>
-    </div>
-  </header>
+  {{BAR}}
   <main id="main" class="main" tabindex="-1">
 {{GUIDE}}
 {{SUBNAV}}
 {{BODY}}
   </main>
-  <script>(function(){var d=document.documentElement;try{var t=document.getElementById(decodeURIComponent(location.hash.slice(1))),v=t&&t.closest(".view"),a=document.querySelector(".view.is-active");if(v&&a&&v!==a){a.classList.remove("is-active");v.classList.add("is-active")}}catch(e){}d.classList.remove("deep")})()</script>
+  <script>(function(){var d=document.documentElement;try{var t=document.getElementById(decodeURIComponent(location.hash.slice(1))),v=t&&t.closest(".view"),a=document.querySelector(".view.is-active");if(v&&a&&v!==a){a.classList.remove("is-active");v.classList.add("is-active")}var c=document.querySelector(".view.is-active");if(c)d.setAttribute("data-view",c.id);var n=document.getElementById("subnav");if(n&&c)[n,n.lastElementChild].forEach(function(x){x.hidden=(" "+x.getAttribute("data-ids")+" ").indexOf(" "+c.id+" ")<0})}catch(e){}d.classList.remove("deep")})()</script>
   <footer class="foot"><span>方案 v3.1 · 3×3 网格 · 截至 {{ASOF}} · 每个交易日晚上自动更新</span><span>只陈述状态和证据，不构成投资建议<span class="foot-l"> · <a class="lk" href="{{REPO}}">代码与说明{{EXT}}</a></span></span></footer>
   <nav class="tabbar" aria-label="视图">{{TABS}}</nav>
 </div>
+{{PANELS}}
 <script id="hover-data" type="application/json">{{HOVER}}</script>
 <script src="app.js?v={{JSV}}" data-ec="vendor/echarts.common.min.js?v={{ECV}}" data-cd="chart-data.js?v={{CDV}}" data-cj="charts.js?v={{CJV}}" onerror="document.documentElement.classList.remove('js','ec')"></script>
+<script src="shell.js?v={{SHV}}"></script>
+<script src="home-data.js?v={{HDV}}"></script>
+<script src="home.js?v={{HMV}}" data-nf="{{NF}}" onerror="document.documentElement.classList.remove('hx-wait')"></script>
 {{LIBJS}}
 {{OVSJS}}
 </body>

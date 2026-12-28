@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from ops import clock, daily, gates, pack, repo, settings, timers
+from ops import clock, daily, gates, pack, page, repo, settings, timers
 
 CAL = ["20261217", "20261218", "20261221", "20261222", "20261231", "20270104"]
 
@@ -314,11 +314,14 @@ def test_small_changes_add_up(tmp_path):
 HOVER = '{"date":["2026-12-18","2026-12-21"]}'
 
 
-def pages(stage, hover=HOVER, data='{"tl":{"c":[1,2]},"a":[1,null]}', asof="2026-12-21", idx="2026-12-21", ovs="2026-12-21", cal="2026-12-21"):
+def pages(stage, hover=HOVER, data='{"tl":{"c":[1,2]},"a":[1,null]}', asof="2026-12-21", idx="2026-12-21", ovs="2026-12-21", cal="2026-12-21",
+          home="2026-12-21", rec="null"):
     d = stage / "docs"
     (d / "lib").mkdir(parents=True)
     box = f'<script id="hover-data" type="application/json">{hover}</script>' if hover else ""
+    box += f'<script id="update-data" type="application/json">{rec}</script>'
     (d / "index.html").write_text(f"<p>截至 {asof}</p>{box}" + "x" * 3000, "utf-8")
+    (d / "home-data.js").write_text(f'window.MSHome={{"days":[{{"d":"2026-12-18"}},{{"d":"{home}"}}]}};\n', "utf-8")
     (d / "chart-data.js").write_text(f"window.__MS={data};\n", "utf-8")
     (d / "lib-index.js").write_text(f'window.MSLibIdx={{"asof":"{idx}"}};\n', "utf-8")
     (d / "oversold-data.js").write_text(f'window.MS_OVS={{"dates":["{ovs}"]}};\n', "utf-8")
@@ -330,10 +333,12 @@ def pages(stage, hover=HOVER, data='{"tl":{"c":[1,2]},"a":[1,null]}', asof="2026
     ({}, []), ({"data": '{"tl":{"c":[1,2]},"a":[1.0,NaN]}'}, ["网站数据格式", "网站截止日"]),                    # 旧看板云端 14 次失败就是 NaN
     ({"asof": "2026-12-18"}, ["网站截止日"]), ({"hover": '{"date":["2026-12-18"]}'}, ["网站截止日"]), ({"hover": ""}, ["网站截止日"]),
     ({"idx": "2026-12-18"}, ["网站截止日"]), ({"ovs": "2026-12-18"}, ["网站截止日"]), ({"cal": "2026-12-18"}, ["网站截止日"]),
+    ({"home": "2026-12-18"}, ["网站截止日"]), ({"rec": '{"to":"2026-12-18"}'}, ["网站截止日"]), ({"rec": '{"to":"2026-12-21"}'}, []),
+    ({"rec": '{"to":"2026-12-21","s":NaN}'}, ["网站数据格式"]),
     ({"data": '{"tl":{"c":[1]}}'}, ["网站截止日"])])                                                              # 每一份数据都要到截止日
 def test_site_gate(tmp_path, kw, want):
     pages(tmp_path, **kw)
-    assert [c["name"] for c in gates.site(tmp_path, {"docs/index.html": 3100}, "20261221", CHK) if not c["ok"]] == want
+    assert [c["name"] for c in gates.site(tmp_path, {"docs/index.html": 3200}, "20261221", CHK) if not c["ok"]] == want
     if not kw:
         assert [c["name"] for c in gates.site(tmp_path, {"docs/index.html": 9000}, "20261221", CHK) if not c["ok"]] == ["网站文件大小"]
 
@@ -445,6 +450,10 @@ def test_daily_stops_retrying_after_two_failures(cfg, monkeypatch, capsys):
     assert daily.main(cfg) == 1 and "已经失败过两次" in capsys.readouterr().out
 
 
+HOME = ('<button id="hx-upd" disabled><span id="hx-upd-t">数据到 <b>12-18</b><span class="w"><!--upd--></span></span></button>'
+        '<script id="update-data" type="application/json">null</script>\n')
+
+
 class Fake:
     """假的采集和计算：按给定的几次结果写数据和网站，看主流程怎么走。"""
 
@@ -463,7 +472,7 @@ class Fake:
 
         def step(run, name, cmd, cwd, log):
             fake.steps.append(name)
-            run.rep["steps"].append({"step": name})
+            run.rep["steps"].append({"step": name, "secs": 1.5})
             if name == "采集":
                 (run.dir / "collect").mkdir()
                 if fake.report:
@@ -863,3 +872,83 @@ def test_pack_and_verify(cfg, tmp_path, capsys):
     (n.data / "iv-ts" / "x.parquet").write_bytes(b"broken")
     assert pack.verify(n) == 1 and "iv-ts/x.parquet" in capsys.readouterr().out
     assert pack.pack(cfg, to) == 1                                                       # 不覆盖已有目录
+
+
+# ---------------------------------------------------------------- 网页右上角：更新记录和状态文件
+def with_home(cfg):
+    (cfg.root / "docs" / "index.html").write_text(HOME, "utf-8", newline="\n")
+    g(cfg.root, "add", "-A")
+    g(cfg.root, "commit", "-qm", "首页")
+
+
+def committed_record(cfg):
+    h = g(cfg.root, "show", "main:docs/index.html", "--")
+    return h, json.loads(h.split('type="application/json">')[1].split("</script>")[0])
+
+
+def test_update_record_is_published_with_the_site(cfg, monkeypatch):
+    with_home(cfg)
+    Fake(cfg, monkeypatch, [{}])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0
+    h, r = committed_record(cfg)
+    assert (r["frm"], r["to"], r["start"], r["full"]) == ("2026-12-18", "2026-12-21", "2026-12-21 18:30", False)
+    assert r["test"]["ok"] == r["test"]["n"] == len(r["test"]["items"]) > 0 and f'· {r["test"]["ok"]} / {r["test"]["n"]} 项通过' in h
+    assert r["collect"]["s"] == 1.5 and r["calc"]["s"] == 1.5 and r["next"] == [clock.dash(d) for d in CAL if d > "20261221"][:30]
+    assert str(cfg.root) not in h and "/home/" not in h                              # 不带路径
+    assert not list(cfg.runtime.glob("status*"))                                     # 状态文件默认不写
+    assert json.loads((cfg.runtime / "last.json").read_text("utf-8"))["page"] == ""
+
+
+@pytest.mark.parametrize("how", ["做不出来", "查不过"])
+def test_a_bad_record_never_blocks_the_day(cfg, monkeypatch, how):
+    """记录只是一块说明：做不出来、写上以后查不过，都退回没盖的首页，当天数据照常提交。"""
+    with_home(cfg)
+    Fake(cfg, monkeypatch, [{}])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    if how == "做不出来":
+        monkeypatch.setattr(page, "record", lambda *a: {}["没有"])
+    else:
+        n = []
+        monkeypatch.setattr(gates, "site", lambda *a: [{"name": "网站数据格式", "ok": not n.append(1) and len(n) < 2, "text": ""}])
+    assert daily.main(cfg) == 0
+    h, r = committed_record(cfg)
+    assert r is None and h.strip() == HOME.strip() and repo.site_asof(cfg.root, "main") == "20261221"
+    assert json.loads((cfg.runtime / "last.json").read_text("utf-8"))["page"] == ("KeyError" if how == "做不出来" else "网站数据格式")
+
+
+def test_status_file_says_running_missing_and_rejected(cfg, monkeypatch):
+    """正在更新、没抓完、没过检查：打开状态文件以后，每种都写得出来，不带日志原文。"""
+    monkeypatch.setitem(cfg.raw["page"], "status_file", "status.json")
+    f, seen = Fake(cfg, monkeypatch, [{"tests": False}, {"tests": False}, {}], [low("daily", "WARN", "20261221")]), []
+    real = page.status
+    monkeypatch.setattr(page, "status", lambda *a, **k: seen.append(real(*a, **k)) or seen[-1])
+    read = lambda: json.loads((cfg.runtime / "status.json").read_text("utf-8"))  # noqa: E731
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 3
+    s, slots = read(), sorted(cfg["schedule"]["slots"])
+    assert (s["state"], s["step"], s["to"], s["site"]) == ("fail", 2, "2026-12-21", "2026-12-18") and s["next"] == next(x for x in slots if x > "18:30")
+    assert [x["step"] for x in seen if x["state"] == "run"] == [1, 2]
+    f.checks, seen[:] = [], []
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 19:30"))
+    assert daily.main(cfg) == 1
+    s = read()
+    assert (s["state"], s["step"]) == ("back", 4) and s["ok"] < s["n"] and s["what"] == "没过：测试 1"
+    assert [x["step"] for x in seen if x["state"] == "run"][:4] == [1, 2, 3, 4]
+    assert set(s) <= {"v", "run", "state", "at", "to", "site", "step", "step_at", "start", "next", "ok", "n", "what", "live"}
+
+
+def test_status_after_success_waits_for_the_push(cfg, monkeypatch):
+    monkeypatch.setitem(cfg.raw["page"], "status_file", "status.json")
+    Fake(cfg, monkeypatch, [{}])
+    monkeypatch.setattr(clock, "now", lambda: bj("2026-12-21 18:30"))
+    assert daily.main(cfg) == 0
+    s = json.loads((cfg.runtime / "status.json").read_text("utf-8"))
+    assert (s["state"], s["step"]) == ("run", 6) and "live" not in s                    # 提交了还没上线，不能说「已更新」
+    page.status(cfg, {"target": "20261221"}, "ok", 6, live=True)
+    s = json.loads((cfg.runtime / "status.json").read_text("utf-8"))
+    assert s["state"] == "ok" and s["live"] == "2026-12-21 18:30"
+
+
+def test_late_time_comes_from_the_schedule():
+    assert page.late_after(["18:30", "22:30"]) == "23:30" and page.late_after(["18:30", "23:30"]) == "23:59"

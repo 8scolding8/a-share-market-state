@@ -26,7 +26,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import clock, gates, repo
+from . import clock, gates, page, repo
 from .settings import Settings
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -332,10 +332,12 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     print(f"{clock.now():%H:%M:%S} 目标 {clock.dash(target)}（网站现在到 {clock.dash(have)}），{'整段重算' if full else '增量'}", flush=True)
     run.dir.mkdir(parents=True)
     run.save()
+    page.status(cfg, run.rep, "run", 1)
     py = [python(), "-X", "utf8"]
     repo.export(root, base, run.stage)
 
     # 采集
+    page.status(cfg, run.rep, "run", 2)
     tok = ["--token-file", str(cfg.token.resolve())] if cfg.token.is_file() else []
     rc = run.step("采集", py + ["-m", "mstate", "collect", "--raw", str((cfg.data / "p2-raw").resolve()), "--log", str((run.dir / "collect").resolve()),
                               "--end", target, *tok], run.stage, "采集.log")
@@ -369,6 +371,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
         d = cfg.data.resolve()
         cmd += ["--raw", str(d / "p2-raw"), "--data", str(cfg.work.resolve()), "--supp", str(d / "a-share-market-state"), "--extra", str(d)]
         name = "整段重算" if whole else "增量计算"
+        page.status(cfg, run.rep, "run", 3)
         rc = run.step(name, cmd, run.stage, f"{name}.log")
         u = _json(run.dir / ("整段重算" if again else "计算") / "update.json")
         if rc != 0:
@@ -387,6 +390,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
         run.rep["late_sources"] = sorted({x for s in u.get("steps", []) for x in (*s.get("failed_jobs", []), *s.get("failed_stages", []))})
         if not run.check(ok):
             return False
+        page.status(cfg, run.rep, "run", 4)
         t = time.time()
         least = max(1, int(0.9 * ref.get("passed", 0)))
         good = run.check(gates.tests(run.stage, cfg, run.dir / ("测试-整段" if again else "测试"), least))
@@ -412,6 +416,10 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
         return "重算的结果和仓库里的网站完全一样，没有新提交"
     if not run.check([gates.privacy(run.stage, ch, cfg)]):
         raise Human("要公开的文件里有本机信息：" + _failed(run))
+    # 更新记录盖在首页上（要写检查的结果，所以放在检查之后），盖完再查一遍首页
+    page.status(cfg, run.rep, "run", 5)
+    run.rep["page"] = page.put(cfg, run.stage, {**run.rep, "full": full}, len({*ch, "docs/index.html"}), cal,
+                               lambda: [*gates.site(run.stage, sizes, target, cfg["checks"]), gates.privacy(run.stage, ["docs/index.html"], cfg)])
 
     # 提交
     passed = sum(c.get("passed", 0) for c in run.rep["checks"])
@@ -429,6 +437,7 @@ def execute(run: Run, now: dt.datetime, end: str | None = None, full: bool = Fal
     shutil.rmtree(run.stage, ignore_errors=True)
     repo.tidy(root)
     late = f"；{short}" if short else ""
+    page.status(cfg, run.rep, "run", 6)
     if not here:
         return f"数据到 {clock.dash(target)}，检查全过，已提交 {sha[:7]}，等另一台机器推送{late}"
     return publish(cfg, run.rep) + late
@@ -447,6 +456,9 @@ def publish(cfg: Settings, rep: dict | None = None) -> str:
     if rep is not None:
         rep["push"] = out
     _write(p, json.dumps(out, ensure_ascii=False, indent=1))
+    if live:
+        old = {"target": asof.replace("-", ""), "run": (rep or {}).get("run"), "started_bj": (rep or {}).get("started_bj"), "site_before": (rep or {}).get("site_before")}
+        page.status(cfg, old, "ok", 6, live=True)
     if not live:
         raise Human(f"{r['commit'][:7]} 已在 GitHub 上，但线上网站还不是这一版，去 GitHub 的 Actions 看 Pages 发布")
     return f"数据到 {asof}，已推送 {r['commit'][:7]}，线上网站已更新"
@@ -500,6 +512,8 @@ def main(cfg: Settings, end: str | None = None, full: bool = False, force: bool 
             traceback.print_exc()
     rep = run.rep
     rep.update({"result": kind, "text": text, "secs": round(time.time() - run.t0, 1)})
+    with contextlib.suppress(Exception):               # 状态文件只给网页看，写不成不影响结果
+        page.finish(cfg, rep, kind)
     run.save()
     if not (kind == "OK" and rep.get("idle")):         # 没有新交易日的空跑不覆盖上一次的结果
         _write(cfg.runtime / "last.json", json.dumps(rep, ensure_ascii=False, indent=1))

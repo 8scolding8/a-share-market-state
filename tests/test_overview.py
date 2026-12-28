@@ -103,7 +103,7 @@ def test_plane_labels_do_not_cover_each_other():
             x0, y0, x1, y1 = PL._box(float(g("x")), float(g("y")), txt, g("text-anchor") or "start")
             c, w = (x0 + x1) / 2, (x1 - x0) * .43   # 估宽按窄屏的大字号，这里收回到 1440 宽的字号
             bx.append((txt, (c - w, y0 + 2, c + w, y1 - 2)))
-        cx, cy = map(float, re.search(r'class="sp-rg[^"]*" cx="([\d.]+)" cy="([\d.]+)"', h).groups())
+        cx, cy = map(float, re.search(r'id="hx-dot"[^>]*style="transform:translate\(([\d.]+)px,\s*([\d.]+)px\)"', h).groups())
         for i, (a, q) in enumerate(bx):
             for b, r in bx[i + 1:]:
                 assert PL._hit(q, r) < 12, (at, a, b)

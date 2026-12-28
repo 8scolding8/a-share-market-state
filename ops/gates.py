@@ -139,7 +139,7 @@ def site(stage: Path, old_sizes: dict[str, int], target: str, chk: dict) -> list
             box[m.group(1)] = strict(m.group(2))
         except ValueError as e:
             bad.append(f"index.html 的 {m.group(1)}：{e}")
-    for p in [docs / "chart-data.js", docs / "lib-index.js", docs / "oversold-data.js", *sorted((docs / "lib").glob("*.js"))]:
+    for p in [docs / "chart-data.js", docs / "home-data.js", docs / "lib-index.js", docs / "oversold-data.js", *sorted((docs / "lib").glob("*.js"))]:
         try:
             js[p.name] = js_payload(p.read_text("utf-8"))
         except (OSError, ValueError) as e:
@@ -154,6 +154,10 @@ def site(stage: Path, old_sizes: dict[str, int], target: str, chk: dict) -> list
         late.append("三级指标数据")
     if (js.get("oversold-data.js", {}).get("dates") or [""])[-1] != day:
         late.append("超跌分级数据")
+    if (js.get("home-data.js", {}).get("days") or [{}])[-1].get("d") != day:
+        late.append("首页日带")
+    if (box.get("update-data") or {}).get("to", day) != day:
+        late.append("更新记录")
     if len(js.get("chart-data.js", {}).get("tl", {}).get("c", [])) != len(dates):
         late.append("交互图数据（天数和逐日数据对不上）")
     out.append(_r("网站截止日", not late, f"没到 {day}：" + "、".join(late) if late else f"每一份都到 {day}"))

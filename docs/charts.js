@@ -28,6 +28,7 @@
   var say = U.say || function () {};   // 读屏播报（app.js 里的 status 区）
   var TXT = { fontFamily: FONT, color: C.ink2, fontSize: 12 };
   function narrow() { return window.innerWidth <= 700; }
+  var pageW = U.pageW || function () { return window.innerWidth; };   // 正文宽：和 style.css 的 @container page 同一个数
   function $(id) { return document.getElementById(id); }
   // 重活（整张图重画、新建图表）放到浏览器先把这一下的反馈画出来之后：按钮状态、摘要马上变，图随后跟上
   // 页面在后台标签页里时浏览器不触发 requestAnimationFrame，所以另设 200 ms 的定时器兜底，保证一定会执行且只执行一次
@@ -156,7 +157,7 @@
       var L = nw ? 46 : z(58), rh = z(16);
       // 右边留白只在有东西要写时才留（线尾的名字、右轴、副图的档名）
       var need = sel.ew.o || sel.erp.o || SUBS.some(function (k) { return sel[k].s; }), R = need ? (nw ? 40 : z(76)) : (nw ? 10 : 18);
-      var y = z(26), h0 = nw ? 190 : cfg.wide && window.innerWidth > 1100 ? cfg.wideH || 450 : 260, P = [{ k: "main", top: y, h: h0 }], SP = [];
+      var y = z(26), h0 = nw ? 190 : cfg.wide && pageW() > 1052 ? cfg.wideH || 450 : 260, P = [{ k: "main", top: y, h: h0 }], SP = [];
       y += h0;
       SUBS.forEach(function (k) {
         if (!sel[k].s) return;
@@ -957,7 +958,7 @@
       cellNote: $("tlx-cell"), dateIn: $("tlx-date"), cu: [$("tlx-d0"), $("tlx-d1")], lg: $("tlx-lg"), ovsNames: M.ovs && M.ovs.names, S: v31Data(),
       ovs: M.ovs ? { nmax: M.ovs.nmax, x: M.ovs.x, ext: Math.round(M.ovs.ext * 100) + "%" } : null,
       feat: { zoom: true, pin: true, url: true, split: true, box: true, layerHp: true, events: true },
-      fill: function () { return window.innerWidth > 960 ? Math.max(566, Math.min(826, window.innerHeight - (window.innerWidth > 1420 ? 204 : 250))) : 566; },   // 与 style.css 的 #tlx-chart 同一条式子
+      fill: function () { return pageW() > 928 ? Math.max(566, Math.min(826, window.innerHeight - (pageW() > 1340 ? 204 : 250))) : 566; },   // 与 style.css 的 #tlx-chart 同一条式子
       label: "历史时间线，逐日读数", desc: "tl-sum-x tlx-help", title0: "中证全指", waName: "中证全指", erpName: M.erpName });
     return TL;
   }

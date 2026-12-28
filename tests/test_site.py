@@ -120,6 +120,23 @@ def test_vendored_echarts_is_the_reviewed_file():
     assert (docs / "vendor" / "LICENSE-echarts.txt").exists() and (docs / "vendor" / "NOTICE-echarts.txt").exists()
 
 
+# Number Flow 0.6.2 的无框架版（number-flow/lite，MIT，用户 12-28 批准）。npm 的包打成一个脚本，做法和协议写在同目录 LICENSE-number-flow.txt
+NUMFLOW_SHA256 = "5764f3df567fb050837c3ea204ff480c724450147f01b60cca6d5aa5a993064c"
+
+
+def test_vendored_number_flow_is_the_reviewed_file():
+    """滚动数字的库必须是核对过的那一个文件，协议在，只在首页空下来时加载（不进首屏）。"""
+    import hashlib
+    from mstate.site import NUMFLOW
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    b = (docs / NUMFLOW).read_bytes()
+    assert hashlib.sha256(b).hexdigest() == NUMFLOW_SHA256 and len(b) < 16_000 and b"http" not in b
+    lic = (docs / "vendor" / "LICENSE-number-flow.txt").read_text(encoding="utf-8")
+    assert "Maxwell Barvian" in lic and "Benjamin McCann" in lic and lic.count("Permission is hereby granted") == 2
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    assert f'data-nf="{NUMFLOW}?v=' in html and f'src="{NUMFLOW}' not in html
+
+
 # 三种字体都是 SIL OFL 1.1，子集由 scripts/site_fonts.py 生成（第三版 2026-12-23）；文件名带版本号，换版本就换文件名，不会被浏览器缓存住旧字体。
 # Barlow Semi Condensed 是 npm 包 @fontsource/barlow-semi-condensed 5.3.1 的拉丁子集原样；另两种是按字表裁的，字表在 chars.json
 FONTS = {"barlow-400-5.3.1.woff2": "d03a7a5f6b74534c80699289d4f6495fdb09a7596774a4ede79129d2f8bb67b1",

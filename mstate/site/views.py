@@ -12,13 +12,12 @@ from dataclasses import dataclass
 import pandas as pd
 
 from ..model import CIRCLED, IV_CODES, ORIGINAL_TREND, SEMANTIC, _near, br_slope_cols, label, slope_code, trend_cols, trend_spec
-from .charts import TEMP_NAME, TREND_NAME, yes
+from .charts import TREND_NAME, yes
 from .fmt import E, isnan, num, pct, pp, tip
 from .icons import icon
 from .logic import Leaf, Node, Rule, gt, kleene, strict
 from .mainchart import frame as mc_frame, full_buttons as mc_full, range_buttons as mc_ranges, static_svg as mc_static
 from . import overview as OV, timeline_page as TP
-from .plane import state_plane
 from .timeline_page import readout_html
 
 REPO_URL = "https://github.com/8scolding8/a-share-market-state"
@@ -162,16 +161,6 @@ def semantic_status(ctx: Ctx):
             return "ok", "已确认", f"语义名「{SEMANTIC[c]}」经方案 3.3 二次确认生效"
         return "wait", "未确认", f"未通过方案 3.3 二次确认，按中性名显示；确认后语义名为「{SEMANTIC[c]}」"
     return "plain", "语义名", f"语义名「{r['semantic']}」"
-
-
-def pending(ctx: Ctx) -> list[str]:
-    r, p = ctx.r, ctx.p
-    out = []
-    if r["trend_cnt"] > 0:
-        out.append(f"趋势候选「{TREND_NAME[int(r['trend_cand'])]}」已连续 {int(r['trend_cnt'])} / {p['trend']['confirm_days']} 天")
-    if r["temp_cnt"] > 0:
-        out.append(f"温度候选「{TEMP_NAME[int(r['temp_cand'])]}」已连续 {int(r['temp_cnt'])} / {p['temperature']['confirm_days']} 天")
-    return out
 
 
 def missing_inputs(ctx: Ctx) -> list[str]:
@@ -448,12 +437,6 @@ def short(lbl: str) -> str:
     return lbl.split("（")[0]
 
 
-def warn_link(w: str) -> str:
-    """预警整条是一个链接（好点），下划线只画在名字下面，不拖到全角括号外。"""
-    name, sep, rest = w.partition("（")
-    return f'<a href="{warn_href(w)}"><span class="wn">{E(name)}</span>' + (E(sep + rest) if sep else "") + "</a>"
-
-
 SMALL_TAG = '<span class="tag-q">样本少</span>'
 
 
@@ -508,45 +491,26 @@ MAIN_OPS = ("鼠标移到图上看每日读数，点一下固定某天，再点�
             "图上方的勾选框管每一项画不画：「叠加」画在走势图上，「副图」画在走势图下面单独一格，两个都能勾。")
 
 
-def view_overview(ctx: Ctx, asof, main: dict | None = None, oversold=None, cards=None, lib_key: str = "") -> str:
-    """01 市场总览（第三版 2026-12-23）：各块在 overview.py 里拼，这里只取数和排顺序。oversold、cards 没有时不出对应的那一块。"""
-    r, c, o = ctx.r, ctx.c, ctx.o
-    status = semantic_status(ctx)
-    kind = status[0]
-    run = run_length(o, c)
-    n_cf, last_cf = recent_confirms(ctx) if c in (3, 9) else (None, None)
-    miss = missing_inputs(ctx)
-    warns = [w for w in (r["warnings"] or "").split("；") if w]
-    groups = confirm_groups(ctx)
-    left, right = OV.answer(ctx, status, run)
-    counts = None
+def view_overview(ctx: Ctx, asof, main: dict | None = None, oversold=None, cards=None, lib_key: str = "", days: list | None = None) -> str:
+    """01 市场总览（第四版 2026-12-28）：首屏和日带在 home.py，这里只取数和排顺序。oversold、cards 没有时不出对应的那一块。
+    days：home.day_models 的结果；build_site 先算好，因为侧栏和 home-data.js 也要用。"""
+    from . import home as HM   # home 引用本文件里的取数函数，放在函数里免得循环引用
+    o, counts = ctx.o, None
     if cards:
         from .lib_payload import counts as lib_counts
         counts = lib_counts(cards, lib_key)
-    say = OV.conclusion(ctx, status, groups, run, oversold, counts["hot"] if counts else None)
-    fx = OV.facts(ctx, run=run, n_cf=n_cf, last_cf=last_cf, pend=pending(ctx), n_iv=len(iv_avail(ctx)) if uses_iv(ctx) else None, n_iv_all=len(IV_CODES), miss=miss, conf=conf_note(ctx))
-    copy = f'<button type="button" class="cp" id="ov-copy" data-copy="{E(say)}" hidden>{icon("copy")}<span>复制结论</span></button>'
-    band1 = f"""
-  <div class="b1">
-    <div class="b1-a">{left}{fx}{copy}</div>
-    <div class="b1-b">{right}{OV.conditions(ctx, groups, group_result, tbd)}{OV.warnings_html(ctx, warns, warn_link, warn_value)}</div>
-    <div class="b1-c">{OV.spread(ctx, "trend")}{OV.spread(ctx, "temp")}</div>
-    <section class="b1-p" aria-labelledby="ov-plane"><h3 id="ov-plane" class="sr">状态平面：今天的位置和历史疏密</h3>{state_plane(o, ctx.p, kind == "wait")}</section>
-  </div>"""
+    if days is None:
+        days = HM.day_models(ctx, oversold, counts["hot"] if counts else None)
     b2 = (OV.ladder(oversold) if oversold is not None else "") + (OV.extremes(cards, lib_key, counts, asof) if cards else "")
-    band2 = f'<div class="b2">{b2}</div>' if b2 else ""
     # 主图（用户 12-10）：中证全指 + 可勾选的各维指标；默认只叠加趋势档背景和恐慌 / 过热触发点（我定）。宽屏时读数、勾选、图例排在图左边一栏
     chart = (f'<section class="b3 mc-pane" id="ovm-pane" aria-labelledby="ov-main"><header class="hd"><h3 id="ov-main" class="st">中证全指</h3>{tip(E(MAIN_OPS), "主图怎么操作")}'
              f'<div class="mch-bar ec-only" id="ovm-bar">{mc_ranges("ovm", str(o.index[0].date()), str(o.index[-1].date()))}</div>{mc_full("ovm-pane")}'
              f'<a class="lk" href="#timeline" aria-label="历史时间线">历史时间线{icon("arrow")}</a></header>'
              + mc_frame("ovm", main_keys(main), {"trend": (True, False), "evt": (True, False)}, "trend", None, readout_html(ctx),
                         mc_static(ctx), E(MAIN_OPS), side=True) + "</section>")
-    band4 = f'<div class="b4">{OV.log20(ctx)}{OV.stay_html(ctx)}</div>'
-    return (f'<section id="today" class="view is-active" aria-labelledby="h-today" data-title="市场总览">'
-            + view_header("today", "01", "市场总览", "", asof) + band1 + band2 + chart + band4 + "</section>")
+    return HM.view_home(ctx, days, view_header("today", "01", "市场总览", "", asof), b2, chart)
 
 
-# ---------------------------------------------------------------------- 状态矩阵（03 依据与验证）
 def today_status(ctx: Ctx) -> str:
     """截止日格的确认状态短语：未确认 / 已确认 / 恐慌 override；非 ③ ⑨ 返回空串。取模型输出。"""
     kind, ptxt, _ = semantic_status(ctx)

@@ -1,0 +1,85 @@
+"""首页（01 市场总览，2026-12-28 改版）：近 20 日每天的说法在 Python 里算好，网页只负责换。核三件事：
+
+- docs/home-data.js 的 20 天和模型结果逐天一致，是严格 JSON（没有 NaN、Infinity）。
+- 页面上写死的那一天就是最后一天，和脚本换回来时的内容同一份：关掉脚本读到的不会是另一套话。
+- 更新记录：盖上去只动该动的两处；同一天重新生成时沿用，换了天就不沿用。
+浏览器里的点选、拖动、键盘、返回由任务单里的 Playwright 脚本测，这里不跑浏览器。
+"""
+import json
+import os
+import re
+from html import unescape
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from mstate.site import shell
+from mstate.site.home import N_DAY
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+DER = Path(os.environ.get("MSTATE_DATA", "~/data/a-share-market-state")).expanduser() / "derived"
+needs_data = pytest.mark.skipif(not (DER / "daily.parquet").exists(), reason="本机没有 derived/ 计算结果")
+
+
+def _no(x):
+    raise ValueError(x)
+
+
+@pytest.fixture(scope="module")
+def html():
+    return (DOCS / "index.html").read_text("utf-8")
+
+
+@pytest.fixture(scope="module")
+def days():
+    t = (DOCS / "home-data.js").read_text("utf-8").strip()
+    assert t.startswith("window.MSHome=") and t.endswith(";")
+    return json.loads(t[len("window.MSHome="):-1], parse_constant=_no)["days"]
+
+
+def _num(v, nd=2, sign=False):
+    return f"{v:{'+' if sign else ''}.{nd}f}".replace("-", "−")
+
+
+@needs_data
+def test_twenty_days_match_the_model(days):
+    o = pd.read_parquet(DER / "daily.parquet").dropna(subset=["cell"])
+    assert len(days) == N_DAY == 20 and [d["d"] for d in days] == [str(t.date()) for t in o.index[-N_DAY:]]
+    cell = o["cell"].astype(int)
+    run = cell.groupby((cell != cell.shift()).cumsum()).cumcount() + 1
+    for d, (t, r) in zip(days, o.iloc[-N_DAY:].iterrows()):
+        assert (d["c"], d["tl"], d["ml"], d["run"]) == (int(r["cell"]), int(r["trend_lvl"]), int(r["temp_lvl"]), str(run[t])), d["d"]
+        assert d["t"]["v"] == _num(r["trend"], 2, True) and d["m"]["v"] == _num(r["temp"]) and d["conf"] == _num(r["confidence"]), d["d"]
+        assert abs(d["br"] - r["breadth20"]) < 1e-9 and "一二三四五六日"[t.weekday()] == d["wd"]
+
+
+def test_static_page_is_the_last_day(html, days):
+    d = days[-1]
+    for k in ("facts", "conds", "due"):
+        assert d[k] in html, k
+    assert f'<span id="hx-no">{d["no"]}</span><span id="hx-nm">{d["nm"]}</span>' in html and f'<p class="hx-cf is-{d["k"]}" id="hx-cf">{d["cf"]}</p>' in html
+    marks = re.findall(r'data-i="(\d+)"', html.split('id="hx-grid"')[1].split("</section>")[0])
+    assert set(marks) == {str(i) for i in range(len(days))}
+
+
+def test_every_day_is_short_labels_with_signed_returns(days):
+    """默认看得见的字里没有句号和分号；涨跌带正负号。"""
+    for d in days:
+        seen = unescape(re.sub(r"<[^>]+>", " ", d["facts"] + d["conds"] + d["due"] + d["nm"] + d["cf"]))
+        assert not re.search("[。；]", seen), (d["d"], seen)
+        assert re.search(r"中证全指 [+−]?\d+\.\d\d%", d["sayv"]) and re.fullmatch(r"[+−]\d\.\d\d", d["t"]["v"]), d["d"]
+
+
+REC = {"to": "2026-12-28", "test": {"ok": 17, "n": 17}, "x": "</script><b>"}
+
+
+def test_stamp_touches_only_two_places_and_is_kept_for_the_same_day(html):
+    a = shell.stamp(html, None)
+    b = shell.stamp(a, REC)
+    assert shell.stamp(b, REC) == b and shell.stamp(b, None) == a                         # 盖几次都一样，拿掉就还原
+    assert " · 17 / 17 项通过" in b and "</script><b>" not in b.split(shell.OPEN)[1][:200]  # 内容不会提前结束脚本
+    assert shell.kept(b, "2026-12-28") == REC
+    assert shell.kept(b, "2026-12-29") is None and shell.kept(a, "2026-12-28") is None and shell.kept("", "2026-12-28") is None
+    with pytest.raises(ValueError):
+        shell.stamp("<p>没有放的地方</p>", REC)

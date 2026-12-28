@@ -233,10 +233,10 @@ def test_real_site_order_and_numbers(tmp_path):
                json.loads((DER / "eval.json").read_text(encoding="utf-8")), json.loads((DER / "info.json").read_text(encoding="utf-8")),
                load_params(), lib=load_lib(DER, ind.columns), lowfreq=load_lowfreq(DER), oversold=o)
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
-    nav = html.split('<ol class="nav">')[1].split("</nav>")[0]
+    nav = html.split('<ul class="nav">')[1].split("</nav>")[0]
     views = re.findall(r'data-view="(\w+)"', nav)
-    assert views[6:] == ["oversold", "lib"] + (["lowfreq"] if load_lowfreq(DER) else [])   # 市场状态六页之后：超跌分级在三级指标前面（用户 12-08）
-    assert re.findall(r'<span class="nv-n">(\d\d)</span>', nav) == ["01", "02", "03"]   # 只编市场状态里的 01–03（用户 12-09）
+    assert views[:2] == ["today", "timeline"] and views[2:] == ["oversold", "lib"] + (["lowfreq"] if load_lowfreq(DER) else [])   # 市场状态之后（03 的四页在正文顶上的页签里）：超跌分级在三级指标前面（用户 12-08）
+    assert re.findall(r'<i class="nv-n">(\d\d)</i>', nav) == ["01", "02", "03"]   # 只编市场状态里的 01–03（用户 12-09）
     assert html.index('id="oversold"') < html.index('id="lib"')
     assert (tmp_path / "oversold-data.js").exists()
     assert len(o.mem) == 28 and {s["code"] for s in o.skip} == {"OS-02-04", "OS-04-01", "OS-04-05"}

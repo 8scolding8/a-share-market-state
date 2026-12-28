@@ -56,18 +56,26 @@
     if (ecState === 1) return;
     ecState = 1;
     var left = 2;
-    var fail = function () { ecState = -1; ecQueue = []; doc.classList.remove("ec"); window.dispatchEvent(new CustomEvent("ms:noec")); };   // 年历的年份按钮这时也撤掉：没有可切的主图
+    var fail = function () { if (ecState !== 1) return; ecState = -1; ecQueue = []; doc.classList.remove("ec"); window.dispatchEvent(new CustomEvent("ms:noec")); };   // 年历的年份按钮这时也撤掉：没有可切的主图
     var next = function () {
       if (--left || ecState < 0) return;
       loadJs(me.getAttribute("data-cj"), function () {
         if (!window.MSCharts) { fail(); return; }
         ecState = 2;
+        window.dispatchEvent(new CustomEvent("ms:ec"));
         var q = ecQueue; ecQueue = [];
         q.forEach(function (f) { f(window.MSCharts); });
       }, fail);
     };
     loadJs(me.getAttribute("data-ec"), next, fail);
     loadJs(me.getAttribute("data-cd"), next, fail);
+  }
+  // 「再读一次」：从头再读，读到了就把当前页的图画出来。原来那次失败的请求晚到也不作数（fail 只在正在读时有效）
+  function retryCharts() {
+    if (noEc || ecState !== -1) return;
+    ecState = 0; doc.classList.add("ec");
+    var v = document.querySelector("main > .view.is-active");
+    withCharts(function (C) { if (v && CHART_VIEWS[v.id]) C.enter(v.id, null); });
   }
 
   // ---------------------------------------------------------------- 视图路由（hash 驱动，前进后退天然可用）
@@ -76,18 +84,10 @@
     return el && el.classList ? el : null;
   }
   var firstRoute = true;
-  // 导航分四块（用户 12-09）：「03 依据与验证」是原生折叠；底栏「市场状态」和子导航「03」各管一组页（data-ids），在组里的页上亮起并指向上次看的那一页
-  var groups = Array.prototype.slice.call(document.querySelectorAll(".nav details[data-group]"));
+  // 导航分四块（用户 12-09）：侧栏和子导航的「03 依据与验证」、底栏的「市场状态」各管一组页（data-ids），在组里的页上亮起并指向上次看的那一页
   var parts = Array.prototype.slice.call(document.querySelectorAll("a[data-part]"));
   var subnav = document.getElementById("subnav"), subRow2 = subnav && subnav.querySelector(".sn-2");
   function inIds(el, id) { return (" " + el.getAttribute("data-ids") + " ").indexOf(" " + id + " ") >= 0; }
-  // 「03 依据与验证」的小菜单：选了一页、点到别处、焦点离开或按 Esc 就收起（Esc 时焦点回到按钮）
-  groups.forEach(function (d) {
-    var sm = d.querySelector("summary");
-    document.addEventListener("click", function (e) { if (d.open && !d.contains(e.target)) d.open = false; });
-    d.addEventListener("focusout", function (e) { if (d.open && e.relatedTarget && !d.contains(e.relatedTarget)) d.open = false; });
-    d.addEventListener("keydown", function (e) { if (e.key === "Escape" && d.open) { d.open = false; if (sm) sm.focus(); e.stopPropagation(); } });
-  });
   function route(fromUser) {
     var id = "";
     try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { id = ""; history.replaceState(history.state, "", "#today"); }   // 地址里的编码是坏的：同「位置不存在」
@@ -130,18 +130,13 @@
       if (on) { a.setAttribute("href", "#" + view.id); a.setAttribute("aria-current", "page"); }   // 记住这一组里上次看的页，再点回到这里
       else a.removeAttribute("aria-current");
     });
-    groups.forEach(function (d) {
-      var on = !!d.querySelector('a[data-view="' + view.id + '"]');
-      d.parentNode.classList.toggle("has-cur", on);
-      d.open = false;   // 换页后菜单收起
-    });
     if (subnav) {
       subnav.hidden = !inIds(subnav, view.id);
       if (subRow2) subRow2.hidden = !inIds(subRow2, view.id);
     }
     doc.setAttribute("data-view", view.id);
+    window.dispatchEvent(new CustomEvent("ms:view", { detail: { id: view.id } }));   // 侧栏的选中底块、首页的联动听它
     document.title = (view.getAttribute("data-title") || "") + " · " + baseTitle;
-    if (changed && view.id === "today") Array.prototype.forEach.call(view.querySelectorAll(".lg2-x"), toEnd);
     if (changed && view.id === "timeline") Array.prototype.forEach.call(view.querySelectorAll(".fig:not(.js-hide)"), toEnd);
     if (target === view) {
       if (changed || fromUser) window.scrollTo(0, 0);
@@ -308,7 +303,9 @@
   }
   // 交互图（charts.js）复用同一份数据和同一套读数、数字格式
   window.__MSD = D;
-  window.__MSU = { fmt: fmt, readout: readout, valueText: valueText, say: say, withCharts: withCharts };
+  // 正文实际有多宽：侧栏能收放，图按它定排法，和 style.css 的 @container page 同一个数（换成窗口宽时 960 以上差的是侧栏）
+  function pageW() { var m = document.getElementById("main"); return m ? m.clientWidth : window.innerWidth; }
+  window.__MSU = { fmt: fmt, readout: readout, valueText: valueText, say: say, withCharts: withCharts, retryCharts: retryCharts, pageW: pageW };
   // ---------------------------------------------------------------- 01 的状态平面：全部历史的每一天一个小点（读数数据到手后画，不开脚本时只有疏密底色）；
   // 主图指着哪一天，平面上标出那天的位置
   (function () {
@@ -322,19 +319,6 @@
       var i = e.detail.i, on = i >= 0 && i < D.trend.length - 1 && D.trend[i] != null && D.temp[i] != null;
       if (on) hv.setAttribute("transform", "translate(" + px(D.temp[i]).toFixed(1) + " " + py(D.trend[i]).toFixed(1) + ")");
       hv.setAttribute("visibility", on ? "visible" : "hidden");
-    });
-  })();
-  // 01 的「复制结论」：开了脚本才出现；复制的是生成时写好的那段文字（日期、格、确认状态和三个读数）
-  (function () {
-    var b = document.getElementById("ov-copy");
-    if (!b || !navigator.clipboard) return;
-    var t0 = b.querySelector("span"), txt = t0 ? t0.textContent : "", back = 0;
-    b.hidden = false;
-    b.addEventListener("click", function () {
-      navigator.clipboard.writeText(b.getAttribute("data-copy")).then(function () { if (t0) t0.textContent = "已复制"; say("已复制结论"); },
-        function () { if (t0) t0.textContent = "没有复制成功"; say("浏览器没有允许复制"); });
-      clearTimeout(back);
-      back = setTimeout(function () { if (t0) t0.textContent = txt; }, 2000);
     });
   })();
   if (D && tip) {
@@ -409,10 +393,6 @@
   }
   // 窄屏上横向滚动的时间线默认停在最右端（截止日一侧）
   function toEnd(fig) { if (fig && fig.scrollWidth > fig.clientWidth) fig.scrollLeft = fig.scrollWidth; }
-  Array.prototype.forEach.call(document.querySelectorAll(".lg2-x"), function (x) {   // 左边还有更早的日子时，左缘渐隐
-    var f = function () { x.classList.toggle("more", x.scrollLeft > 2); };
-    x.addEventListener("scroll", f, { passive: true }); toEnd(x); f();
-  });
 
   // ---------------------------------------------------------------- 区间页签：全部 / 近 250 个交易日
   var tabs = document.querySelector("#timeline .seg[role=tablist]");
@@ -605,7 +585,7 @@
   var segLinks = Array.prototype.slice.call(document.querySelectorAll('.seg-links a[href^="#subitems-"]'));
   if (segLinks.length && "IntersectionObserver" in window) {
     var secs = segLinks.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
-    var seen = {}, bar = parseFloat(getComputedStyle(segLinks[0].closest("nav")).top) || 0;   // 顶栏的高度（--top）
+    var seen = {}, bar = parseFloat(getComputedStyle(segLinks[0].closest("nav")).top) || 0;   // 吸顶条的位置（--top）
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) { seen[e.target.id] = e.isIntersecting; });
       var on = secs.filter(function (x) { return x && seen[x.id]; });
@@ -620,7 +600,9 @@
   // 浏览器不支持 popover 时，它就是一个跳到方法页的普通链接
   var canPop = typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
   var tp = null, tpFor = null, tpClosed = 0;
-  if (canPop) Array.prototype.forEach.call(document.querySelectorAll("a[data-def]"), function (a) { a.setAttribute("aria-expanded", "false"); });   // 读屏先知道它会就地展开
+  function markDefs(root) { if (canPop) Array.prototype.forEach.call(root.querySelectorAll("a[data-def]"), function (a) { a.setAttribute("aria-expanded", "false"); }); }   // 读屏先知道它会就地展开
+  markDefs(document);
+  window.__MSU.markDefs = markDefs;   // 首页换日子时那几个术语是新写进去的
   function closeDef() { if (tp && tp.matches(":popover-open")) tp.hidePopover(); }
   document.addEventListener("click", function (e) {
     var a = e.target.closest && e.target.closest("a[data-def]");
@@ -652,7 +634,7 @@
     a.setAttribute("aria-expanded", "true"); a.setAttribute("aria-controls", "tp");
     tp.showPopover();
     // 弹在术语所在的那一格下面，不盖住它解释的那个数；先读几何，再一次写位置
-    var r = (a.closest(".fx-l > div") || a).getBoundingClientRect(), w = tp.offsetWidth, h = tp.offsetHeight;
+    var r = (a.closest(".fx-l > div, .hx-facts > div") || a).getBoundingClientRect(), w = tp.offsetWidth, h = tp.offsetHeight;
     var left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left)), top = r.bottom + 8;
     if (top + h > window.innerHeight - 12) top = Math.max(12, r.top - h - 8);
     tp.style.left = left + "px"; tp.style.top = top + "px";
@@ -719,7 +701,7 @@
   window.addEventListener("hashchange", closeTips);
   window.addEventListener("scroll", function () { if (tipsOpen) closeTips(); }, { passive: true });
 
-  // ---------------------------------------------------------------- 「怎么看」导览（12-09）：顶栏按钮、键盘 ?、地址 #help 都能打开；
+  // ---------------------------------------------------------------- 「怎么看」导览（12-09）：页顶的链接、键盘 ?、地址 #help 都能打开；
   // 原生 <dialog> 圈住焦点、Esc 关；关掉后焦点回到打开它的地方，地址里的 #help 换回当前页（不多留一条历史）
   var guideEl = document.getElementById("help"), guideFrom = null, guideNav = false;
   function openGuide() {
@@ -777,7 +759,8 @@
       full.v = v;
       var st = full.el.style;
       st.setProperty("--fw", v[0] + "px"); st.setProperty("--fh", v[1] + "px");
-      st.setProperty("--fl", Math.round(rot ? (W + v[1]) / 2 : (W - v[0]) / 2) + "px"); st.setProperty("--ft", Math.round((H - (rot ? v[0] : v[1])) / 2) + "px");
+      var o = full.o;
+      st.setProperty("--fl", Math.round(rot ? (W + v[1]) / 2 : (W - v[0]) / 2) - o[0] + "px"); st.setProperty("--ft", Math.round((H - (rot ? v[0] : v[1])) / 2) - o[1] + "px");
     }
     doc.classList.toggle("full-rot", rot);
     doc.classList.toggle("full-low", on && v[1] <= 520);
@@ -824,9 +807,11 @@
     }
     var dim = document.createElement("div"), bar = window.innerWidth - doc.clientWidth;
     dim.className = "full-dim"; dim.addEventListener("click", function () { closeFull(); });   // 点图外面也能关
-    full = { el: t, btn: b, ph: ph, dim: dim, off: off, y: window.scrollY };
     t.parentNode.insertBefore(ph, t);
     t.parentNode.insertBefore(dim, t);
+    // 正文是容器（@container page）：有的浏览器因此把它当成 fixed 的定位原点，不再是窗口左上角。量一下差多少，摆位置时减掉
+    dim.style.inset = "0"; var r0 = dim.getBoundingClientRect(); dim.style.inset = "";
+    full = { el: t, btn: b, ph: ph, dim: dim, off: off, y: window.scrollY, o: [Math.round(r0.left), Math.round(r0.top)] };
     if (bar > 0) doc.style.paddingRight = bar + "px";   // 滚动条收起来，背后的页面不要跟着变宽
     t.classList.add("is-full");
     if (coarse) dragBind(t, true);

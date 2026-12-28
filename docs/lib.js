@@ -483,9 +483,9 @@
     });
     return a;
   }
-  // 吸顶的几层（顶栏、工具条、列名）一共占到哪；底部标签栏占多高
+  // 吸顶的几层（工具条、列名）一共占到哪；底部标签栏占多高
   function stuck() {
-    return [document.querySelector(".top"), tools, lh].reduce(function (h, x) { return h + (x && getComputedStyle(x).position === "sticky" && x.offsetParent !== null ? x.offsetHeight : 0); }, 0);
+    return [tools, lh].reduce(function (h, x) { return h + (x && getComputedStyle(x).position === "sticky" && x.offsetParent !== null ? x.offsetHeight : 0); }, 0);
   }
   function scrollIn(c) {
     var tb = document.querySelector(".tabbar"), r = c.getBoundingClientRect(), T = stuck() + 4, B = window.innerHeight - (tb && getComputedStyle(tb).display !== "none" ? tb.offsetHeight : 0) - 8, d = 0;
