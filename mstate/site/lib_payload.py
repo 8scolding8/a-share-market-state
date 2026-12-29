@@ -311,7 +311,8 @@ def erp_calc(z: pd.DataFrame, days: pd.DatetimeIndex, check: dict | None) -> dic
     return out
 
 
-def index_payload(lib: Lib, cards: list[dict], files: dict) -> dict:
+def index_payload(lib: Lib, cards: list[dict], files: dict, trend: dict | None = None) -> dict:
+    """trend：页头那条趋势线的数据（lib_hist.trend）；没有时不带。"""
     rows = {}
     g_of = {c["code"]: c["l2_code"] for c in cards}
     for c in cards:
@@ -325,10 +326,10 @@ def index_payload(lib: Lib, cards: list[dict], files: dict) -> dict:
     return {"asof": lib.asof, "boot_asof": boot_asof(lib), "targets": EV.TARGETS, "horizons": EV.HORIZONS, "buckets": EV.BUCKET_CN, "files": files,
             "default": f"{DEFAULT[0]}_{DEFAULT[1]}", "rows": rows, "counts": {f"{tk}_{h}": counts(cards, f"{tk}_{h}") for tk in EV.TARGETS for h in EV.HORIZONS},
             "min_ep": EV.MIN_EP, "ep_gap": EV.EP_GAP, "fdr_alpha": EV.FDR_ALPHA, "oos_split": str(EV.OOS_SPLIT.date()),
-            "subperiods": [s[2] for s in EV.SUBPERIODS]}
+            "subperiods": [s[2] for s in EV.SUBPERIODS], **({"trend": trend} if trend else {})}
 
 
-def write_lib_assets(docs: Path, lib: Lib, cards: list[dict]) -> dict:
+def write_lib_assets(docs: Path, lib: Lib, cards: list[dict], trend: dict | None = None) -> dict:
     """写 docs/lib/*.js 和 docs/lib-index.js；返回 {文件: 版本戳}。旧的组文件先清掉，不留过期数据。"""
     d = docs / "lib"
     d.mkdir(parents=True, exist_ok=True)
@@ -346,5 +347,5 @@ def write_lib_assets(docs: Path, lib: Lib, cards: list[dict]) -> dict:
         txt = f"window.MSLibD=window.MSLibD||{{}};MSLibD[{json.dumps(g['code'])}]=" + _js("_", payload)[len("window._="):]
         (d / f"{g['code']}.js").write_text(txt, encoding="utf-8", newline="\n")
         files[g["code"]] = hashlib.sha1(txt.encode()).hexdigest()[:8]
-    (docs / "lib-index.js").write_text(_js("MSLibIdx", index_payload(lib, cards, files)), encoding="utf-8", newline="\n")
+    (docs / "lib-index.js").write_text(_js("MSLibIdx", index_payload(lib, cards, files, trend)), encoding="utf-8", newline="\n")
     return files

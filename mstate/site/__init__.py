@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..model import CIRCLED, neutral_name
-from . import home, shell
+from . import home, lib_hist, shell
 from .fmt import E, reset_tips
 from .icons import icon, sprite
 from .views import (BASIS, LIB_VIEW, REPO_URL, STATE, VIEWS, guide_html, make_ctx, sections, semantic_status, set_lib_links, small_groups,
@@ -148,8 +148,9 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     if lib is not None:
         set_lib_links({c["code"] for c in cards})
         views.append((LIB_VIEW[0], "") + tuple(LIB_VIEW[1:]))
-        write_lib_assets(docs, lib, cards)
-        lib_html = view_lib(lib, cards, lib.asof, view_header, "")
+        hist = lib_hist.build(lib)   # 页头右边的趋势线：近 1 年每天有几个到了极端（用户 2026-12-29）
+        write_lib_assets(docs, lib, cards, lib_hist.trend(hist) if hist else None)
+        lib_html = view_lib(lib, cards, lib.asof, view_header, "", lib_hist.line_html(hist) if hist else "")
     else:
         set_lib_links(())   # docs/lib.js 是手写的源文件，不删；生成的 lib-index.js 和 docs/lib/ 留着也不会被引用
     lf_html = ""

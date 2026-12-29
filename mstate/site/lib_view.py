@@ -26,11 +26,12 @@ def _key(t=DEFAULT[0], h=DEFAULT[1]) -> str:
     return f"{t}_{h}"
 
 
-def answer_html(k: dict) -> str:
-    """本页的答案：几个指标到了极端；右边三类各有几个，按一下只看这一类（总图和清单一起筛）。"""
+def answer_html(k: dict, line: str = "") -> str:
+    """本页的答案：几个指标到了极端，旁边一条近 1 年的趋势线（line，lib_hist.line_html）；右边三类各有几个，按一下只看这一类（总图和清单一起筛）。"""
     hot_tip = tip(E(f"{k['n']} 个独立指标里，按下面选的持有期和标的：分位在最低一档（≤ {EV.EDGES[1] * 100:g}%，低端）"
                     f"或最高一档（≥ {EV.EDGES[-1] * 100:g}%，高端），且这一档历史事件 ≥ {EV.MIN_EP} 次；取值类指标出现规定的取值记「触发」。"
-                    "超跌分级页只数超跌确认四类（OS-01～04）进入低分位的指标，门槛也按它自己的，所以个数不同。"), "极端档怎么算")
+                    "超跌分级页只数超跌确认四类（OS-01～04）进入低分位的指标，门槛也按它自己的，所以个数不同。"
+                    + ("旁边的线是近 1 年每天的个数：每个交易日按同样的规则重数一遍，只用当天及以前的数据。" if line else "")), "极端档怎么算")
     # 四个按钮看起来都叫「只看这些」，读屏另读出是哪一类（L3）
     btn = lambda f, lab: (f'<button type="button" class="lb-kb" data-filter="{f}" aria-pressed="false">只看这些'  # noqa: E731
                           f'<span class="sr">：{lab}</span></button>')
@@ -40,7 +41,7 @@ def answer_html(k: dict) -> str:
     return ('<div class="lb-k" role="group" aria-label="指标库概况">'
             f'<div class="lb-kc{" is-hot" if k["hot"] else ""}" data-k="hot"><p class="lb-an"><b data-kv>{k["hot"]}</b><span>个到了极端</span></p>'
             f'<div class="lb-as"><p><span data-ks>低端 {k["hot_lo"]} · 高端 {k["hot_hi"]} · 触发 {k["hot"] - k["hot_lo"] - k["hot_hi"]}</span>{hot_tip}</p>'
-            f'<p>共 {k["n"]} 个独立指标 · {k["rows"]} 行 {btn("hot", "极端档")}</p></div></div>'
+            f'<p>共 {k["n"]} 个独立指标 · {k["rows"]} 行 {btn("hot", "极端档")}</p></div>{line}</div>'
             + cell("strong", "证据 ≥ 2 星", k["strong"]) + cell("sub", "替代 · 部分覆盖", k["sub"]) + cell("pending", pend, k["pending"]) + "</div>")
 
 
@@ -95,11 +96,11 @@ def tools_html(cards: list[dict], l2: list[dict]) -> str:
             + "</div>")
 
 
-def view_lib(lib, cards: list[dict], asof: str, header, n: str = "") -> str:
-    """header：views.view_header（同一个页头组件）；n：页码，空串时页头不写编号（用户 12-09 分四块后，三级指标一块不编号）。"""
+def view_lib(lib, cards: list[dict], asof: str, header, n: str = "", line: str = "") -> str:
+    """header：views.view_header（同一个页头组件）；n：页码，空串时页头不写编号（用户 12-09 分四块后，三级指标一块不编号）；line：页头右边的趋势线，没有时不画。"""
     k = counts(cards, KEY)
     empty = ('<div class="lb-empty" id="lib-empty" hidden><p>没有匹配的指标</p>'
              '<button type="button" class="lb-clr" data-clear>清除筛选</button></div>')
     return (f'<section class="view view-lib" id="{VID}" data-title="三级指标" aria-labelledby="h-{VID}">'
-            + header(VID, n, "三级指标", "", asof) + answer_html(k) + tools_html(cards, lib.l2) + map_html(cards, lib.l2, k)
+            + header(VID, n, "三级指标", "", asof) + answer_html(k, line) + tools_html(cards, lib.l2) + map_html(cards, lib.l2, k)
             + f'<div class="lb-main">{grid_html(cards, lib.l2)}{empty}</div></section>')

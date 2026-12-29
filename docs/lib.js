@@ -201,7 +201,37 @@
       b.lastChild.textContent = "，极端档 " + k.hot + " 个";
       b.title = "极端档 " + k.hot + " 个";
     });
+    paintLine();
   }
+  // 页头右边的趋势线（用户 2026-12-29）：近 1 年每天有几个到了极端，末点就是上面这个数，跟着持有期和标的一起换。和 lib_hist.line_html 同一套写法
+  var line = view.querySelector(".lx");
+  function lineV() { var t = IDX && IDX.trend; return t && (t.v[key()] || t.v[IDX.default]); }   // 和默认那份完全相同的没有另带
+  function paintLine() {
+    var v = line && lineV();
+    if (!v) return;
+    var n = v.length - 1, top = Math.max.apply(null, v), low = Math.min.apply(null, v), m = Math.max(top, 1), d = IDX.trend.d, q = function (s) { return line.querySelector(s); };
+    q("svg").setAttribute("viewBox", "0 0 " + n + " " + m);
+    q(".lx-b").setAttribute("d", "M0 " + m + "H" + n);
+    q(".lx-l").setAttribute("d", "M" + v.map(function (x, i) { return i + " " + (m - x); }).join("L"));
+    q(".lx-e").setAttribute("d", "M" + n + " " + (m - v[n]) + "h0");
+    q(".lx-p").textContent = "最高 " + top;
+    q(".lx-p").style.setProperty("--x", (v.indexOf(top) / n * 100).toFixed(1) + "%");
+    line.setAttribute("aria-label", "近 1 年（" + d[0] + " 至 " + d[n] + "）每天到了极端的指标个数：最多 " + top + " 个（" + d[v.indexOf(top)] + "），最少 " + low + " 个（" + d[v.indexOf(low)] + "），现在 " + v[n] + " 个");
+  }
+  // 指到（或按住划到）哪天，线下面那行字换成那天的个数；移开换回来
+  if (line) (function () {
+    var cap = line.querySelector(".lx-c"), dot = line.querySelector(".lx-h"), box = line.querySelector("svg"), rest = cap.textContent;
+    function at(e) {
+      var v = lineV();
+      if (!v) return;
+      var r = box.getBoundingClientRect(), n = v.length - 1, i = Math.max(0, Math.min(n, Math.round((e.clientX - r.left) / r.width * n)));
+      dot.setAttribute("d", "M" + i + " " + (Math.max(Math.max.apply(null, v), 1) - v[i]) + "h0");
+      cap.textContent = IDX.trend.d[i] + " · " + v[i] + " 个";
+    }
+    function off() { dot.removeAttribute("d"); cap.textContent = rest; }
+    line.addEventListener("pointerdown", at); line.addEventListener("pointermove", at);
+    line.addEventListener("pointerleave", off); line.addEventListener("pointercancel", off);
+  })();
   function paintAll() {
     drawn.h = S.h; drawn.t = S.t;
     Object.keys(IDX.rows).forEach(paintCard);
