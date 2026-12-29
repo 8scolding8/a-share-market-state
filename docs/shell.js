@@ -2,7 +2,7 @@
    没有这段脚本时侧栏照样能点、能看，只是没有搜索和更新面板。ES2017，无依赖。 */
 (function () {
   "use strict";
-  var doc = document.documentElement, U = window.__MSU || {}, say = U.say || function () {};
+  var doc = document.documentElement, U = window.__MSU || {}, say = U.say || function () {}, me = document.currentScript;
   var $ = function (id) { return document.getElementById(id); }, all = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var reduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   function make(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -44,6 +44,14 @@
     var rz = 0;
     window.addEventListener("resize", function () { clearTimeout(rz); rz = setTimeout(function () { railText(); placePill(true); }, 80); }, { passive: true });
     railText(); placePill(true);
+  }
+
+  // 小金鱼和三步教程（docs/fish.js）：首屏用不到，页面都读完、空下来才读。没读到时「怎么看」照样打开全部说明
+  var fishJs = me && me.getAttribute("data-fish");
+  if (fishJs) {
+    var getFish = function () { var s = document.createElement("script"); s.src = fishJs; document.head.appendChild(s); };
+    var soon = function () { if (window.requestIdleCallback) window.requestIdleCallback(getFish, { timeout: 1500 }); else setTimeout(getFish, 400); };
+    if (document.readyState === "complete") soon(); else window.addEventListener("load", soon);
   }
 
   // 窄栏的气泡：第一个等 400 毫秒，350 毫秒内再指下一个立刻出

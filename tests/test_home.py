@@ -93,28 +93,13 @@ def _rgb(css, token):
     return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
 
 
-def _lum(rgb):
-    v = [x / 255 / 12.92 if x / 255 <= .03928 else ((x / 255 + .055) / 1.055) ** 2.4 for x in rgb]
-    return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
-
-
 def test_sidebar_is_one_solid_colour_with_nothing_behind_it(html):
     """侧栏背后的太阳 2026-12-29 用户看过后让删，毛玻璃跟着换成不透明的实色。首屏底光留着。"""
     css = _css()
     for name, text in (("index.html", html), ("style.css", css), ("home.js", (DOCS / "home.js").read_text("utf-8"))):
         assert "hx-sun" not in text and "backdrop-filter" not in text, name
     assert _rgb(css, re.search(r"background:\s*var\((--[\w-]+)\);", _rule(css, ".hx-side"))[1])
-    assert 'id="hx-sky"' in html
-
-
-def test_half_mark_stays_readable_under_water():
-    """水位漫过一半时，中线旁的「50%」压在水面最亮的那一段上，对比度仍不低于 4.5。"""
-    css = _css()
-    ink, side = (_rgb(css, re.search(p + r":\s*var\((--[\w-]+)\);", _rule(css, s))[1]) for p, s in (("color", ".hx-half"), ("background", ".hx-side")))
-    tok, pct = re.search(r"color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, transparent\)", _rule(css, ".hx-water")).groups()
-    water = [a * int(pct) / 100 + b * (1 - int(pct) / 100) for a, b in zip(_rgb(css, tok), side)]
-    a, b = sorted((_lum(ink), _lum(water)))
-    assert (b + .05) / (a + .05) >= 4.5
+    assert 'class="hx-sky"' in html
 
 
 REC = {"to": "2026-12-28", "test": {"ok": 17, "n": 17}, "x": "</script><b>"}

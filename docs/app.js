@@ -710,6 +710,7 @@
     closeTips();
     if (guideEl.showModal) guideEl.showModal(); else guideEl.setAttribute("open", "");
   }
+  window.__MSU.guide = openGuide;   // 三步教程里的「全部说明」（fish.js）也从这里开，关掉后焦点才回得去
   if (guideEl) {
     guideEl.addEventListener("close", function () {
       if (location.hash === "#help") {

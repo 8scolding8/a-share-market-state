@@ -31,7 +31,7 @@ __all__ = ["build_site", "ASSETS", "ECHARTS"]
 
 ECHARTS = "vendor/echarts.common.min.js"   # Apache ECharts 6.1.0 的 common 包，放在仓库里同源加载（用户 12-03 定）
 NUMFLOW = "vendor/number-flow.lite-0.6.2.min.js"   # Number Flow 0.6.2 无框架版（用户 12-28 批准），首页空下来才加载
-ASSETS = ("style.css", "app.js", "shell.js", "home.js", "home-data.js", "charts.js", "chart-data.js", ECHARTS, NUMFLOW) + LIB_ASSETS + OVS_ASSETS   # 页面按文件内容哈希引用它们
+ASSETS = ("style.css", "app.js", "shell.js", "fish.js", "home.js", "home-data.js", "charts.js", "chart-data.js", ECHARTS, NUMFLOW) + LIB_ASSETS + OVS_ASSETS   # 页面按文件内容哈希引用它们
 
 _SVG = re.compile(r"(<svg\b.*?</svg>)", re.S)
 _TXT = re.compile(r"(?:(?<=>)|^)([^<]+)(?=<)")  # 文字节点；紧跟在 </svg> 后的文字在切分后位于段首，也要处理
@@ -175,7 +175,7 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     # 正文按导航顺序排（不开脚本时依次显示）：01 总览、02 时间线、03 组四页，再是其余三块。
     # 生成仍按原来的先后（提示的编号 tip-N 按生成顺序给），只是拼接时把时间线排到矩阵前面
     main = main_cols(ctx, oversold)   # 主图的超跌分级、股债性价比两维（12-10 用户要求）；没有超跌分级的结果时主图不给这两项勾选
-    days = home.day_models(ctx, oversold, lib_counts(cards, lib_key())["hot"] if cards else None)
+    days = home.day_models(ctx, oversold, lib_counts(cards, lib_key())["hot"] if cards else None, lib)
     (docs / "home-data.js").write_text(home.asset(days, _typeset), encoding="utf-8", newline="\n")
     v_ov, v_mx, v_tl = view_overview(ctx, asof, main, oversold, cards, lib_key() if cards else "", days), view_matrix(ctx, asof), view_timeline(ctx, asof, main)
     body = _typeset(v_ov + v_tl + v_mx + view_breakdown(ctx, asof) + view_eval(ctx, asof) + view_method(ctx, asof) + ovs_html + lib_html + lf_html)
@@ -186,7 +186,7 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
     ver = {n: hashlib.sha1((docs / n).read_bytes()).hexdigest()[:8] if (docs / n).exists() else "0" for n in ASSETS}
     badges = _badges(oversold, cards)
     page = (TEMPLATE.replace("{{SPRITE}}", sprite())
-            .replace("{{FAV}}", _favicon(ctx.c)).replace("{{SM}}", f"{(1 - days[-1]['trend']) / 2:.3f}").replace("{{ML}}", str(days[-1]["ml"]))
+            .replace("{{FAV}}", _favicon(ctx.c))
             .replace("{{SIDE}}", _typeset(shell.side(views, badges, days[-1], p))).replace("{{BAR}}", shell.bar(_now_chip(ctx), asof)).replace("{{PANELS}}", shell.panels())
             .replace("{{TABS}}", _tabs(views, badges)).replace("{{SUBNAV}}", _subnav(views))
             .replace("{{GUIDE}}", guide_html(views))
@@ -198,7 +198,7 @@ def build_site(docs: Path, ind, pct_df, out, ev, info, p, lib=None, lowfreq=None
             .replace("{{EXT}}", icon("external"))
             .replace("{{CSSV}}", ver["style.css"]).replace("{{JSV}}", ver["app.js"])
             .replace("{{ECV}}", ver[ECHARTS]).replace("{{CDV}}", ver["chart-data.js"]).replace("{{CJV}}", ver["charts.js"])
-            .replace("{{SHV}}", ver["shell.js"]).replace("{{HMV}}", ver["home.js"]).replace("{{HDV}}", ver["home-data.js"]).replace("{{NF}}", f"{NUMFLOW}?v={ver[NUMFLOW]}")
+            .replace("{{SHV}}", ver["shell.js"]).replace("{{FSV}}", ver["fish.js"]).replace("{{HMV}}", ver["home.js"]).replace("{{HDV}}", ver["home-data.js"]).replace("{{NF}}", f"{NUMFLOW}?v={ver[NUMFLOW]}")
             .replace("{{ASOF}}", asof).replace("{{REPO}}", REPO_URL)
             .replace("{{BODY}}", body).replace("{{HOVER}}", hover.replace("</", "<\\/")))
     (docs / "index.html").write_text(shell.stamp(page, shell.kept(old, asof)), encoding="utf-8", newline="\n")
@@ -223,7 +223,7 @@ TEMPLATE = """<!doctype html>
 <body>
 {{SPRITE}}
 <a class="skip" href="#main">跳到正文</a>
-<div class="hx-sky" id="hx-sky" data-ml="{{ML}}" style="--sm:{{SM}}" aria-hidden="true"></div>
+<div class="hx-sky" aria-hidden="true"></div>
 {{SIDE}}
 <div class="app">
   {{BAR}}
@@ -239,7 +239,7 @@ TEMPLATE = """<!doctype html>
 {{PANELS}}
 <script id="hover-data" type="application/json">{{HOVER}}</script>
 <script src="app.js?v={{JSV}}" data-ec="vendor/echarts.common.min.js?v={{ECV}}" data-cd="chart-data.js?v={{CDV}}" data-cj="charts.js?v={{CJV}}" onerror="document.documentElement.classList.remove('js','ec')"></script>
-<script src="shell.js?v={{SHV}}"></script>
+<script src="shell.js?v={{SHV}}" data-fish="fish.js?v={{FSV}}"></script>
 <script src="home-data.js?v={{HDV}}"></script>
 <script src="home.js?v={{HMV}}" data-nf="{{NF}}" onerror="document.documentElement.classList.remove('hx-wait')"></script>
 {{LIBJS}}

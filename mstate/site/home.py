@@ -18,6 +18,7 @@ from .icons import TREND_GLYPH, icon, trend_mark
 from .logic import Leaf, kleene
 from .overview import big, conclusion, stays
 from .plane import gap, plane_base, plane_day, raw_cells
+from . import tide
 
 N_DAY = 20          # 日带有几天（同状态平面的轨迹）
 WD = "一二三四五六日"
@@ -218,8 +219,9 @@ def stay_html(ctx) -> str:
 
 
 # ---------------------------------------------------------------------- 逐日
-def day_models(full, oversold=None, hot: int | None = None) -> list[dict]:
-    """近 20 日，每天一份。full 是截止日的 Ctx；每一天按「只有到那天的数据」重取，再调和截止日同一套函数。"""
+def day_models(full, oversold=None, hot: int | None = None, lib=None) -> list[dict]:
+    """近 20 日，每天一份。full 是截止日的 Ctx；每一天按「只有到那天的数据」重取，再调和截止日同一套函数。
+    lib：三级指标库，侧栏的水位（w）和股债性价比（q）从里面取；没有时水位只剩站上 20 日线。"""
     from ..model import _near
     from .views import (IV_CODES, confirm_groups, group_result, iv_avail, make_ctx, missing_inputs, recent_confirms, run_length, semantic_status, tbd,
                         uses_iv, warn_href, warn_value)
@@ -248,6 +250,7 @@ def day_models(full, oversold=None, hot: int | None = None) -> list[dict]:
             "raw": int(raw_cells(cx.o.tail(1), tb, mb)[0]), "trend": float(r["trend"]), "temp": float(r["temp"]), "heat": float(r["heat"]), "panic": float(r["panic"]), "chg": chg,
             "facts": facts(cx, run=run, n_cf=n_cf, last_cf=last_cf, miss=missing_inputs(cx), n_iv=len(iv_avail(cx)) if uses_iv(cx) else None, n_iv_all=len(IV_CODES), cd=cd),
             "one": one, "conds": cond, "due": due(cx), "t": score(cx, "trend"), "m": score(cx, "temp"), "br": None if isnan(br) else br,
+            "w": tide.day_levels(lib, t, None if isnan(br) else br, last), "q": tide.day_erp(lib, t),
             "plane": plane_day(cx.o, p, status[0] == "wait", share),
             "tip": [f"两维各看离最近的档界多远：趋势分距 {num(bx, 2, bx > 0)} 差 {num(dx, 3)}，温度分距 {num(by, 2)} 差 {num(dy, 3)}。取近的那个（{cd['dim']}）÷ {num(p['confidence']['scale'], 2)}。不是概率，换档看退出线。",
                     status[2] + "。"],
@@ -261,16 +264,16 @@ def day_models(full, oversold=None, hot: int | None = None) -> list[dict]:
 def asset(days: list[dict], typeset) -> str:
     """docs/home-data.js：脚本换日子时要用的那几样。HTML 片段和写进页面的同一份；同样的图上文字只存一次。"""
     labs: list[str] = []
-    out = []
-    for d in days:
+    out, tw = [], tide.asset(days)
+    for d, sd in zip(days, tw["days"]):
         pl = d["plane"]
         lab = pl["lab"]
         if lab not in labs:
             labs.append(lab)
         out.append({**{k: d[k] for k in ("d", "wd", "c", "no", "k", "tl", "ml", "run", "conf", "one", "tip", "say", "sayv", "copy", "br", "t", "m")},
                     "nm": d["nm"], "cf": d["cf"], "facts": typeset(d["facts"]), "conds": typeset(d["conds"]), "due": typeset(d["due"]),
-                    "p": {**{k: pl[k] for k in ("x", "y", "buf", "dims", "desc")}, "lab": labs.index(lab)}, "sm": round((1 - d["trend"]) / 2, 3)})
-    txt = json.dumps({"days": out, "labs": labs}, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
+                    "p": {**{k: pl[k] for k in ("x", "y", "buf", "dims", "desc")}, "lab": labs.index(lab)}, **sd})
+    txt = json.dumps({"days": out, "labs": labs, "tide": tw["tide"], "win": tide.WIN}, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
     return f"window.MSHome={txt};\n"
 
 
@@ -299,7 +302,7 @@ def view_home(ctx, days: list[dict], header: str, b2: str, chart: str) -> str:
             f'<p class="hx-cf is-{d["k"]}" id="hx-cf">{d["cf"]}</p></div>'
             f'<dl class="hx-facts" id="hx-facts">{d["facts"]}</dl>'
             f'<div class="hx-due-m"><p class="hx-gh">换档进度<button type="button" class="ti" popovertarget="hx-tip-sw" aria-label="换档进度怎么数">{icon("info")}</button></p><ul class="hx-due" id="hx-due-m">{d["due"]}</ul>'
-            f'{water_row(d)}</div>'
+            f'{tide.erp_phone(d)}{water_row(d)}</div>'
             f'<div class="hx-conds{" one" if d["one"] else ""}" id="hx-conds">{d["conds"]}</div>'
             f'<div class="hx-scs">{score_html(ctx, "trend", d["t"])}{score_html(ctx, "temp", d["m"])}</div></div>{fig}</div>'
             f'{tape(days)}{TAPE_UP}<p class="hx-asof" id="hx-asof" hidden>以下仍是 {d["d"][5:]} 的读数</p>'

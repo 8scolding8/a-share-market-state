@@ -75,6 +75,8 @@
   --sky-1: #0e2c45; --sky-2: #123a5a; --sky-3: #0d2a42;   /* 首屏底光：和正文同一组深冰蓝，只比 --bg 亮 */
   --dots: radial-gradient(circle, #000 1.45px, transparent 1.75px) 0 100% / 5px 5px; --dots-3: radial-gradient(circle, #000 1px, transparent 1.3px) 0 0 / 3px 3px;   /* 点阵质感：只是遮罩，条的长度仍是真实值 */
   --eo: cubic-bezier(.23, 1, .32, 1); --eio: cubic-bezier(.77, 0, .175, 1); --dur-4: .32s;   /* 换日子：数字、底块用 --eo，水位、平面上的点用 --eio */
+  /* 小金鱼（丹顶，用户 2026-12-29 定）：只给鱼用。它不表示任何数，所以不借数据的颜色，也不随数据变 */
+  --gf-cap: #ff8a55; --gf-t0: #ffb591; --gf-t1: #f7e3d8; --gf-t2: #ffffff; --gf-b0: #ffffff; --gf-b2: #cfdde6; --gf-fin: #ffd3bd;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -125,58 +127,97 @@ body { overflow-x: clip; }
 .flip { transform: scaleX(-1); }
 .hx-side :focus-visible, .hx-top :focus-visible, .hx-tape :focus-visible, .hx-panel :focus-visible, .hx-cmd :focus-visible { border-radius: var(--rs); }
 
-/* 底光：上面是画面，往下化进近黑。一屏只有一组，只在总览。左边那一头的颜色 = 温度档（--tone） */
-.hx-sky { --tone: var(--m1); } .hx-sky[data-ml="0"] { --tone: var(--m0); } .hx-sky[data-ml="2"] { --tone: var(--m2); }
+/* 底光：上面亮一点，往下化进近黑。一屏只有一组，只在总览，只有深冰蓝（左边和手机右上那团淡橙 2026-12-29 用户看过后让删） */
 .hx-sky { position: absolute; inset: 0 0 auto; height: 780px; z-index: -2; pointer-events: none;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 30%, transparent) 0, color-mix(in srgb, var(--bg) 62%, transparent) 38%, var(--bg) 96%),
-    linear-gradient(90deg, color-mix(in srgb, var(--tone) 34%, var(--bg)) 0, color-mix(in srgb, var(--tone) 15%, var(--sky-1)) 24%, var(--sky-2) 62%, var(--sky-3) 100%); }
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 30%, transparent) 0, color-mix(in srgb, var(--bg) 62%, transparent) 38%, var(--bg) 96%), linear-gradient(90deg, var(--sky-1), var(--sky-2) 62%, var(--sky-3)); }
 .js:not([data-view="today"]) .hx-sky { display: none; }
 
-/* 侧栏。三条竖线：图标中线 31，文字左缘 52，数字右缘 -20，每一行都落在上面 */
-.hx-side { container: side / inline-size; position: fixed; z-index: var(--z-bar); left: var(--edge); top: var(--edge); bottom: var(--edge); width: var(--side); display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: none; border-radius: var(--rf);
+/* 侧栏。三条竖线：图标中线 31，文字左缘 52，数字右缘 -20，每一行都落在上面。
+   从上到下：站名、换档进度、股债性价比、导航、水位、怎么看。矮屏上行高一起收紧（--nr 导航、--dr 换档、--gh 小标题、--dl 圆盘、--ah 最底一行），省下来的都给水池 */
+.hx-side { --nr: 34px; --dr: 46px; --gh: 28px; --dl: 92px; --ah: 48px; container: side / inline-size; position: fixed; z-index: var(--z-bar); left: var(--edge); top: var(--edge); bottom: var(--edge); width: var(--side); display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: none; border-radius: var(--rf);
   background: var(--shell); box-shadow: inset 0 0 0 1px var(--hair), 0 12px 40px var(--shade); transition: width var(--dur-3) var(--eo); }
-.hx-brand { display: flex; align-items: center; justify-content: space-between; flex: none; height: 52px; padding: 6px 12px 0 22px; }
+.hx-brand { display: flex; align-items: center; justify-content: space-between; flex: none; height: var(--bh, 52px); padding: 6px 12px 0 22px; }
 .hx-brand a { display: flex; align-items: center; gap: 12px; min-width: 0; text-decoration: none; } .hx-brand .ic { width: 18px; height: 18px; } .hx-brand a .ic { color: var(--main); } .hx-brand b { font-size: 15px; font-weight: 600; white-space: nowrap; }
-.hx-gh { margin: 0; padding: 0 20px 0 22px; font-size: var(--fs-xs); line-height: 28px; color: var(--ink-2); white-space: nowrap; } .hx-gh .ti { margin: -4px 0 -4px 2px; }
-section.hx-due { flex: none; padding: 6px 0 10px; } .hx-due ul, ul.hx-due { list-style: none; margin: 0; padding: 0; }
-.hx-due a { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 6px; align-items: center; min-height: 46px; margin: 0 10px; padding: 0 10px 0 6px; border-radius: var(--ri); text-decoration: none; transition: background-color var(--dur-1) ease; }
+.hx-gh { margin: 0; padding: 0 20px 0 22px; font-size: var(--fs-xs); line-height: var(--gh, 28px); color: var(--ink-2); white-space: nowrap; } .hx-gh .ti { margin: -4px 0 -4px 2px; }
+section.hx-due { flex: none; padding: var(--pt, 6px) 0 var(--pb, 10px); } .hx-due ul, ul.hx-due { list-style: none; margin: 0; padding: 0; }
+.hx-due a { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; column-gap: 6px; align-items: center; min-height: var(--dr, 46px); margin: 0 10px; padding: 0 10px 0 6px; border-radius: var(--ri); text-decoration: none; transition: background-color var(--dur-1) ease; }
 .hx-due a:hover { background: var(--wash); }
 .hx-dn { font-size: 13px; line-height: 18px; white-space: nowrap; } .hx-dn small { display: block; font-size: var(--fs-xs); line-height: 16px; color: var(--ink-2); }
 .hx-dc { font-size: 13px; white-space: nowrap; } .hx-dc b { font-size: 18px; font-weight: 600; } .hx-dc small { font-size: var(--fs-xs); color: var(--ink-2); }
 /* 换档环：一段 = 一天，满一圈就换档 */
 .hx-ring { display: block; width: 30px; height: 30px; } .hx-ring .t { stroke: color-mix(in srgb, var(--ink) 20%, transparent); } .hx-ring .v { stroke: var(--ink); stroke-opacity: 0; } .hx-ring .v.on { stroke-opacity: 1; }
 .hx-ring use { color: var(--ink-2); } .hx-ring.go use { color: var(--ink); } .hx-m0 { fill: var(--m0); } .hx-m1 { fill: var(--m1); } .hx-m2 { fill: var(--m2); }
-.hx-nav { position: relative; flex: none; margin: 0; padding: 10px; border-top: 1px solid var(--hair); } .hx-nav ul { list-style: none; margin: 0; padding: 0; }
-.hx-nav a, .hx-nav summary { position: relative; display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 10px 0 12px; border-radius: var(--ri); color: var(--ink); text-decoration: none; font-size: var(--fs-md); white-space: nowrap; cursor: pointer; list-style: none; transition: background-color var(--dur-1) ease; }
+
+/* 股债性价比：开口的刻度盘加指针，和上面数天数的整圈环不是一种东西，免得读成「快换档了」。指针最长、最亮，一直伸到刻度跟前 */
+.hx-erp { flex: none; padding: var(--pt, 6px) 0 var(--pb, 10px); border-top: 1px solid var(--hair); } :is(.hx-erp, .hx-erm) .hx-gh { display: flex; align-items: center; } :is(.hx-erp, .hx-erm) .tag-q { margin: 0 0 0 auto; }
+.hx-er { display: grid; grid-template-columns: var(--dl, 92px) minmax(0, 1fr); column-gap: 12px; align-items: center; margin: 0 10px; padding: 0 10px 0 4px; border-radius: var(--ri); text-decoration: none; transition: background-color var(--dur-1) ease; } .hx-er:hover { background: var(--wash); }
+.hx-dial { display: block; width: var(--dl, 92px); height: auto; fill: none; } .hx-dial .bg { fill: var(--wash); } .hx-dial .rim { stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 1.2; } .hx-dial .tk path { stroke: var(--ink-3); stroke-width: 1.4; } .hx-dial .tk .big { stroke: var(--ink-2); stroke-width: 2; } .hx-dial .end { stroke: var(--ink-2); stroke-width: 4; }
+.hx-dial text { fill: var(--ink-2); font: 400 12px/1 var(--font); text-anchor: middle; } .hx-dial .rv { display: none; } .hx-dial .nd { fill: var(--ink); transform-origin: 46px 45px; transform: rotate(calc(135deg + 270deg * var(--v))); transition: transform var(--dur-4) var(--eio); } .hx-dial .hub { fill: var(--shell); } .hx-dial.hot .nd { fill: var(--hot); } .hx-dial.none .nd { display: none; }
+.hx-et { display: grid; font-size: 13px; line-height: 19px; white-space: nowrap; } .hx-et b { font-size: 24px; line-height: 30px; font-weight: 600; } .hx-et small { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); } .hx-er.hot b { color: var(--hot); } .hx-er.none b small { display: none; }
+.hx-nav { position: relative; flex: none; margin: 0; padding: var(--np, 10px) 10px; border-top: 1px solid var(--hair); } .hx-nav ul { list-style: none; margin: 0; padding: 0; }
+.hx-nav a, .hx-nav summary { position: relative; display: flex; align-items: center; gap: 12px; height: var(--nr); padding: 0 10px 0 12px; border-radius: var(--ri); color: var(--ink); text-decoration: none; font-size: var(--fs-md); white-space: nowrap; cursor: pointer; list-style: none; transition: background-color var(--dur-1) ease; }
 .hx-nav summary::-webkit-details-marker { display: none; }
 .hx-nav a:hover, .hx-nav summary:hover { background: var(--wash); } .hx-nav a:active, .hx-nav summary:active { background: var(--sel); }
 .hx-nav .ic { width: 18px; height: 18px; color: var(--ink-2); } .hx-nav summary .hx-chev { width: 12px; height: 12px; margin-left: auto; } .hx-nav details:not([open]) .hx-chev { transform: none; }
 .nav .nv-n { margin-left: auto; font-style: normal; font-size: var(--fs-xs); font-weight: 400; color: var(--ink-3); }
 .hx-hot { margin-left: auto; font-size: var(--fs-md); font-weight: 600; color: var(--hot); } .hx-hot small { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); }
 .hx-ro.hx-ro { display: none; }
-.hx-tree { position: relative; } .hx-tree.hx-tree a { height: 32px; padding-left: 42px; font-size: 13px; }
+.hx-tree { position: relative; } .hx-tree.hx-tree a { height: calc(var(--nr) - 2px); padding-left: 42px; font-size: 13px; }
 .hx-tree li { position: relative; } .hx-tree li::before { content: ""; position: absolute; left: 20.5px; top: -1px; width: 12px; height: 17px; border: solid color-mix(in srgb, var(--ink) 24%, transparent); border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; }
 .hx-tree li:not(:last-child)::after { content: ""; position: absolute; left: 20.5px; top: 0; bottom: 0; border-left: 1px solid color-mix(in srgb, var(--ink) 24%, transparent); }
 /* 选中底块在条目间滑过去（shell.js 摆位置）；脚本没好以前，底色先由当前那一条自己带着 */
 .hx-pill { position: absolute; left: 10px; right: 10px; top: 0; height: 34px; border-radius: var(--ri); background: var(--sel); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--main) 26%, transparent); transform: translateY(var(--py, 0)); transition: transform .2s var(--eo); visibility: hidden; }
 .has-pill .hx-pill { visibility: visible; } .hx-pill.now { transition: none; }
 .hx-nav a[aria-current="page"] { font-weight: 600; } .hx-nav a[aria-current="page"] .nv-n { color: var(--ink); } .hx-nav:not(.has-pill) a[aria-current="page"] { background: var(--sel); }
-/* 水位：高度就是比例，满格 = 100% */
-.hx-tide { position: relative; flex: 1 0 72px; margin-top: 6px; border-top: 1px solid var(--hair); overflow: hidden; }
-.hx-water { position: absolute; inset: 0; transform: translateY(calc((1 - var(--w, 0)) * 100%)); transition: transform var(--dur-4) var(--eio); background: linear-gradient(180deg, color-mix(in srgb, var(--t1) 58%, transparent), color-mix(in srgb, var(--t0) 38%, transparent) 60%); }
-.hx-water svg { position: absolute; left: 0; bottom: 100%; width: 200%; height: 7px; margin-bottom: -1px; fill: color-mix(in srgb, var(--t1) 58%, transparent); transform: translateX(calc(var(--w, 0) * -50%)); transition: transform var(--dur-4) var(--eio); }
-.hx-tide p { position: absolute; left: 0; right: 0; bottom: 0; height: 46px; padding: 0 20px 2px 22px; display: flex; align-items: center; gap: 12px; font-size: 13px; white-space: nowrap; } .hx-tide p .ic { width: 18px; height: 18px; } .hx-tide p b { margin-left: auto; font-size: 18px; font-weight: 600; } .hx-tide p b small { font-size: var(--fs-xs); font-weight: 400; }
-.hx-half { position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed color-mix(in srgb, var(--ink) 22%, transparent); font-size: var(--fs-xs); line-height: 16px; color: var(--ink); padding: 2px 20px 0 0; text-align: right; }   /* 水漫过一半时字压在水面上，用次级字色对比度不够 */
+/* 水位：名字和数在水面以上的固定位置，池子里只有水、刻度线和鱼。池子从底到顶正好是 0–100%，水面高度 = 读数，不为鱼、不为屏幕高矮让步。
+   两把尺（占全部股票、3 年分位）的标签分两组，数字下面的单位、顶线、底线的字跟着换 */
+.hx-tide { flex: 1 0 auto; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.hx-th { display: flex; align-items: center; gap: 12px; flex: none; height: var(--th, 48px); padding: 0 20px 0 22px; white-space: nowrap; } .hx-th > .ic { width: 18px; height: 18px; color: var(--ink-2); } .hx-th p { font-size: 13px; line-height: 18px; } .hx-th small { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); }
+.hx-th p > small { display: block; line-height: 15px; } .hx-th small:empty { display: none; } .hx-th .hx-tv { margin-left: auto; text-align: right; } .hx-tv b { display: block; font-size: 18px; line-height: 20px; font-weight: 600; } .hx-tide:has(.none) .hx-tv b small { display: none; }
+.hx-tb { display: flex; gap: 8px; flex: none; padding: 0 12px 8px 20px; } .hx-tb > div { display: flex; flex: auto; padding: 2px; border-radius: var(--rs); background: var(--wash); } html:not(.js) .hx-tb { display: none; }
+.hx-tb button { flex: auto; height: 26px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font: 400 var(--fs-xs)/1 var(--font); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-1) ease, color var(--dur-1) ease; } .hx-tb button:hover { background: var(--wash); color: var(--ink); } .hx-tb button:active { background: var(--sel); } .hx-tb button[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--main) 26%, transparent); }
+.hx-tank { position: relative; flex: 1 1 64px; min-height: 64px; overflow: hidden; border-top: 1px solid var(--line-2); }
+.hx-water { position: absolute; inset: 0; transform: translateY(calc((1 - var(--w, 0)) * 100%)); transition: transform var(--wt, var(--dur-4)) var(--eio); } .hx-water::before { content: ""; position: absolute; inset: 3px 0 0; background: linear-gradient(180deg, var(--d4), var(--d3) 70%); }
+.hx-water svg { position: absolute; left: 0; top: -3.5px; width: 200%; height: 7px; fill: var(--d4); transform: translateX(calc(var(--w, 0) * -50%)); transition: transform var(--wt, var(--dur-4)) var(--eio); }   /* 浪的中线正好在读数那么高 */
+.hx-tank.none .hx-water { visibility: hidden; }   /* 当天没有数：不画水，免得看成 0 */
+.hx-tank i { position: absolute; right: 20px; font: 400 var(--fs-xs)/16px var(--font); color: var(--ink); } .hx-tank .hi { top: 1px; } .hx-tank .lo { bottom: 1px; } .hx-tank .mid { top: 50%; left: 0; right: 0; padding-right: 20px; border-top: 1px dashed color-mix(in srgb, var(--ink) 22%, transparent); text-align: right; }
+
+/* 最底下一行：怎么看。侧栏滚起来时它也在。水浅得盖不住鱼时，鱼就在这一行的空处游 */
+.gf-ask { position: sticky; bottom: 0; z-index: 2; flex: none; display: flex; align-items: center; height: var(--ah); padding: 0 12px 0 10px; border-top: 1px solid var(--line-2); background: var(--shell); }
+.gf-go { position: relative; flex: 1; display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px 0 12px; border-radius: var(--ri); color: var(--ink); font-size: var(--fs-md); text-decoration: none; white-space: nowrap; transition: background-color var(--dur-1) ease; } .gf-go:hover { background: var(--wash); } .gf-go:active { background: var(--sel); }
+.gf-dock { position: relative; flex: none; width: 18px; height: 18px; color: var(--ink-2); } .gf-dock > .ic { display: block; width: 18px; height: 18px; }
+#gf-tog { position: relative; color: var(--ink-2); } #gf-tog[hidden] { display: none; } #gf-tog[aria-pressed="false"] { color: var(--ink-3); } #gf-tog[aria-pressed="false"]::after { content: ""; position: absolute; left: 7px; top: 15px; width: 18px; height: 1.5px; border-radius: 1px; background: currentColor; transform: rotate(-45deg); }
+/* 矮屏（笔记本）：收紧行高，把高度让给水池；更矮的窗口再收一档，圆盘也小一号，免得侧栏要滚 */
+@media (max-height: 840px) { .hx-side { --nr: 30px; --dr: 40px; --gh: 24px; --dl: 80px; --ah: 44px; --bh: 46px; --th: 44px; --pt: 4px; --pb: 6px; --np: 6px; } }
+@media (max-height: 700px) { .hx-side { --nr: 28px; --dr: 36px; --gh: 22px; --dl: 68px; --ah: 40px; --bh: 42px; --th: 42px; --pt: 3px; --pb: 3px; --np: 4px; } .hx-et b { font-size: 20px; line-height: 24px; } .hx-et { line-height: 17px; } .hx-tb { padding-bottom: 5px; } }
 /* 窄栏：只留图标、环和数，名称在气泡里（shell.js），读屏照样读得到 */
 @container side (max-width: 120px) {
-  .hx-brand { padding: 6px 0 0; justify-content: center; } .hx-brand a, .hx-gh, .hx-tree, .hx-half, .hx-tide p .ic, .hx-tide p > span, .hx-nav details { display: none; }
+  .hx-brand { padding: 6px 0 0; justify-content: center; } .hx-brand a, .hx-side .hx-gh, .hx-tree, .hx-et, .hx-th > .ic, .hx-tb, .hx-tank i, .hx-nav details, .hx-th .hx-tv > small, .hx-th .ti, #gf-tog { display: none; }
   .hx-ro.hx-ro { display: flex; }
-  .hx-dn, .hx-dc, .hx-nav a > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hx-hot small { display: none; }
-  .hx-due a { grid-template-columns: 30px; justify-content: center; margin: 0 8px; padding: 0; } .hx-nav { padding: 10px 8px; } .hx-nav a { justify-content: center; height: 40px; padding: 0; }
-  .hx-hot { position: absolute; right: 2px; top: 1px; margin: 0; font-size: var(--fs-xs); line-height: 14px; } .hx-pill { left: 8px; right: 8px; } .hx-tide p { justify-content: center; padding: 0; } .hx-tide p b { margin: 0; font-size: var(--fs-md); }
+  .hx-dn, .hx-dc, .hx-nav a > span, .hx-th > p:first-of-type, .gf-at { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .hx-hot small { display: none; }
+  .hx-due a { grid-template-columns: 30px; justify-content: center; margin: 0 8px; padding: 0; } .hx-nav { padding: var(--np, 10px) 8px; } .hx-nav a { justify-content: center; height: calc(var(--nr) + 6px); padding: 0; }
+  .hx-hot { position: absolute; right: 2px; top: 1px; margin: 0; font-size: var(--fs-xs); line-height: 14px; } .hx-pill { left: 8px; right: 8px; }
+  .hx-er { --dl: 52px; grid-template-columns: 52px; justify-content: center; margin: 0 6px; padding: 0; } .hx-dial text { display: none; } .hx-dial .rv { display: block; font-size: 22px; font-weight: 600; fill: var(--ink); } .hx-dial.hot .rv { fill: var(--hot); } .hx-dial .tk path { stroke-width: 2; } .hx-dial .nd { stroke: var(--ink); stroke-width: 1.6; } .hx-dial.hot .nd { stroke: var(--hot); }
+  .hx-th { justify-content: center; height: 36px; padding: 0; } .hx-th .hx-tv { margin: 0; } .hx-tv b { font-size: var(--fs-md); } .gf-ask { padding: 0 6px; } .gf-go { justify-content: center; padding: 0; }
 }
 .hx-tip { position: fixed; z-index: var(--z-skip); max-width: 260px; padding: 6px 10px; border-radius: 9px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--main-line), var(--shadow); font-size: 13px; line-height: 18px; pointer-events: none; transform-origin: 0 50%; transition: opacity var(--dur-1) var(--eo), transform var(--dur-1) var(--eo); }
 .hx-tip[hidden] { display: none; } .hx-tip b { font-weight: 600; } .hx-tip span { display: block; font-size: var(--fs-xs); color: var(--ink-2); } .hx-tip.pre { opacity: 0; transform: scale(.97); } .hx-tip.now { transition: none; }
+
+/* 小金鱼（docs/fish.js 画在画布上）：丹顶，白身橙斑。html.gf-on = 没收起；gf-still = 没收起但不让动；gf-gone = 教程开着。任何时候全页只有一条。
+   在外面游的那条（.gf-free）：外层管位置，里面一整张姿势图，只露一格；两层都只动 transform。点击由侧栏按位置认，不挡下面的东西 */
+.gf-fish { display: block; }
+.gf-free { --fw: 42; position: fixed; z-index: calc(var(--z-bar) + 1); left: 0; top: 0; overflow: hidden; pointer-events: none; will-change: transform; transition: opacity var(--dur-1) ease; } .gf-free[hidden] { display: none; } .gf-free canvas { display: block; will-change: transform; } .hx-side.gf-hot { cursor: pointer; }
+@media (max-height: 840px) { .gf-free { --fw: 36; } }
+.gf-say { position: fixed; z-index: calc(var(--z-bar) + 2); left: 0; top: 0; padding: 3px 9px; border-radius: 9px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--main-line), var(--shadow); font-size: 13px; line-height: 18px; pointer-events: none; opacity: 0; transition: opacity var(--dur-1) ease; } .gf-say.on { opacity: 1; }
+.gf-dock > .gf-fish { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); } .gf-still:not(.gf-gone) .gf-dock > .gf-fish { display: block; } .gf-still:not(.gf-gone) .gf-dock > .ic, .gf-over .gf-dock > .ic { visibility: hidden; }   /* 不让动的时候（减少动效）：鱼停在问号的位置当图标 */
+/* 教程：三步，各指着页面上真的那一处。字从「怎么看」那一页原样取 */
+.gf-tour { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); overflow: hidden; } .gf-tour::backdrop { background: none; }
+.gf-hole { position: absolute; border-radius: 14px; box-shadow: 0 0 0 2px var(--main), 0 0 0 9999px var(--veil); transition: left var(--dur-3) var(--eo), top var(--dur-3) var(--eo), width var(--dur-3) var(--eo), height var(--dur-3) var(--eo); } .gf-hole.now { transition: none; }
+.gf-card { position: absolute; width: min(352px, calc(100vw - 16px)); padding: 14px 14px 12px 16px; border-radius: var(--rt); background: var(--shell); box-shadow: inset 0 0 0 1px var(--hair), 0 24px 70px var(--shade-2); } .gf-card header { display: flex; align-items: center; gap: 10px; min-height: 36px; padding-right: 36px; } .gf-card h2 { font: 600 16px/1.4 var(--font); } .gf-card header .hx-ib { position: absolute; right: 8px; top: 8px; }
+.gf-slot { flex: none; width: 46px; height: 36px; } html:not(.gf-on) .gf-slot { display: none; } .gf-slot .gf-fish { transform-origin: 68.97% 52.17%; } .gf-slot.l .gf-fish { transform: scaleX(-1); transform-origin: 50% 52.17%; } .gf-slot.u .gf-fish { transform: rotate(-20deg); } .gf-slot.w .gf-fish { visibility: hidden; }
+.gf-card .tx { margin: 6px 0 12px; font-size: var(--fs-md); line-height: 1.65; color: var(--ink-2); } .gf-card footer { display: flex; align-items: center; gap: 6px; } .gf-card footer span { margin-right: auto; font-size: 13px; color: var(--ink-2); }
+.gf-b { height: 34px; padding: 0 12px; border: 0; border-radius: var(--rg); background: none; color: var(--ink-2); font: 500 13px/1 var(--font); white-space: nowrap; cursor: pointer; transition: transform var(--dur-2) var(--eo); } .gf-b:hover { background: var(--wash); color: var(--ink); } .gf-b:active { transform: scale(.98); } .gf-b.go { background: var(--main); color: var(--bg); font-weight: 600; } .gf-b.go:hover { background: color-mix(in srgb, var(--main) 88%, var(--ink)); } .gf-b[hidden] { display: none; }
+.gf-tour :focus-visible { border-radius: var(--rs); } .gf-gops { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--sp-4); } .gf-gops .gf-b { background: var(--wash); color: var(--ink); } .hx-hp .gf-m { display: none; }
 
 /* 顶上一行：左边截止日在哪一格（总览有大字答案，不写），右边搜索和「数据到哪天」 */
 .hx-top { position: relative; z-index: var(--z-raise); display: flex; align-items: center; gap: var(--sp-4); height: 64px; } .hx-top { pointer-events: none; } .hx-top > * { pointer-events: auto; }   /* 宽屏上问句那一行和顶栏叠在一起：顶栏空着的地方不挡「怎么看」 */
@@ -230,7 +271,7 @@ kbd { display: inline-block; min-width: 18px; padding: 0 var(--sp-1); border: 1p
 @media (min-width: 1720px) { .app { padding-right: var(--sp-7); } }
 @media (max-width: 1080px) { .hx-find kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { .hx-dimmed .main { transform: none; } }
-@media (forced-colors: active) { .hx-side, .hx-panel, .hx-cmd, .hx-tape { border: 1px solid; } .hx-sky { display: none; } .hx-slab, .hx-pill { outline: 2px solid Highlight; } .hx-ring .v.on { stroke: CanvasText; stroke-width: 3.4; } .hx-ring .t { stroke: GrayText; } }
+@media (forced-colors: active) { .hx-side, .hx-panel, .hx-cmd, .hx-tape { border: 1px solid; } .hx-sky { display: none; } .hx-slab, .hx-pill { outline: 2px solid Highlight; } .hx-ring .v.on { stroke: CanvasText; stroke-width: 3.4; } .hx-ring .t { stroke: GrayText; } .hx-dial :is(.rim, .tk path) { stroke: GrayText; } .hx-dial .end { stroke: CanvasText; } .hx-dial .nd { fill: CanvasText; } .hx-dial text { fill: CanvasText; } .hx-tb button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } .hx-water::before { forced-color-adjust: none; background: GrayText; } .hx-water svg { fill: GrayText; } .hx-tank i { background: Canvas; } .gf-fish, .gf-free { display: none !important; } .gf-dock > .ic, .hx-hp .ic { display: block !important; visibility: visible !important; } .gf-card, .gf-ask { border: 1px solid; } .gf-hole { outline: 2px solid Highlight; } }
 /* 「怎么看」导览：原生 <dialog>（焦点圈定和 Esc 自带）；不开脚本时作为正文最前面的一段显示。没有框：三步看法、九页的问题、颜色的意思，各用一道横线分开 */
 .guide { width: min(1000px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; padding: var(--sp-6) var(--sp-7); border: 0; background: var(--raised); color: var(--ink); box-shadow: var(--shadow); }
 .guide:focus-visible { outline: none; }   /* 打开时焦点落在整张导览上，不描边；里面的链接和按钮照常有焦点框 */
@@ -356,7 +397,7 @@ html:not(.js) .guide-x, html:not(.js) .g-ops { display: none; }
 #today { position: relative; }
 .mid { font-family: var(--font); font-weight: 600; margin: 0 -.02em; line-height: 0; }
 /* 问句和右上角的工具在同一行：工具条在正文外面，正文第一行往上叠回去 */
-.hx-h { display: flex; align-items: center; gap: 12px; height: 64px; margin-top: -64px; } .hx-qs { font: 600 17px/1.4 var(--font); }
+.hx-h { display: flex; align-items: center; gap: 12px; height: 64px; margin-top: -64px; } html:not(.js) .hx-h { margin-top: 0; } .hx-qs { font: 600 17px/1.4 var(--font); }
 .hx-note { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; margin: 0 0 8px; padding: 10px 10px 10px 16px; border-radius: var(--rt); background: color-mix(in srgb, var(--hot) 7%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hot) 42%, transparent); font-size: var(--fs-md); }
 .hx-note[hidden] { display: none; } .hx-note b { font-weight: 600; } .hx-note span { color: var(--ink-2); font-size: 13px; } .hx-note > .ic { color: var(--hot); } .hx-note.run { background: color-mix(in srgb, var(--main) 14%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--main) 36%, transparent); } .hx-note.run > .ic { color: var(--main); }
 .hx-note button, .hx-fail button { height: 32px; padding: 0 12px; border: 0; border-radius: var(--rs); background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font: 500 13px/1 var(--font); white-space: nowrap; cursor: pointer; } .hx-note button:hover, .hx-fail button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
@@ -1426,9 +1467,11 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .hx-h { height: auto; margin-top: 0; } .hx-qs { font-size: 15px; }
   .hx-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; } .hx-p { width: 100%; max-width: 480px; margin: 0 auto; } .hx-conds { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); } .hx-scs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .hx-facts { grid-template-columns: repeat(5, minmax(0, auto)); }
   .hx-due-m { display: block; margin-top: 12px; padding: 8px; border-radius: var(--rt); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); } .hx-due-m .hx-gh { padding: 0 8px; } .hx-due-m .hx-due a { margin: 0; padding: 0 8px 0 4px; }
+  .gf-on .hx-hp .ic { display: none; } .gf-on .hx-hp .gf-m { display: block; } .gf-gone .hx-hp .gf-m { visibility: hidden; } .gf-free { z-index: var(--z-skip); } .gf-b { height: 44px; } .gf-card header .hx-ib { right: 4px; top: 4px; }   /* 手机没有侧栏：鱼就是「怎么看」的图标 */
+  .hx-erm { margin: 4px 0; padding: 4px 0 6px; border: solid var(--hair); border-width: 1px 0; } .hx-erm .hx-er { margin: 0; padding: 0 8px 0 4px; }
   .hx-mt { display: grid; grid-template-columns: 30px 1fr auto; gap: 6px; align-items: center; min-height: 40px; padding: 0 8px 0 4px; font-size: 13px; } .hx-mt i { justify-self: center; width: 22px; height: 24px; border-radius: 6px; background: linear-gradient(0deg, var(--t1) calc(var(--w) * 100%), transparent 0); box-shadow: inset 0 0 0 1px var(--ink-3); } .hx-mt b { font-size: 18px; font-weight: 600; } .hx-mt small { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); }
   .hx-b2 { grid-template-columns: minmax(0, 1fr); gap: 28px; } .hx-sg { grid-template-columns: minmax(0, 1fr); gap: 20px; } .hx-c.dt { color: var(--ink-2); }
-  .hx-sky { height: 620px; background: radial-gradient(260px 260px at 96% calc(60px + var(--sm, .5) * 300px), color-mix(in srgb, var(--tone) 22%, transparent), transparent), linear-gradient(180deg, color-mix(in srgb, var(--bg) 40%, transparent), var(--bg) 92%), linear-gradient(90deg, var(--sky-3), color-mix(in srgb, var(--tone) 10%, var(--sky-2))); }
+  .hx-sky { height: 620px; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 40%, transparent), var(--bg) 92%), linear-gradient(90deg, var(--sky-3), var(--sky-2)); }
   .hx-panel { position: fixed; z-index: var(--z-skip); left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-height: calc(100dvh - 60px); overflow-y: auto; transform-origin: 50% 100%; } .hx-panel.pre { transform: translateY(24px); }
   .hx-back, .hx-more, .hx-rest summary, .hx-cp, .hx-play, .hx-note button, .hx-fail button { height: 44px; } .hx-rest li a, .fl-x > a { line-height: 36px; } #ovm-pane :is(.fsb, .mc-d input) { min-height: 44px; } #ovm-pane .mch-bar .seg button, .hx-thumb { height: 44px; } .hx-sto { line-height: 32px; }
   .hx-cb { padding-right: 0; } .hx-cb kbd { display: none; } .hx-cb .hx-ib { display: inline-grid; } .hx-op { min-height: 44px; }
@@ -1461,7 +1504,7 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .tabs a .ic { width: 16px; height: 16px; }
   .tabs .nv-b { position: static; }   /* 图标和字并排时角标跟在字后面，不盖字 */
 }
-@media (min-width: 701px) and (max-width: 960px) { .hx-due-m { display: grid; grid-template-columns: 2fr 1fr; gap: 0 16px; } .hx-due-m .hx-gh { grid-column: 1 / -1; } .hx-due-m .hx-due { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; } }
+@media (min-width: 701px) and (max-width: 960px) { .hx-due-m { display: grid; grid-template-columns: 2fr 1fr; gap: 0 16px; } .hx-due-m .hx-gh { grid-column: 1 / -1; } .hx-due-m .hx-due { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; } .hx-erm { grid-column: 1 / -1; grid-row: 3; margin-bottom: 0; border-bottom: 0; } }
 @media (hover: none) and (pointer: coarse) { .hd > .lk, .fx-l dt .term, .hx-facts dt .term, .hx-cd > a:first-child, .hx-cd .tag-tbd { display: inline-flex; align-items: center; min-height: 24px; } }
 @media (max-width: 700px) {
   .main > * { --fs-prose: var(--fs-lg); --fs-ans: clamp(3rem, 18cqw, 5rem); --fs-ans2: clamp(2.5rem, 15.3cqw, 3.25rem); }   /* 手机上说明文字 16px，数据区保持紧凑 */
@@ -1502,7 +1545,7 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .ic.tg { color: CanvasText; } .sq i.on { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; }
   .mc[aria-checked="true"] { outline: 2px solid CanvasText; outline-offset: -4px; }
   /* 确认点、刻度条、份额条原本靠背景色画，强制颜色下会被抹掉，改用系统色 */
-  .mc-bar i, .hx-lt s, .hx-lt i, .hx-lt::after, .hx-rl s, .hx-rl i.ok, .hx-seg i.on, .hx-bar i, .ru-b i, .hx-stb i:not(.cur), .hx-water { forced-color-adjust: none; background: CanvasText !important; }   /* 截止日那根另有颜色，这里一并压过 */
+  .mc-bar i, .hx-lt s, .hx-lt i, .hx-lt::after, .hx-rl s, .hx-rl i.ok, .hx-seg i.on, .hx-bar i, .ru-b i, .hx-stb i:not(.cur) { forced-color-adjust: none; background: CanvasText !important; }   /* 截止日那根另有颜色，这里一并压过 */
   .hx-sto i, .hx-mt i { forced-color-adjust: none; background: linear-gradient(90deg, CanvasText var(--w), Canvas 0); outline: 1px solid GrayText; } .hx-c.jd.ed { forced-color-adjust: none; background: CanvasText; color: Canvas; } .hx-seg i, .hx-rl::before { outline: 1px solid GrayText; }
   .hx-cf.is-wait { color: Canvas; -webkit-text-stroke-color: CanvasText; }
   .sp text { fill: CanvasText !important; } .sp-no, .sp-sh, .sp-dt { stroke: Canvas; } .hx-key > :has(.sp-ks) { display: none; }   /* 底色去掉了，只剩等高线，不列「少 → 多」 */
@@ -2601,7 +2644,7 @@ html:not(.js) .lq-sort { display: none; }
     --d1: #eaf2f7; --d2: #d8e7f0; --d3: #c3dae8; --d4: #a9cadd; --d5: #8bb7cf; --up: #b3261e; --dn: #1a7a50; color-scheme: light; --shell: #ffffff; --hair: #d5dee5; --wash: #f4f8fa; --sel: #e4eef4; }
   html, body { background: var(--bg); }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .hx-side, .hx-sky, .hx-panel, .hx-cmd, .hx-tip, .hx-find, .hx-hp, .hx-note button, .tabbar, .subnav, .foot-l, .hx-cpl, .hx-step, .hx-rest, .ti, .hd > .lk, .mch-bar, .mc-side, .mc-box, .hx-fail, .skip, .toolbar, #today .fsb-g, #today .fsb { display: none !important; }
+  .hx-side, .hx-sky, .hx-panel, .hx-cmd, .hx-tip, .hx-find, .hx-hp, .hx-erm, .gf-free, .gf-say, .gf-tour, .hx-note button, .tabbar, .subnav, .foot-l, .hx-cpl, .hx-step, .hx-rest, .ti, .hd > .lk, .mch-bar, .mc-side, .mc-box, .hx-fail, .skip, .toolbar, #today .fsb-g, #today .fsb { display: none !important; }
   .app { margin: 0; padding: 0; max-width: none; } .main { padding: 0; } .hx-top { height: 34px; } .hx-mb { display: flex; align-items: center; gap: 6px; text-decoration: none; } .hx-mb .ic { width: 16px; height: 16px; } .hx-tools { margin-right: 0; } .hx-upd { height: auto; padding: 0; font-size: 12px; background: none; box-shadow: none; } .hx-upd .hx-chev { display: none; }
   .mc-static, .ec .mc-static { display: block; } .mc-sl, .ec .mc-sl { display: flex; } .mc-grid { display: none !important; }
   .hx-hero, .hx-tape, .hx-b2, .hx-stay, figure, tr { break-inside: avoid; }

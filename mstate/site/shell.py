@@ -1,4 +1,4 @@
-"""九页共用的外壳（2026-12-28 主人定）：左边一条侧栏（导航、换档进度、水位），右上角搜索和「数据到哪天」，手机上是顶部一行加底栏。
+"""九页共用的外壳（2026-12-28 主人定）：左边一条侧栏（换档进度、股债性价比、导航、水位、怎么看），右上角搜索和「数据到哪天」，手机上是顶部一行加底栏。
 
 - 导航仍是用户 12-09 定的四块：市场状态（01 总览、02 时间线、03 依据与验证）、超跌分级、三级指标、低频信号，只编 01–03。
 - 侧栏 1280 以上默认展开，961–1279 默认收成 64px 的窄栏，960 以下没有侧栏；读的人自己收放过就照他的（localStorage 的 hx-rail）。
@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import re
 
-from .fmt import E, num
+from . import tide
+from .fmt import E
 from .icons import icon
 from .views import BASIS, STATE, sections
 
@@ -56,18 +57,15 @@ def nav(views, badges=None) -> str:
 def side(views, badges, day: dict, p: dict) -> str:
     """侧栏。day：home.day_models 的最后一天；开脚本后首页选了别的天，环和水位跟着换。"""
     kt, km = p["trend"]["confirm_days"], p["temperature"]["confirm_days"]
-    br = day["br"]
-    tide = ""
-    if br is not None:
-        tide = (f'<div class="hx-tide" id="hx-tide" data-tip="站上 20 日线" data-tipv="{num(br * 100, 1)}% 的股票"><div class="hx-water" id="hx-water" style="--w:{br:.4f}">'
-                '<svg viewBox="0 0 480 12" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 7C40 1 80 1 120 6s80 6 120 1 80-6 120-1 80 6 120 1V12H0z"/></svg></div>'
-                f'<span class="hx-half" aria-hidden="true">50%</span><p>{icon("wave")}<span>站上 20 日线</span><b><span id="hx-br">{num(br * 100, 1)}</span><small>%</small></b></p></div>')
+    # 最底下一行：怎么看。脚本没好以前点它开全部说明；docs/fish.js 来了以后改成小鱼带着走三步，收起小鱼的按钮也由它放出来
+    ask = (f'<div class="gf-ask" id="gf-row"><a class="gf-go" id="gf-ask" href="#help" data-guide data-tip="怎么看" data-tipv="3 步"><span class="gf-dock" id="gf-dock">{icon("help")}</span><span class="gf-at">怎么看</span></a>'
+           f'<button type="button" class="hx-ib" id="gf-tog" hidden>{icon("fish")}</button></div>')
     return (f'<aside class="hx-side" id="hx-side" aria-label="导航和换档进度"><div class="hx-brand"><a href="#today">{icon("matrix")}<b>{TITLE}</b></a>'
             f'<button type="button" class="hx-ib" id="hx-rail" aria-pressed="false" aria-label="收成窄栏">{icon("side")}</button></div>'
             f'<section class="hx-due" aria-labelledby="hx-due-t"><p class="hx-gh" id="hx-due-t">换档进度<button type="button" class="ti" popovertarget="hx-tip-sw" aria-label="换档进度怎么数">{icon("info")}</button></p>'
-            f'<ul id="hx-due">{day["due"]}</ul></section>'
-            f'<nav class="hx-nav" aria-label="页面"><i class="hx-pill" id="hx-pill" aria-hidden="true"></i>{nav(views, badges)}</nav>{tide}</aside>'
-            f'<span class="tpi" id="hx-tip-sw" popover>{E(SW_TIP.format(t=kt, m=km))}</span>')
+            f'<ul id="hx-due">{day["due"]}</ul></section>{tide.erp_block(day)}'
+            f'<nav class="hx-nav" aria-label="页面"><i class="hx-pill" id="hx-pill" aria-hidden="true"></i>{nav(views, badges)}</nav>{tide.tide_block(day)}{ask}</aside>'
+            f'<span class="tpi" id="hx-tip-sw" popover>{E(SW_TIP.format(t=kt, m=km))}</span>{tide.tips(day)}')
 
 
 def bar(chip: str, asof: str) -> str:

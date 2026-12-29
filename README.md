@@ -154,7 +154,7 @@ export ASHARE_DATA_DIR=<qe 目录>/data TUSHARE_TOKEN=<token>
 
 四个 skill 在 `skills/`：`ashare-timing-daily`（每天值守自动更新，只看结果），以及任务书 P2-2、P3-1、P3-2 的`ashare-timing-collect`（采集）、`ashare-timing-compute`（指标计算）、`ashare-timing-signal`（状态与信号），各自写了步骤、增量规则、常见坑和验收办法。
 
-`run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`；九页共用的侧栏、更新面板和搜索在 `shell.py` 和 `docs/shell.js`，总览的首屏和按天联动在 `home.py` 和 `docs/home.js`（2026-12-28 起）。
+`run` 会计算指标、跑状态机、做评估，并生成 `docs/index.html` 和 `docs/评估报告.md`。只改界面时用 `python -m mstate site --data ...`，直接用上次的计算结果重新生成网站；网站代码在 `mstate/site/`，样式和交互在 `docs/style.css`、`docs/app.js`；九页共用的侧栏、更新面板和搜索在 `shell.py` 和 `docs/shell.js`，总览的首屏和按天联动在 `home.py` 和 `docs/home.js`（2026-12-28 起）。侧栏的水位和股债性价比圆盘在 `tide.py`：水位能切换看哪几个指标，写在 `config/tide.yaml`，加减、换顺序、改名字只改那一处。侧栏的小金鱼和三步教程在 `docs/fish.js`，页面空下来才加载。
 
 交互图（市场总览、历史时间线、超跌分级三页的主图；其余的图都由生成器直接画进网页，不用图表库）：
 - 主图（用户 2026-12-10 要求）：中证全指配趋势档、温度档、恐慌 / 过热、超跌分级、股债性价比，每项都能勾「叠加」（画在走势图上）或「副图」（走势图下面单独一格）。三页共用 `docs/charts.js` 的 `mainChart`；勾选框和默认勾哪几项由 `mstate/site/mainchart.py` 写进页面；超跌分级、股债性价比两列由 `mstate/site/payload.py` 的 `main_cols` 写进 `docs/chart-data.js`（超跌分级页用它自己的 `oversold-data.js`）。画法见 [DESIGN.md](DESIGN.md)「主图」。

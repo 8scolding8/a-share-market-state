@@ -1,4 +1,4 @@
-/* 01 市场总览的联动：日带选中哪一天，答案、条件、两个分数、状态平面、侧栏的环和水位一起换成那一天。
+/* 01 市场总览的联动：日带选中哪一天，答案、条件、两个分数、状态平面、侧栏的环、圆盘和水位一起换成那一天。
    每一天的文字和图形片段由 mstate/site/home.py 算好（home-data.js），这里只换上去，不做任何判断。没有这段脚本时页面停在截止日，照样完整可读。
    换日子只有 render(i, how) 一个入口。how：point 点选（数字滚动、大字短促模糊）、drag 拖动（只走位移，数字直接换）、key 键盘和 init 打开页面（直接到位）。ES2017。 */
 (function () {
@@ -7,7 +7,7 @@
   var $ = function (id) { return document.getElementById(id); }, all = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var today = $("today"), grid = $("hx-grid"), tape = $("hx-tape");
   if (!H || !today || !grid) { doc.classList.remove("hx-wait"); return; }
-  var N = H.days.length, cur = N - 1, marks = all("[data-i]", grid), html = {};
+  var N = H.days.length, cur = N - 1, side = H.days[N - 1], marks = all("[data-i]", grid), html = {};
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)"), fine = window.matchMedia("(hover: hover) and (pointer: fine)");
   function md(d) { return d.slice(5); }
   function onHome() { return today.classList.contains("is-active"); }
@@ -82,20 +82,55 @@
       li.classList.toggle("na", q == null); li.children[1].style.setProperty("--q", q == null ? 0 : q); li.lastElementChild.textContent = s.t[i];
     });
   }
-  // 侧栏（九页共用）：只在总览跟着选中的那天走，到别的页就回到截止日
-  function aside(d, o, how) {
-    block($("hx-due"), d.due);
-    var sky = $("hx-sky"), tide = $("hx-tide");
-    if (sky) { sky.setAttribute("data-ml", d.ml); sky.style.setProperty("--sm", d.sm); }   // 底光的颜色跟温度档；--sm 只有手机用：右边那团淡光的高低 = 趋势分
+
+  // ---------------------------------------------------------------- 水位：点标签换指标，水涨落过去。清单、每天的数和字都由 mstate/site/tide.py 给
+  // w[i] = [水面 0–1, 数, 名字, 名字下的小字, 说明]；H.tide[i] = 编号、单位、顶线、底线。读的人点过哪个，记在 localStorage 的 hx-tide（存编号，清单换了顺序也对得上）
+  var tide = $("hx-tide"), tank = $("hx-tank"), water = $("hx-water"), tabs = tide ? all("[data-w]", tide) : [], TD = H.tide || [], railB = $("hx-rail"), pin = 0, seen = [0, null];
+  function rail() { return parseFloat(getComputedStyle(doc).getPropertyValue("--side")) < 100; }
+  // 名字、数、单位、两条线的字在同一下换掉，水随后走到位：任何时候看到的名字和数都是同一个指标
+  function level(d, how) {
     if (!tide) return;
-    var none = d.br == null, t = none ? "—" : (d.br * 100).toFixed(1);
-    $("hx-water").style.setProperty("--w", none ? 0 : d.br);
-    tide.setAttribute("data-tipv", none ? "没有读数" : t + "% 的股票");
-    roll($("hx-br"), o.br == null ? "—" : (o.br * 100).toFixed(1), t, how);
+    var i = rail() ? 0 : pin, x = d.w[i], c = TD[i], none = x[0] == null, same = seen[0] === i, old = same && seen[1] ? seen[1] : x[1];
+    seen = [i, x[1]];
+    $("hx-tn").textContent = x[2]; $("hx-ts").textContent = x[3]; $("hx-tu").textContent = c.u; $("hx-hi").textContent = c.hi; $("hx-lo").textContent = c.lo; $("hx-tip-tide").textContent = x[4];
+    roll($("hx-br"), old, x[1], how);
+    tide.setAttribute("data-tip", x[2]); tide.setAttribute("data-tipv", none ? "没有读数" : x[1] + "% · " + c.u);
+    tabs.forEach(function (b, j) { b.setAttribute("aria-pressed", String(j === i)); });
+    tank.style.setProperty("--wt", how === "swap" ? ".9s" : how === "init" ? "0s" : "");   // 换指标时水走得慢，看得见它涨落；换日子按样式表的 0.32 秒；打开页面、改窗口宽度时直接到位
+    tank.classList.toggle("none", none); water.style.setProperty("--w", none ? 0 : x[0]);
+    window.dispatchEvent(new CustomEvent("hx:tide"));   // 鱼跟着水面走（fish.js）
   }
+  if (tabs.length) {
+    try { var k = localStorage.getItem("hx-tide"); TD.forEach(function (c, i) { if (c.c === k) pin = i; }); } catch (e) { /* 读不到就从第一个开始 */ }
+    tide.querySelector(".hx-tb").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-w]");
+      if (!b) return;
+      pin = +b.getAttribute("data-w"); level(side, "swap");
+      var x = side.w[pin]; say(x[2] + " " + (x[0] == null ? "没有读数" : x[1] + "%，" + TD[pin].u + (x[3] ? "，" + x[3] : "")));
+      try { localStorage.setItem("hx-tide", TD[pin].c); } catch (x2) { /* 存不下就只管这一次 */ }
+    });
+    var railNow = function () { if ((rail() ? 0 : pin) !== seen[0]) level(side, "init"); };   // 窄栏写不下名字，只写站上 20 日线
+    if (railB) railB.addEventListener("click", railNow);
+    window.addEventListener("resize", railNow, { passive: true });
+  }
+  // 圆盘：侧栏和手机上各一份，一起换
+  function dial(d) {
+    var q = d.q;
+    if (!q) return;
+    all(".hx-er").forEach(function (a) {
+      var s = a.querySelector(".hx-dial"), none = q[0] == null;
+      a.classList.toggle("hot", !!q[2]); s.classList.toggle("hot", !!q[2]); a.classList.toggle("none", none); s.classList.toggle("none", none);
+      s.style.setProperty("--v", none ? 0 : q[0]); s.querySelector(".rv").textContent = none ? "—" : Math.round(q[0] * 100);
+      a.querySelector(".hx-ev").textContent = q[1]; a.querySelector(".hx-ed").textContent = q[3];
+      a.setAttribute("data-tipv", none ? "没有读数" : q[1] + "% · " + H.win);
+    });
+    $("hx-el").textContent = q[4];
+  }
+  // 侧栏（九页共用）：只在总览跟着选中的那天走，到别的页就回到截止日
+  function aside(d, how) { side = d; block($("hx-due"), d.due); level(d, how); dial(d); }
 
   // ---------------------------------------------------------------- 换一天
-  var shown = H.days[N - 1], side = shown;
+  var shown = H.days[N - 1];
   function still(on) { [tape, today.querySelector(".hx-hero"), $("hx-side")].forEach(function (x) { if (x) x.classList.toggle("hx-now", on); }); }
   // 分两步：pick 只动日带上的选中列和那一行日期，按下就有反应；整页的字和图放到下一帧（render），连着点、按住拖时只画最后一次
   function pick(i) {
@@ -132,7 +167,7 @@
     if (how === "point" && !reduce.matches && dot.animate) dot.firstElementChild.animate([{ transform: "scale(1.7)", opacity: 0.3 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.23, 1, .32, 1)" });
     all(".sp-a", today).forEach(function (a) { a.classList.toggle("now", +a.getAttribute("data-c") === d.c); });
 
-    aside(d, side, how); shown = side = d;
+    aside(d, how); shown = d;
     resetCopy(); flush();
     doc.classList.remove("hx-wait");
   }
@@ -218,11 +253,11 @@
     if (id === "today") {
       if (was === "today" && !b) return;
       var i = b ? fromUrl() : cur;   // 后退回来：听那条历史里的日期
-      if (H.days[i] !== shown) { cur = i; still(true); pick(i); render(i, "init"); } else { aside(H.days[cur], side, "init"); side = H.days[cur]; }
+      if (H.days[i] !== shown) { cur = i; still(true); pick(i); render(i, "init"); } else aside(H.days[cur], "init");
       write(); media();
     } else if (was === "today") {
       if (!b && cur !== N - 1) { var c = cur; cur = N - 1; write(); cur = c; }
-      still(true); aside(H.days[N - 1], side, "init"); side = H.days[N - 1];
+      still(true); aside(H.days[N - 1], "init");
     }
   });
 
@@ -265,6 +300,7 @@
 
   // ---------------------------------------------------------------- 开始
   if (onHome()) { var i0 = fromUrl(); if (i0 !== cur) { cur = i0; still(true); pick(i0); render(i0, "init"); } write(); media(); }
+  if (pin && side === H.days[N - 1]) level(side, "init");   // 上次看的不是第一个：一打开就换过去
   doc.classList.remove("hx-wait");
   if (document.readyState === "complete") setTimeout(loadNF, 200); else window.addEventListener("load", function () { setTimeout(loadNF, 200); });
   grid.addEventListener("pointerenter", loadNF, { once: true });
