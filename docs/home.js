@@ -1,4 +1,4 @@
-/* 01 市场总览的联动：日带选中哪一天，答案、条件、两个分数、状态平面、侧栏的环和水位、太阳一起换成那一天。
+/* 01 市场总览的联动：日带选中哪一天，答案、条件、两个分数、状态平面、侧栏的环和水位一起换成那一天。
    每一天的文字和图形片段由 mstate/site/home.py 算好（home-data.js），这里只换上去，不做任何判断。没有这段脚本时页面停在截止日，照样完整可读。
    换日子只有 render(i, how) 一个入口。how：point 点选（数字滚动、大字短促模糊）、drag 拖动（只走位移，数字直接换）、key 键盘和 init 打开页面（直接到位）。ES2017。 */
 (function () {
@@ -85,8 +85,8 @@
   // 侧栏（九页共用）：只在总览跟着选中的那天走，到别的页就回到截止日
   function aside(d, o, how) {
     block($("hx-due"), d.due);
-    [$("hx-sky"), $("hx-sun")].forEach(function (x) { if (x) { x.setAttribute("data-ml", d.ml); x.style.setProperty("--sm", d.sm); } });
-    var tide = $("hx-tide");
+    var sky = $("hx-sky"), tide = $("hx-tide");
+    if (sky) { sky.setAttribute("data-ml", d.ml); sky.style.setProperty("--sm", d.sm); }   // 底光的颜色跟温度档；--sm 只有手机用：右边那团淡光的高低 = 趋势分
     if (!tide) return;
     var none = d.br == null, t = none ? "—" : (d.br * 100).toFixed(1);
     $("hx-water").style.setProperty("--w", none ? 0 : d.br);
@@ -96,7 +96,7 @@
 
   // ---------------------------------------------------------------- 换一天
   var shown = H.days[N - 1], side = shown;
-  function still(on) { [tape, today.querySelector(".hx-hero"), $("hx-side"), $("hx-sun")].forEach(function (x) { if (x) x.classList.toggle("hx-now", on); }); }
+  function still(on) { [tape, today.querySelector(".hx-hero"), $("hx-side")].forEach(function (x) { if (x) x.classList.toggle("hx-now", on); }); }
   // 分两步：pick 只动日带上的选中列和那一行日期，按下就有反应；整页的字和图放到下一帧（render），连着点、按住拖时只画最后一次
   function pick(i) {
     var d = H.days[i], late = i === N - 1;

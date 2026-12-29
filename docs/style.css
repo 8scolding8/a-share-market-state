@@ -69,12 +69,12 @@
   --top: 0px;   /* 吸顶的工具条、锚点跳转要让开多少：第四版没有吸顶的顶栏 */
   /* 外壳（侧栏、日带、浮层）：圆角同心，外 = 内 + 内边距 */
   --side: 236px; --edge: 12px; --rf: 20px; --rt: 16px; --rg: 10px; --ri: 10px; --rs: 8px; --rp: 7px;
-  --glass: color-mix(in srgb, var(--bg) 72%, transparent); --glass-2: #0c2233; --stage: #050d15;
+  --shell: #0c2233; --stage: #050d15;   /* --shell：侧栏、更新面板、搜索共用的实色底 */
   --hair: color-mix(in srgb, var(--ink) 10%, transparent); --wash: color-mix(in srgb, var(--ink) 4.5%, transparent); --sel: color-mix(in srgb, var(--main) 16%, transparent);
   --shade: color-mix(in srgb, #000 38%, transparent); --shade-2: color-mix(in srgb, #000 60%, transparent); --veil: color-mix(in srgb, #02070b 66%, transparent);
   --sky-1: #0e2c45; --sky-2: #123a5a; --sky-3: #0d2a42;   /* 首屏底光：和正文同一组深冰蓝，只比 --bg 亮 */
   --dots: radial-gradient(circle, #000 1.45px, transparent 1.75px) 0 100% / 5px 5px; --dots-3: radial-gradient(circle, #000 1px, transparent 1.3px) 0 0 / 3px 3px;   /* 点阵质感：只是遮罩，条的长度仍是真实值 */
-  --eo: cubic-bezier(.23, 1, .32, 1); --eio: cubic-bezier(.77, 0, .175, 1); --dur-4: .32s;   /* 换日子：数字、底块用 --eo，太阳、水位、平面上的点用 --eio */
+  --eo: cubic-bezier(.23, 1, .32, 1); --eio: cubic-bezier(.77, 0, .175, 1); --dur-4: .32s;   /* 换日子：数字、底块用 --eo，水位、平面上的点用 --eio */
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -125,21 +125,16 @@ body { overflow-x: clip; }
 .flip { transform: scaleX(-1); }
 .hx-side :focus-visible, .hx-top :focus-visible, .hx-tape :focus-visible, .hx-panel :focus-visible, .hx-cmd :focus-visible { border-radius: var(--rs); }
 
-/* 底光：上面是画面，往下化进近黑。一屏只有一组，只在总览。太阳在侧栏背后：颜色 = 温度档，高低 = 趋势分 */
-.hx-sky, .hx-sun { --sun: var(--m1); } .hx-sky[data-ml="0"], .hx-sun[data-ml="0"] { --sun: var(--m0); } .hx-sky[data-ml="2"], .hx-sun[data-ml="2"] { --sun: var(--m2); }
+/* 底光：上面是画面，往下化进近黑。一屏只有一组，只在总览。左边那一头的颜色 = 温度档（--tone） */
+.hx-sky { --tone: var(--m1); } .hx-sky[data-ml="0"] { --tone: var(--m0); } .hx-sky[data-ml="2"] { --tone: var(--m2); }
 .hx-sky { position: absolute; inset: 0 0 auto; height: 780px; z-index: -2; pointer-events: none;
   background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 30%, transparent) 0, color-mix(in srgb, var(--bg) 62%, transparent) 38%, var(--bg) 96%),
-    linear-gradient(90deg, color-mix(in srgb, var(--sun) 34%, var(--bg)) 0, color-mix(in srgb, var(--sun) 15%, var(--sky-1)) 24%, var(--sky-2) 62%, var(--sky-3) 100%); }
+    linear-gradient(90deg, color-mix(in srgb, var(--tone) 34%, var(--bg)) 0, color-mix(in srgb, var(--tone) 15%, var(--sky-1)) 24%, var(--sky-2) 62%, var(--sky-3) 100%); }
 .js:not([data-view="today"]) .hx-sky { display: none; }
-.hx-sunbox { position: fixed; z-index: -1; left: 0; top: 0; width: calc(var(--side) + var(--edge) + 28px); height: 100dvh; overflow: hidden; pointer-events: none; }
-.js:not([data-view="today"]) .hx-sunbox { left: var(--edge); top: var(--edge); width: var(--side); height: calc(100dvh - 2 * var(--edge)); border-radius: var(--rf); } .js:not([data-view="today"]) .hx-sun { right: -6px; margin-top: calc(-1 * var(--edge)); }   /* 总览以外没有底光：光晕收在侧栏里，不在正文边上切出一条直边 */
-.hx-sun { position: absolute; right: 6px; top: 0; width: 148px; height: 148px; border-radius: 50%; transform: translateY(calc(70px + var(--sm, .5) * max(60px, 100dvh - 384px))); transition: transform var(--dur-4) var(--eio), background-color var(--dur-4) ease;
-  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--bg) 34%, transparent)), var(--sun); box-shadow: 0 0 90px 10px color-mix(in srgb, var(--sun) 32%, transparent); }
 
 /* 侧栏。三条竖线：图标中线 31，文字左缘 52，数字右缘 -20，每一行都落在上面 */
 .hx-side { container: side / inline-size; position: fixed; z-index: var(--z-bar); left: var(--edge); top: var(--edge); bottom: var(--edge); width: var(--side); display: flex; flex-direction: column; overflow: hidden auto; scrollbar-width: none; border-radius: var(--rf);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 6%, transparent), color-mix(in srgb, var(--ink) 2%, transparent)), var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.25); backdrop-filter: blur(22px) saturate(1.25); box-shadow: inset 0 0 0 1px var(--hair), 0 12px 40px var(--shade); transition: width var(--dur-3) var(--eo); }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .hx-side { background: var(--raised); } }
+  background: var(--shell); box-shadow: inset 0 0 0 1px var(--hair), 0 12px 40px var(--shade); transition: width var(--dur-3) var(--eo); }
 .hx-brand { display: flex; align-items: center; justify-content: space-between; flex: none; height: 52px; padding: 6px 12px 0 22px; }
 .hx-brand a { display: flex; align-items: center; gap: 12px; min-width: 0; text-decoration: none; } .hx-brand .ic { width: 18px; height: 18px; } .hx-brand a .ic { color: var(--main); } .hx-brand b { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .hx-gh { margin: 0; padding: 0 20px 0 22px; font-size: var(--fs-xs); line-height: 28px; color: var(--ink-2); white-space: nowrap; } .hx-gh .ti { margin: -4px 0 -4px 2px; }
@@ -171,7 +166,7 @@ section.hx-due { flex: none; padding: 6px 0 10px; } .hx-due ul, ul.hx-due { list
 .hx-water { position: absolute; inset: 0; transform: translateY(calc((1 - var(--w, 0)) * 100%)); transition: transform var(--dur-4) var(--eio); background: linear-gradient(180deg, color-mix(in srgb, var(--t1) 58%, transparent), color-mix(in srgb, var(--t0) 38%, transparent) 60%); }
 .hx-water svg { position: absolute; left: 0; bottom: 100%; width: 200%; height: 7px; margin-bottom: -1px; fill: color-mix(in srgb, var(--t1) 58%, transparent); transform: translateX(calc(var(--w, 0) * -50%)); transition: transform var(--dur-4) var(--eio); }
 .hx-tide p { position: absolute; left: 0; right: 0; bottom: 0; height: 46px; padding: 0 20px 2px 22px; display: flex; align-items: center; gap: 12px; font-size: 13px; white-space: nowrap; } .hx-tide p .ic { width: 18px; height: 18px; } .hx-tide p b { margin-left: auto; font-size: 18px; font-weight: 600; } .hx-tide p b small { font-size: var(--fs-xs); font-weight: 400; }
-.hx-half { position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed color-mix(in srgb, var(--ink) 22%, transparent); font-size: var(--fs-xs); line-height: 16px; color: var(--ink-2); padding: 2px 20px 0 0; text-align: right; }
+.hx-half { position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed color-mix(in srgb, var(--ink) 22%, transparent); font-size: var(--fs-xs); line-height: 16px; color: var(--ink); padding: 2px 20px 0 0; text-align: right; }   /* 水漫过一半时字压在水面上，用次级字色对比度不够 */
 /* 窄栏：只留图标、环和数，名称在气泡里（shell.js），读屏照样读得到 */
 @container side (max-width: 120px) {
   .hx-brand { padding: 6px 0 0; justify-content: center; } .hx-brand a, .hx-gh, .hx-tree, .hx-half, .hx-tide p .ic, .hx-tide p > span, .hx-nav details { display: none; }
@@ -205,8 +200,8 @@ kbd { display: inline-block; min-width: 18px; padding: 0 var(--sp-1); border: 1p
 .nv-n { font-size: var(--fs-xs); color: var(--ink-3); font-weight: 500; }
 .tabbar { display: none; }
 
-/* 数据更新：从右上角那颗按钮长出来。浮层不透明：底下是数字，透出来会和面板里的数混读，毛玻璃只给侧栏 */
-.hx-panel { position: absolute; z-index: var(--z-bar); width: 440px; padding: 8px; border-radius: var(--rf); background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 40%), var(--glass-2); box-shadow: inset 0 0 0 1px var(--hair), 0 24px 70px var(--shade-2); transform-origin: var(--ox, 88%) 0; transition: opacity .18s var(--eo), transform .18s var(--eo); }
+/* 数据更新：从右上角那颗按钮长出来。浮层不透明：底下是数字，透出来会和面板里的数混读 */
+.hx-panel { position: absolute; z-index: var(--z-bar); width: 440px; padding: 8px; border-radius: var(--rf); background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5%, transparent), transparent 40%), var(--shell); box-shadow: inset 0 0 0 1px var(--hair), 0 24px 70px var(--shade-2); transform-origin: var(--ox, 88%) 0; transition: opacity .18s var(--eo), transform .18s var(--eo); }
 .hx-panel[hidden] { display: none; } .hx-panel.pre { opacity: 0; transform: scale(.95); } .hx-panel.now { transition: none; }
 .hx-panel > header { display: flex; justify-content: space-between; padding: 8px 4px 10px 12px; } .hx-pt { font-size: 13px; line-height: 18px; color: var(--ink-2); } .hx-pv { display: flex; align-items: baseline; gap: 10px; font-size: 13px; color: var(--ink-2); } .hx-pv b { font-size: 26px; line-height: 32px; font-weight: 500; color: var(--ink); } .hx-pv em { font-style: normal; color: var(--ink); } .hx-pv em.bad { color: var(--hot); } .hx-pv em.run { color: var(--main); }
 .hx-stage { position: relative; height: 150px; border-radius: 12px; background: var(--stage); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent); overflow: hidden; } .hx-stage canvas { display: block; width: 100%; height: 100%; } .hx-stage p { position: absolute; left: 32%; right: 32%; top: 66px; text-align: center; font-size: 13px; line-height: 18px; color: var(--ink-2); } .hx-stage p b { display: block; color: var(--ink); font-weight: 600; }
@@ -221,7 +216,7 @@ kbd { display: inline-block; min-width: 18px; padding: 0 var(--sp-1); border: 1p
 .hx-swap { display: grid; } .hx-swap > * { grid-area: 1 / 1; transition: opacity .16s ease, filter .16s ease, transform .16s var(--eo); } .hx-swap > :last-child, .on > .hx-swap > :first-child { opacity: 0; filter: blur(3px); transform: scale(.7); } .on > .hx-swap > :last-child { opacity: 1; filter: none; transform: none; }
 
 /* 搜索：背后变暗、略缩，眼睛落到面板上 */
-.hx-cmd { width: min(600px, calc(100vw - 32px)); margin: 12vh auto auto; padding: 8px; border: 0; border-radius: var(--rf); background: var(--glass-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair), 0 30px 90px var(--shade-2); } .hx-cmd::backdrop { background: var(--veil); }
+.hx-cmd { width: min(600px, calc(100vw - 32px)); margin: 12vh auto auto; padding: 8px; border: 0; border-radius: var(--rf); background: var(--shell); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair), 0 30px 90px var(--shade-2); } .hx-cmd::backdrop { background: var(--veil); }
 .hx-cmd[open] { animation: hx-pop .18s var(--eo); } .hx-cmd[open]::backdrop { animation: hx-fade .18s ease; } @keyframes hx-pop { from { opacity: 0; transform: scale(.97); } } @keyframes hx-fade { from { opacity: 0; } } .hx-cmd.now, .hx-cmd.now::backdrop { animation: none; }
 .main { transform-origin: 50% 40vh; } .hx-dimmed .main { transform: scale(.985); transition: transform .18s var(--eo); }
 .hx-cb { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; } .hx-cb .hx-ib { display: none; } .hx-cb input { flex: 1; min-width: 0; height: 44px; border: 0; background: none; color: var(--ink); font: 400 16px/1 var(--font); outline: none; } .hx-cb input::placeholder { color: var(--ink-3); } .hx-cb:focus-within { box-shadow: 0 1px 0 var(--main); }
@@ -235,7 +230,7 @@ kbd { display: inline-block; min-width: 18px; padding: 0 var(--sp-1); border: 1p
 @media (min-width: 1720px) { .app { padding-right: var(--sp-7); } }
 @media (max-width: 1080px) { .hx-find kbd { display: none; } }
 @media (prefers-reduced-motion: reduce) { .hx-dimmed .main { transform: none; } }
-@media (forced-colors: active) { .hx-side, .hx-panel, .hx-cmd, .hx-tape { border: 1px solid; } .hx-sky, .hx-sunbox { display: none; } .hx-slab, .hx-pill { outline: 2px solid Highlight; } .hx-ring .v.on { stroke: CanvasText; stroke-width: 3.4; } .hx-ring .t { stroke: GrayText; } }
+@media (forced-colors: active) { .hx-side, .hx-panel, .hx-cmd, .hx-tape { border: 1px solid; } .hx-sky { display: none; } .hx-slab, .hx-pill { outline: 2px solid Highlight; } .hx-ring .v.on { stroke: CanvasText; stroke-width: 3.4; } .hx-ring .t { stroke: GrayText; } }
 /* 「怎么看」导览：原生 <dialog>（焦点圈定和 Esc 自带）；不开脚本时作为正文最前面的一段显示。没有框：三步看法、九页的问题、颜色的意思，各用一道横线分开 */
 .guide { width: min(1000px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; padding: var(--sp-6) var(--sp-7); border: 0; background: var(--raised); color: var(--ink); box-shadow: var(--shadow); }
 .guide:focus-visible { outline: none; }   /* 打开时焦点落在整张导览上，不描边；里面的链接和按钮照常有焦点框 */
@@ -1424,7 +1419,7 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
 @media (max-width: 1279px) { .sp text { font-size: 14px; } }   /* 平面按栏宽缩放，栏窄了字号要补回来，屏幕上不小于 12px */
 @media (max-width: 960px) {
   html { scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
-  .hx-side, .hx-sunbox { display: none; }
+  .hx-side { display: none; }
   .app { margin: 0; max-width: none; padding: 0 max(16px, env(safe-area-inset-right)) calc(60px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .hx-top { height: 52px; gap: var(--sp-2); } .hx-mb { display: flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; } .hx-mb .ic { width: 18px; height: 18px; color: var(--main); } .hx-mb b { font-size: 15px; font-weight: 600; white-space: nowrap; }
   .hx-tools { gap: 6px; margin-right: -4px; } .hx-find span, .hx-find kbd { display: none; } .hx-find { justify-content: center; width: 44px; padding: 0; } .hx-find, .hx-upd { height: 44px; } .hx-ib { width: 44px; height: 44px; } .hx-hp { min-height: 44px; } .hx-top .hx-hp { display: none; }
@@ -1433,7 +1428,7 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .hx-due-m { display: block; margin-top: 12px; padding: 8px; border-radius: var(--rt); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); } .hx-due-m .hx-gh { padding: 0 8px; } .hx-due-m .hx-due a { margin: 0; padding: 0 8px 0 4px; }
   .hx-mt { display: grid; grid-template-columns: 30px 1fr auto; gap: 6px; align-items: center; min-height: 40px; padding: 0 8px 0 4px; font-size: 13px; } .hx-mt i { justify-self: center; width: 22px; height: 24px; border-radius: 6px; background: linear-gradient(0deg, var(--t1) calc(var(--w) * 100%), transparent 0); box-shadow: inset 0 0 0 1px var(--ink-3); } .hx-mt b { font-size: 18px; font-weight: 600; } .hx-mt small { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); }
   .hx-b2 { grid-template-columns: minmax(0, 1fr); gap: 28px; } .hx-sg { grid-template-columns: minmax(0, 1fr); gap: 20px; } .hx-c.dt { color: var(--ink-2); }
-  .hx-sky { height: 620px; background: radial-gradient(260px 260px at 96% calc(60px + var(--sm, .5) * 300px), color-mix(in srgb, var(--sun) 22%, transparent), transparent), linear-gradient(180deg, color-mix(in srgb, var(--bg) 40%, transparent), var(--bg) 92%), linear-gradient(90deg, var(--sky-3), color-mix(in srgb, var(--sun) 10%, var(--sky-2))); }
+  .hx-sky { height: 620px; background: radial-gradient(260px 260px at 96% calc(60px + var(--sm, .5) * 300px), color-mix(in srgb, var(--tone) 22%, transparent), transparent), linear-gradient(180deg, color-mix(in srgb, var(--bg) 40%, transparent), var(--bg) 92%), linear-gradient(90deg, var(--sky-3), color-mix(in srgb, var(--tone) 10%, var(--sky-2))); }
   .hx-panel { position: fixed; z-index: var(--z-skip); left: 8px; right: 8px; bottom: 8px; top: auto; width: auto; max-height: calc(100dvh - 60px); overflow-y: auto; transform-origin: 50% 100%; } .hx-panel.pre { transform: translateY(24px); }
   .hx-back, .hx-more, .hx-rest summary, .hx-cp, .hx-play, .hx-note button, .hx-fail button { height: 44px; } .hx-rest li a, .fl-x > a { line-height: 36px; } #ovm-pane :is(.fsb, .mc-d input) { min-height: 44px; } #ovm-pane .mch-bar .seg button, .hx-thumb { height: 44px; } .hx-sto { line-height: 32px; }
   .hx-cb { padding-right: 0; } .hx-cb kbd { display: none; } .hx-cb .hx-ib { display: inline-grid; } .hx-op { min-height: 44px; }
@@ -2603,10 +2598,10 @@ html:not(.js) .lq-sort { display: none; }
   :root { --bg: #ffffff; --surface: #ffffff; --sunken: #f1f5f8; --plot: #f4f8fa; --raised: #ffffff; --line: #d5dee5; --line-2: #a9b8c4; --track: #e3eaef;
     --ink: #0b1a24; --ink-2: #3d5262; --ink-3: #5a6f7f; --main: #0b5f8f; --hot: #8a6d00; --hot-ink: #ffffff; --warn: #c9a400; --band: #8296a5;
     --t0: #b9c6cf; --t1: #7d95a6; --t2: #3f5c70; --tb0: #f4f8fa; --tb1: #e2ebf1; --tb2: #c5d9e5; --r0: #b9c6cf; --r1: #7d95a6; --r2: #3f5c70; --c-wa: #0b1a24; --c-ew: #9a7400; --c-erp: #0b7a45; --m0: #3f77a3; --m1: #8b9aa6; --m2: #b8641c; --heat: #b8641c; --cold: #3f77a3;
-    --d1: #eaf2f7; --d2: #d8e7f0; --d3: #c3dae8; --d4: #a9cadd; --d5: #8bb7cf; --up: #b3261e; --dn: #1a7a50; color-scheme: light; --glass: #ffffff; --glass-2: #ffffff; --hair: #d5dee5; --wash: #f4f8fa; --sel: #e4eef4; }
+    --d1: #eaf2f7; --d2: #d8e7f0; --d3: #c3dae8; --d4: #a9cadd; --d5: #8bb7cf; --up: #b3261e; --dn: #1a7a50; color-scheme: light; --shell: #ffffff; --hair: #d5dee5; --wash: #f4f8fa; --sel: #e4eef4; }
   html, body { background: var(--bg); }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  .hx-side, .hx-sky, .hx-sunbox, .hx-panel, .hx-cmd, .hx-tip, .hx-find, .hx-hp, .hx-note button, .tabbar, .subnav, .foot-l, .hx-cpl, .hx-step, .hx-rest, .ti, .hd > .lk, .mch-bar, .mc-side, .mc-box, .hx-fail, .skip, .toolbar, #today .fsb-g, #today .fsb { display: none !important; }
+  .hx-side, .hx-sky, .hx-panel, .hx-cmd, .hx-tip, .hx-find, .hx-hp, .hx-note button, .tabbar, .subnav, .foot-l, .hx-cpl, .hx-step, .hx-rest, .ti, .hd > .lk, .mch-bar, .mc-side, .mc-box, .hx-fail, .skip, .toolbar, #today .fsb-g, #today .fsb { display: none !important; }
   .app { margin: 0; padding: 0; max-width: none; } .main { padding: 0; } .hx-top { height: 34px; } .hx-mb { display: flex; align-items: center; gap: 6px; text-decoration: none; } .hx-mb .ic { width: 16px; height: 16px; } .hx-tools { margin-right: 0; } .hx-upd { height: auto; padding: 0; font-size: 12px; background: none; box-shadow: none; } .hx-upd .hx-chev { display: none; }
   .mc-static, .ec .mc-static { display: block; } .mc-sl, .ec .mc-sl { display: flex; } .mc-grid { display: none !important; }
   .hx-hero, .hx-tape, .hx-b2, .hx-stay, figure, tr { break-inside: avoid; }

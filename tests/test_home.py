@@ -38,6 +38,10 @@ def days():
     return json.loads(t[len("window.MSHome="):-1], parse_constant=_no)["days"]
 
 
+def _css():
+    return re.sub(r"/\*.*?\*/", "", (DOCS / "style.css").read_text("utf-8"), flags=re.S)
+
+
 def _num(v, nd=2, sign=False):
     return f"{v:{'+' if sign else ''}.{nd}f}".replace("-", "−")
 
@@ -74,11 +78,43 @@ def test_every_day_is_short_labels_with_signed_returns(days):
 def test_names_are_never_cut_with_an_ellipsis():
     """分项、确认条件、搜索里的名字：按最长的定宽，放不下就折行，不用省略号（2026-12-29 验收时提的）。
     真截没截、压没压到旁边由浏览器量，这里只防有人把省略号加回来。"""
-    css = re.sub(r"/\*.*?\*/", "", (DOCS / "style.css").read_text("utf-8"), flags=re.S)
-    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", _css())
     for box in (".hx-lo", ".hx-lf", ".hx-op"):
         mine = [(a.strip(), b) for a, b in rules if re.search(re.escape(box) + r"(?![\w-])", a)]
         assert mine and not [a for a, b in mine if "ellipsis" in b], box
+
+
+def _rule(css, sel):
+    return re.search(r"(?:^|[};\s])" + re.escape(sel) + r"\s*\{([^{}]*)\}", css)[1]
+
+
+def _rgb(css, token):
+    h = re.search(re.escape(token) + r":\s*#([0-9a-f]{6});", css)[1]   # 只认六位实色：带透明的混色在这里就会报错
+    return [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def _lum(rgb):
+    v = [x / 255 / 12.92 if x / 255 <= .03928 else ((x / 255 + .055) / 1.055) ** 2.4 for x in rgb]
+    return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+
+
+def test_sidebar_is_one_solid_colour_with_nothing_behind_it(html):
+    """侧栏背后的太阳 2026-12-29 用户看过后让删，毛玻璃跟着换成不透明的实色。首屏底光留着。"""
+    css = _css()
+    for name, text in (("index.html", html), ("style.css", css), ("home.js", (DOCS / "home.js").read_text("utf-8"))):
+        assert "hx-sun" not in text and "backdrop-filter" not in text, name
+    assert _rgb(css, re.search(r"background:\s*var\((--[\w-]+)\);", _rule(css, ".hx-side"))[1])
+    assert 'id="hx-sky"' in html
+
+
+def test_half_mark_stays_readable_under_water():
+    """水位漫过一半时，中线旁的「50%」压在水面最亮的那一段上，对比度仍不低于 4.5。"""
+    css = _css()
+    ink, side = (_rgb(css, re.search(p + r":\s*var\((--[\w-]+)\);", _rule(css, s))[1]) for p, s in (("color", ".hx-half"), ("background", ".hx-side")))
+    tok, pct = re.search(r"color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, transparent\)", _rule(css, ".hx-water")).groups()
+    water = [a * int(pct) / 100 + b * (1 - int(pct) / 100) for a, b in zip(_rgb(css, tok), side)]
+    a, b = sorted((_lum(ink), _lum(water)))
+    assert (b + .05) / (a + .05) >= 4.5
 
 
 REC = {"to": "2026-12-28", "test": {"ok": 17, "n": 17}, "x": "</script><b>"}

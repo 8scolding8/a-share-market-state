@@ -224,7 +224,6 @@ TEMPLATE = """<!doctype html>
 {{SPRITE}}
 <a class="skip" href="#main">跳到正文</a>
 <div class="hx-sky" id="hx-sky" data-ml="{{ML}}" style="--sm:{{SM}}" aria-hidden="true"></div>
-<div class="hx-sunbox" aria-hidden="true"><i class="hx-sun" id="hx-sun" data-ml="{{ML}}" style="--sm:{{SM}}"></i></div>
 {{SIDE}}
 <div class="app">
   {{BAR}}
