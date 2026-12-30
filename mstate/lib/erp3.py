@@ -16,7 +16,8 @@
 - 停牌最多沿用 120 个交易日；退市当天退出。
 
 中美国债只认 A 股交易日当天的报价，没有就沿用上一个交易日的；汇率用当天或之前最近一天的。最新一天的美国国债当晚还没有，先用上一个，
-第二天自动改成当天的（us_date 记着用的是哪天的报价，早于当天就是暂用）；美联储每周一晚上才公布上一周的汇率，也是先沿用、后改。从 2009 年起算，2015 年起有读数前的预热足够。
+第二天自动改成当天的（us_date 记着用的是哪天的报价，早于当天就是暂用）；美联储每周一晚上才公布上一周的汇率，没公布的几天用新浪财经的每日收盘
+（fx_tmp 标着），公布以后换成美联储的。每项用的是哪天的数、是不是停了，由 used() 判断，页面照它写。从 2009 年起算，2015 年起有读数前的预热足够。
 """
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ REDO = 250                             # 平时股票端只重算最近这么多
 N_FX, N_SPREAD, EMA = 250, 1000, 30
 K_LOAN, W0, W1 = .10, .40, .20
 STALE = {"cn10": 10, "us10": 15, "fx": 30}    # 最后一个报价过了这么多自然日还没有新的，就不再沿用（我定）
+LAG = {"cn10": (0, 1), "us10": (0, 2), "fx": (0, 2)}      # 晚几个交易日：不超过前一个是当天的，不超过后一个是正常的暂用，再多就是停了（我定）
 STOCK_COLS = ["n_stock", "n_foreign", "cash", "cap", "dy"]
 
 # 同一除息日有多条记录时，公告写明的每股合计（元，税前）
@@ -250,6 +252,22 @@ def combine(stock: pd.DataFrame, credit: pd.Series, cn10: pd.Series, us10: pd.Se
     return z
 
 
+def used(r, t: pd.Timestamp, days: pd.DatetimeIndex) -> list[dict]:
+    """t 那天的读数里，每项外部数据用的是哪天的。r 是逐日表的一行。
+    d 日期（贷款是月份；没有数是空）、st：0 当天的 / 1 正常的暂用，公布以后会改 / 2 停了，过了该有新数的时候还没有。"""
+    out, i = [], int(days.searchsorted(t, side="right")) - 1
+    for k, c in (("cn10", "cn_date"), ("us10", "us_date"), ("fx", "fx_date")):
+        if pd.isna(r[c]):
+            out.append({"k": k, "d": "", "st": 2})
+            continue
+        q = pd.Timestamp(r[c])
+        lag = i - (int(days.searchsorted(q, side="right")) - 1)
+        out.append({"k": k, "d": q.strftime("%m-%d"), "st": 0 if lag <= LAG[k][0] else 1 if lag <= LAG[k][1] else 2})
+    m = pd.Period(r["loan_month"], freq="M")
+    ok = m >= loan_month(pd.DatetimeIndex([t]))[0]
+    return out + [{"k": "loan", "d": f"{m.month} 月", "st": 0 if ok else 1 if 15 <= t.day < 20 else 2}]
+
+
 def _quotes(p: Path) -> pd.Series:
     d = pd.read_parquet(p)
     return d.set_index(pd.to_datetime(d["date"]).astype("datetime64[ns]"))["value"].astype("float64").sort_index()
@@ -261,9 +279,11 @@ def inputs(extra: Path, supp: Path, ts: Path) -> dict:
     cn = pd.read_parquet(Path(supp) / "series" / "cn_bond_10y.parquet").sort_values(["period_end", "release_date"], kind="stable")
     cn = cn.assign(period_end=cn["period_end"].astype("datetime64[ns]")).groupby("period_end")["value"].last()
     early = _quotes(root / "cn10_early.parquet")
+    fed, p = _quotes(root / "fx.parquet"), root / "fx_daily.parquet"
+    day = _quotes(p) if p.is_file() else fed.iloc[:0]
     us = pd.read_parquet(ts / "us_tycr" / "us_tycr.parquet", columns=["date", "y10"])
     cr = pd.read_parquet(root / "credit.parquet")
-    return {"shares": pd.read_parquet(root / "shares.parquet"), "fx": _quotes(root / "fx.parquet"),
+    return {"shares": pd.read_parquet(root / "shares.parquet"), "fx": pd.concat([fed, day[day.index > fed.index.max()]]), "fed_last": fed.index.max(),
             "credit": pd.Series(cr["balance"].to_numpy("float64"), index=pd.PeriodIndex(cr["month"], freq="M")),
             "cn10": pd.concat([early[early.index < cn.index.min()], cn]),
             "us10": pd.Series(us["y10"].to_numpy("float64"), index=_dates(us["date"].astype(str)))}
@@ -295,16 +315,20 @@ def build(extra: Path, supp: Path, ts: Path, end: str | pd.Timestamp | None = No
     if not stock.index.equals(days):
         raise ValueError("股票端的日子和交易日历对不上，要整段重算（--full）")
     z = combine(stock, x["credit"], x["cn10"], x["us10"], x["fx"])
+    z["fx_tmp"] = z["fx_date"] > x["fed_last"]
+    sp = root / "shares_state.json"
+    seen = sorted(json.loads(sp.read_text("utf-8")).values()) if sp.is_file() else []
     info = {"rules": RULES, "end": str(end.date()), "redo_from": int(first), **info, "loan_last": str(x["credit"].dropna().index.max()),
             "us_last": str(x["us10"].dropna().index.max().date()), "cn_last": str(x["cn10"].dropna().index.max().date()),
-            "fx_last": str(x["fx"].dropna().index.max().date()), "share_codes": int(x["shares"]["ts_code"].nunique())}
+            "fx_last": str(x["fed_last"].date()), "fx_daily_last": str(x["fx"].dropna().index.max().date()), "shares_seen": [seen[0], seen[-1]] if seen else None, "share_codes": int(x["shares"]["ts_code"].nunique())}
     tmp = dp.with_name(dp.name + ".tmp")
     z.rename_axis("date").to_parquet(tmp)
     tmp.replace(dp)
     ip.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     r = z.iloc[-1]
     log(f"股债性价比：{len(z)} 天到 {end.date()}，读数 {r['q']:.1%}；股息率 {r['dy']:.3f}，股票端 {r['eq']:.3f}，债券端 {r['bond']:.3f}；"
-        f"贷款用到 {r['loan_month']}，美债用 {pd.Timestamp(r['us_date']).date() if pd.notna(r['us_date']) else '—'} 的")
+        f"贷款用到 {r['loan_month']}，"
+        + "，".join(f"{n}用 {u['d'] or '—'} 的{'（停了）' if u['st'] == 2 else ''}" for n, u in zip(("中债", "美债", "汇率"), used(r, end, days))))
     if info["unsure"]:
         log(f"提醒：同一除息日有两笔分红、除权价对不上，按加总算：{info['unsure'][-5:]}")
     return info

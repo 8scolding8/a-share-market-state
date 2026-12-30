@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from ..lib import catalog as C
+from ..lib import erp3 as E3
 from ..lib import evidence as EV
 from ..pct import SIGNED_PE
 from .fmt import num, pct
@@ -289,13 +290,27 @@ def group_payload(lib: Lib, l2_code: str, cards: list[dict]) -> dict:
             if code in SIGNED_PE:
                 d["inv"] = True      # 图上画 1 ÷ 市盈率（lib.js 的 earnYield），读数、最高最低仍是市盈率
             if code in lib.parts:
-                d["calc"] = erp_calc(lib.parts[code], cal[i0:n_cal], lib.meta.get("info", {}).get("erp3_check"))
+                d["calc"] = erp_calc(lib.parts[code], cal[i0:n_cal], lib.meta.get("info", {}).get("erp3_check"), lib.meta.get("info", {}).get("erp3_shares"))
         out[code] = d
     return out
 
 
-def erp_calc(z: pd.DataFrame, days: pd.DatetimeIndex, check: dict | None) -> dict:
-    """股债性价比的分项：s 是逐日序列（对齐到读数的日子），last 是最后一个有读数那天的整套数。"""
+def erp_inputs(r, t: pd.Timestamp, days: pd.DatetimeIndex, seen: list | None) -> list[list]:
+    """「每项数据到哪天」：[名字, 从哪来, 用到哪天, 0 当天的 / 1 正常的暂用 / 2 停了, 什么时候有新的]。"""
+    u, tmp = {x["k"]: x for x in E3.used(r, t, days)}, bool(r.get("fx_tmp", False))
+    one = lambda k, name, src, when: [name, src, (str(r["loan_month"]) if k == "loan" else u[k]["d"]) or "没有", u[k]["st"], when]  # noqa: E731
+    out = [["个股市值、分红", "tushare", t.strftime("%m-%d"), 0, "每个交易日晚上"]]
+    if seen:
+        out.append(["H 股、B 股股本", "新浪财经", f"{seen[0][5:]} 到 {seen[1][5:]}", 2 if (t - pd.Timestamp(seen[0])).days > 75 else 0, "逐家核对的最早和最近一天。总股本变了当晚重取，其余一个多月轮一遍"])
+    return out + [one("loan", "中长期贷款余额", "央行月报，东方财富转载", "每月中旬公布上个月的，15 日起用"),
+                  one("cn10", "中国 10 年国债", "东方财富", "每个交易日晚上"),
+                  one("us10", "美国 10 年国债", "tushare", "美国收盘后才有，第二天晚上补"),
+                  one("fx", "美元兑人民币", "新浪财经收盘价" if tmp else "美联储", "每个交易日。每周二换成美联储的" if tmp else "美联储每周二补上一周，中间用新浪财经的收盘价")]
+
+
+def erp_calc(z: pd.DataFrame, days: pd.DatetimeIndex, check: dict | None, seen: list | None = None) -> dict:
+    """股债性价比的分项：s 是逐日序列（对齐到读数的日子），last 是最后一个有读数那天的整套数，last.inputs 是每项数据到哪天。"""
+    cal = z.index
     z = z.reindex(days)
     dig = {"dy": 3, "dloan": 3, "eq": 3, "cn10": 4, "us10": 3, "fx": 4, "fx_rank": 3, "w": 4, "bond": 3, "spread": 3}
     s = {k: [None if x != x else round(float(x), n) for x in z[k]] for k, n in dig.items()}
@@ -307,7 +322,7 @@ def erp_calc(z: pd.DataFrame, days: pd.DatetimeIndex, check: dict | None) -> dic
         out["last"] = {"date": str(ok.date()), "cash": round(float(r["cash"]) / 1e8, 3), "cap": round(float(r["cap"]) / 1e8, 2), "n": int(r["n_stock"]),
                        "nf": int(r["n_foreign"]), "loan_month": r["loan_month"], "loan": round(float(r["loan"]), 2),
                        **{k: _sig(r[k], 6) for k in ("dy", "loan_yoy", "dloan", "eq", "cn10", "us10", "fx", "fx_rank", "w", "bond", "spread", "q")},
-                       "us_date": day("us_date"), "fx_date": day("fx_date")}
+                       "us_date": day("us_date"), "fx_date": day("fx_date"), "inputs": erp_inputs(r, ok, cal, seen)}
     return out
 
 

@@ -3,7 +3,7 @@
 顺序（任一步失败就停，后面不跑）：
   1. collect  tushare 原始层增量采集 + 完整性校验（ashare-timing-collect）；校验不通过退出码 2，停下
   2. supp     tushare 没有的补充来源（中证全指股息率、10 年国债），scripts/fetch_supp.py；--skip-supp 跳过
-  3. erp3     股债性价比 3.0（MS-30-01，用户 12-23 给的公式）：先取 tushare 没有的三样（scripts/fetch_erp3.py：美元兑人民币、
+  3. erp3     股债性价比 3.0（MS-30-01，用户 12-23 给的公式）：先取 tushare 没有的几样（scripts/fetch_erp3.py：美元兑人民币、
               中长期贷款余额、H 股和 B 股股本；--skip-supp 时不取），再算（python -m mstate erp3）；取数单项失败不停，沿用旧数
   4. iv       期权 IV：整段用 tushare 期权收盘价反推（scripts/build_iv_ts.py，只读原始层）
   5. build    原始层 → 工作数据（默认只重建最后 40 个交易日）

@@ -286,6 +286,95 @@ def test_which_companies_to_refetch():
     state = {"OLD.SH": "2026-10-01", "MOVED.SH": "2026-12-10", "FINE.SH": "2026-12-10"}
     now = pd.Series({"OLD.SH": 100.0, "MOVED.SH": 103.0, "FINE.SH": 100.2, "NEW.SH": 50.0})
     assert F.want_shares(have, state, {"NEW.SH", "FINE.SH"}, now, D("2026-12-22")) == ["NEW.SH", "MOVED.SH", "OLD.SH"]
+    assert "FINE.SH" in F.want_shares(have, state, set(), now, D("2026-12-10") + (F.KEEP_DAYS + 1) * pd.Timedelta(days=1)) and F.KEEP_DAYS <= 30   # 没变动的也一个月轮一遍
+
+
+def test_find_report_searches_titles_only(monkeypatch):
+    """全文搜索按新旧排，隔两周就搜不到（2026-12-30 实测：7–10 月都找不到）。只搜标题；没有标准标题时认次月的转载，各省的、去年的、别的网站的不认。"""
+    a = lambda t, u, d: {"title": t, "url": f"http://{u}", "date": d + " 10:00:00"}  # noqa: E731
+    rows = [a("2025年11月金融统计数据报告", "forex.eastmoney.com/a/1.html", "2025-12-12"), a("江苏：前七个月人民币贷款增加2万亿元", "bank.eastmoney.com/a/js.html", "2025-08-20"),
+            a("M2同比增长8.8％！央行发布7月金融统计数据报告", "finance.eastmoney.com/a/7.html", "2025-08-14"), a("央行发布7月金融统计数据报告", "finance.eastmoney.com/a/old.html", "2024-08-13"),
+            a("2025年8月金融统计数据报告", "eastmoney.com.example.com/a.html", "2025-09-12"), a("2025年9月金融统计数据报告", "finance.eastmoney.com/a/9.html", "2025-10-15")]
+    jul = NOV.replace("前十一个月", "前七个月")
+    page = {"1": NOV, "js": jul, "7": "广义货币（M2）余额330万亿元。" + jul, "old": jul, "9": "中长期贷款的写法变了"}
+    scope, opened = set(), []
+
+    def fake(url, tries=3, **k):
+        if url == F.SEARCH:
+            q = json.loads(k["params"]["param"])["param"]["cmsArticleWebOld"]
+            scope.add(q["searchScope"])
+            return ("x(" + json.dumps({"result": {"cmsArticleWebOld": rows}}, ensure_ascii=False) + ")").encode()
+        opened.append(url)
+        return f"<p>{page[url.split('/')[-1][:-5]]}</p>".encode()
+    monkeypatch.setattr(F, "get", fake)
+    P = lambda x: pd.Period(x, freq="M")  # noqa: E731
+    assert F.find_report(P("2025-11")) == ("https://forex.eastmoney.com/a/1.html", NOV)
+    assert F.find_report(P("2025-07"))[0] == "https://finance.eastmoney.com/a/7.html"
+    assert F.find_report(P("2025-08")) == ("", "") and scope == {"title"} and not any("example" in u or "old" in u for u in opened)
+    assert F.find_report(P("2025-09"))[1] == "中长期贷款的写法变了"                       # 标准报告认不出来：交回去，让解析报错，不当没找到
+
+
+def test_credit_catches_up_after_a_gap(tmp_path, monkeypatch):
+    """断了几个月：一次补齐；中间有一个月找不到就停在它前面，不跳过去。"""
+    m = pd.period_range("2024-12", "2025-08", freq="M").astype(str)
+    pd.DataFrame({"month": m, "balance": np.linspace(171.0, 179.0, len(m)), "kind": "央行信贷收支表", "household": np.nan, "corporate": np.nan, "url": "u",
+                  "fetched": "2025-09-15"}).to_parquet(tmp_path / "credit.parquet")
+    text = {"2025-09": NOV.replace("前十一个月", "前三季度"), "2025-10": NOV.replace("前十一个月", "前十个月"), "2025-11": NOV}
+    monkeypatch.setattr(F, "find_report", lambda p: ("https://x", text[str(p)]))
+    assert F.credit(tmp_path, tmp_path, D("2025-12-29"))["added"] == ["2025-09", "2025-10", "2025-11"]
+
+
+# ---------------------------------------------------------------- 每日汇率
+def _sina(days, v):
+    return ('/*x*/\nvar _x=("' + "|".join(f"{d.date()},{x:.4f},{x - .01:.4f},{x + .01:.4f},{x:.4f}," for d, x in zip(days, v)) + '");').encode()
+
+
+def test_daily_fx_is_checked_against_the_fed(tmp_path, monkeypatch):
+    days = pd.bdate_range("2026-01-01", "2026-12-29")
+    v = np.linspace(7.0, 6.7, len(days))
+    pd.DataFrame({"date": days[:-3], "value": v[:-3]}).to_parquet(tmp_path / "fx.parquet")
+    monkeypatch.setattr(F, "get", lambda *a, **k: _sina(days, v + .001))
+    r = F.fx_daily(tmp_path, tmp_path, D("2026-12-28"))
+    d = pd.read_parquet(tmp_path / "fx_daily.parquet")
+    assert r["last"] == "2026-12-28" and d["date"].iloc[-1] == D("2026-12-28") and d["value"].iloc[-1] == pytest.approx(v[-2] + .001, abs=1e-4)   # 截止日以后的不要；取收盘
+    monkeypatch.setattr(F, "get", lambda *a, **k: _sina(days, v * 1.02))                     # 换了口径（例如中间价）：不收，留着旧的
+    with pytest.raises(ValueError, match="对不上"):
+        F.fx_daily(tmp_path, tmp_path, D("2026-12-29"))
+    assert pd.read_parquet(tmp_path / "fx_daily.parquet")["date"].iloc[-1] == D("2026-12-28")
+
+
+def test_daily_fx_only_fills_after_the_fed_stops(world):
+    """每日汇率只补美联储还没公布的那几天，公布以后换回美联储的；历史一格不动。"""
+    ex, supp, ts = world
+    p = ex / "erp3" / "fx.parquet"
+    fed = pd.read_parquet(p)
+    fed[fed["date"] <= "2014-12-24"].to_parquet(p)
+    fed.assign(value=fed["value"] + .5).to_parquet(ex / "erp3" / "fx_daily.parquet")
+    E.build(ex, supp, ts, "2014-12-31", log=lambda *_: None)
+    z = pd.read_parquet(ex / "erp3" / "daily.parquet")
+    old, new = z.loc[:"2014-12-24"], z.loc["2014-12-25":]
+    f = fed.set_index("date")["value"]
+    assert np.allclose(old["fx"], f.reindex(old.index)) and np.allclose(new["fx"], f.reindex(new.index) + .5)
+    assert not old["fx_tmp"].any() and new["fx_tmp"].all() and new["fx_date"].iloc[-1] == D("2014-12-31")
+    fed.to_parquet(p)
+    i = E.build(ex, supp, ts, "2014-12-31", log=lambda *_: None)
+    z = pd.read_parquet(ex / "erp3" / "daily.parquet")
+    assert z["fx"].iloc[-1] == pytest.approx(f.iloc[-1]) and not z["fx_tmp"].any() and i["fx_last"] == "2014-12-31"
+
+
+# ---------------------------------------------------------------- 每项用的是哪天的数
+def test_used_tells_borrowed_from_stopped():
+    days = pd.bdate_range("2026-11-02", "2026-12-29")
+    r = {"cn_date": D("2026-12-29"), "us_date": D("2026-12-28"), "fx_date": D("2026-12-29"), "loan_month": "2026-11", "fx_tmp": True}
+    of = lambda **k: {x["k"]: (x["d"], x["st"]) for x in E.used({**r, **k}, D("2026-12-29"), days)}  # noqa: E731
+    assert of() == {"cn10": ("12-29", 0), "us10": ("12-28", 1), "fx": ("12-29", 0), "loan": ("11 月", 0)}
+    assert of(us_date=D("2026-12-25"))["us10"] == ("12-25", 1)              # 美国放一天假：还算正常
+    assert of(us_date=D("2026-12-24"))["us10"] == ("12-24", 2)              # 再久就是停了
+    assert of(fx_date=D("2026-12-24"))["fx"] == ("12-24", 2) and of(cn_date=D("2026-12-28"))["cn10"] == ("12-28", 1)
+    assert of(loan_month="2026-10")["loan"] == ("10 月", 2)                 # 过了 20 日还在用再上一个月的
+    assert of(us_date=pd.NaT)["us10"] == ("", 2)
+    early = E.used({**r, "loan_month": "2026-10"}, D("2026-12-16"), days)    # 15 日刚过，月报晚几天是常事
+    assert next(x for x in early if x["k"] == "loan")["st"] == 1
 
 
 def test_seed_and_status_table_agree():

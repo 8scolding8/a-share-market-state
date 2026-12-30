@@ -122,7 +122,8 @@
       a.classList.toggle("hot", !!q[2]); s.classList.toggle("hot", !!q[2]); a.classList.toggle("none", none); s.classList.toggle("none", none);
       s.style.setProperty("--v", none ? 0 : q[0]); s.querySelector(".rv").textContent = none ? "—" : Math.round(q[0] * 100);
       a.querySelector(".hx-ev").textContent = q[1]; a.querySelector(".hx-ed").textContent = q[3];
-      a.setAttribute("data-tipv", none ? "没有读数" : q[1] + "% · " + H.win);
+      var e = a.querySelector(".hx-es"); e.textContent = q[5]; e.classList.toggle("stop", !!q[6]);
+      a.setAttribute("data-tipv", none ? "没有读数" : q[1] + "% · " + H.win + (q[5] ? " · " + q[5] : ""));
     });
     $("hx-el").textContent = q[4];
   }

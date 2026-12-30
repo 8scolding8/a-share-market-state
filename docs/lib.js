@@ -683,7 +683,7 @@
     var L = d && d.calc && d.calc.last, c = d && d.calc && d.calc.check;
     if (!L) return "";
     var mon = function (s, back) { var m = +s.slice(5, 7) - (back || 0); return (m < 1 ? m + 12 : m) + " 月"; };
-    var p2 = function (x) { return fnum(x, 2) + "%"; }, late = function (k) { return L[k] && L[k] !== L.date; };
+    var p2 = function (x) { return fnum(x, 2) + "%"; }, IN = L.inputs || [];
     var rows = [
       ["股息率", "近一年分红 " + fnum(L.cash, 2) + " 万亿 ÷ 市值 " + fnum(L.cap, 1) + " 万亿", p2(L.dy)],
       ["贷款增速变化", mon(L.loan_month) + "同比 " + p2(L.loan_yoy) + " − " + mon(L.loan_month, 2) + " " + p2(L.loan_yoy - L.dloan), fnum(L.dloan, 2, true)],
@@ -693,14 +693,16 @@
       ["利差", "股票端 − 债券端", fnum(L.spread, 2, true) + "%", 1],
       ["读数", "利差在近 1000 个交易日里的分位", fpct(L.q, 1), 2]
     ];
-    var tags = (late("us_date") ? '<span class="lb-t">美国国债暂用 ' + esc(L.us_date.slice(5)) + " 的</span>" : "") + (late("fx_date") ? '<span class="lb-t">汇率暂用 ' + esc(L.fx_date.slice(5)) + " 的</span>" : "");
+    var tags = IN.filter(function (r) { return r[3]; }).map(function (r) { return '<span class="lb-t">' + esc(r[0] + (r[3] === 2 ? "停在 " : "暂用 ") + r[2]) + "</span>"; }).join("");
+    var from = !IN.length ? "" : '<div class="ldr-in"><table class="tbl"><caption class="sr">每项数据到哪天</caption><thead><tr><th scope="col">数据</th><th scope="col">到哪天</th><th scope="col">什么时候有新的</th></tr></thead><tbody>'
+      + IN.map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + "<small>" + esc(r[1]) + "</small></th><td" + (r[3] === 2 ? ' class="stop">' : ">") + esc(r[2]) + ["", "（暂用）", "（停了）"][r[3]] + "</td><td>" + esc(r[4]) + "</td></tr>"; }).join("") + "</tbody></table></div>";
     return '<section class="ldr-s ldr-calc" id="ldr-f3"><h5>' + fullName() + '怎么算出来的<span class="ldr-h4s">' + esc(L.date) + "，" + L.n + " 只股票</span>" + tags + fullBtn("ldr-f3", "分项走势") + "</h5>" + rangeSeg("fs-only")
       + '<div class="ldr-cg"><div><table class="tbl"><caption class="sr">股债性价比的计算步骤</caption><thead><tr><th scope="col">步骤</th><th scope="col">算式</th><th scope="col" class="num">结果</th></tr></thead><tbody>'
       + rows.map(function (r) { return "<tr" + (r[3] ? ' class="' + (r[3] === 2 ? "ans" : "sum") + '"' : "") + '><th scope="row">' + r[0] + "</th><td>" + esc(r[1]) + '</td><td class="num">' + esc(r[2]) + "</td></tr>"; }).join("")
       + "</tbody></table>" + (c ? '<p class="ldr-sum">和兴证公布的原值比：平均差 ' + fnum(c.mean, 1) + " 个百分点，最多差 " + fnum(c.max, 1) + "（" + c.first + " ~ " + c.last + "）</p>" : "")
       + '</div><div><div class="seg ldr-rg" role="group" aria-label="看哪一项">'
       + Object.keys(CALC).map(function (k) { return '<button type="button" data-calc="' + k + '" aria-pressed="' + (k === det.calc) + '">' + CALC[k][0] + "</button>"; }).join("")
-      + '</div><p class="ldr-lg" id="ldr-lg"></p><div class="ldr-ch" id="ldr-c3" aria-hidden="true"></div><p class="ldr-sum" id="ldr-s3"></p></div></div></section>';
+      + '</div><p class="ldr-lg" id="ldr-lg"></p><div class="ldr-ch" id="ldr-c3" aria-hidden="true"></div><p class="ldr-sum" id="ldr-s3"></p></div></div>' + from + "</section>";
   }
   function pickCalc() {
     [].forEach.call(det.el.querySelectorAll("[data-calc]"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-calc") === det.calc ? "true" : "false"); });

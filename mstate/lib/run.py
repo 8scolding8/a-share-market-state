@@ -151,6 +151,9 @@ def run_lib(data_dir: str | Path, extra_dir: str | Path, log=print, workers: int
     chk = E3.compare(E3.series(extra), U.xz_erp3(extra))
     if chk:
         info["erp3_check"] = chk
+    p = Path(extra).expanduser() / E3.DIR / "info.json"
+    if p.is_file():                            # H 股、B 股股本逐家核对到哪天，详情页「每项数据到哪天」用
+        info["erp3_shares"] = json.loads(p.read_text(encoding="utf-8")).get("shares_seen")
     meta = {"asof": str(cal[-1].date()), "cal_start": str(cal[0].date()), "n_days": len(cal), "codes": codes,
             "pending": sorted(pending), "cover": cover, "info": info, "method": E.METHOD}
     if inc is not None:

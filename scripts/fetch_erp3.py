@@ -1,17 +1,19 @@
-"""股债性价比 3.0（MS-30-01）要的、tushare 没有的三样，增量更新（update.py 的 erp3 步，在算之前跑）。
+"""股债性价比 3.0（MS-30-01）要的、tushare 没有的几样，增量更新（update.py 的 erp3 步，在算之前跑）。
 
   fx      美元兑人民币在岸价（美联储 H.10，FRED 的 DEXCHUS，每周一晚上补上一周）             erp3/fx.parquet
+  fx_daily 同一个汇率的每日收盘（新浪财经），只补美联储还没公布的那几天                        erp3/fx_daily.parquet
   credit  人民币中长期贷款余额：央行每月金融统计数据报告（东方财富转载）里的当年累计增量 + 上年末余额  erp3/credit.parquet
   shares  有 H 股、B 股的公司的股本变动（新浪财经「股本结构」页）                            erp3/shares.parquet、shares_state.json
 
 - fx：接口一次给全部历史，只追加和更正，不删旧的。
+- fx_daily：每次留最近 400 天；和 fx 重叠的日子中位数差超过 0.2% 就不收（防网站换口径）。2024 年以来两边中位数差 0.02%。美联储公布以后用美联储的。
 - credit：余额 = 上年 12 月余额 + 住户中长期、企（事）业单位中长期贷款当年累计增量。与央行信贷收支表比，2026 年 10、11 月差 0.002 万亿元，
   2025 年 12 月差 0.061 万亿元（年底有调整，月报不体现）。
-  已有的月份不重取、不改；每月 9 日起找上个月的报告，找到为止。
-- shares：谁要重取：A+H 名单（tushare stk_ah_comparison）里还没有档案的；总股本和每日指标差 0.5% 以上的；超过 45 天没取的。每次最多 20 家。
+  已有的月份不重取、不改；每月 9 日起找上个月的报告，找到为止。只搜标题：搜全文时按新旧排，隔两周就搜不到（2026-12-30 实测），断一次就再也补不上。
+- shares：谁要重取：A+H 名单（tushare stk_ah_comparison）里还没有档案的；总股本和每日指标差 0.5% 以上的；超过 30 天没取的。每次最多 20 家。
 单个任务失败不影响其余任务，保留旧数，退出码仍是 0（update.py 读「JOB <名字> <json>」这几行）。日期按北京时间。
 
-用法：python -I -X utf8 scripts/fetch_erp3.py --extra <数据根目录> --src <原始层 tushare 目录> --end YYYY-MM-DD [--tasks fx credit shares]
+用法：python -I -X utf8 scripts/fetch_erp3.py --extra <数据根目录> --src <原始层 tushare 目录> --end YYYY-MM-DD [--tasks fx fx_daily credit shares]
 """
 from __future__ import annotations
 
@@ -31,10 +33,11 @@ import pandas as pd
 pd.set_option("compute.use_numexpr", False)
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
 FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXCHUS"
+FX_DAILY = "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20x=/NewForexService.getDayKLine?symbol=fx_susdcny"
 SEARCH = "https://search-api-web.eastmoney.com/search/jsonp"
 SINA = "https://vip.stock.finance.sina.com.cn/corp/go.php/vCI_StockStructure/stockid/{}.phtml"
 SHARE_COLS = ["ts_code", "change", "announcement", "total", "h", "b", "locked_b"]
-PER_RUN, KEEP_DAYS, MOVED = 20, 45, .005
+PER_RUN, KEEP_DAYS, MOVED = 20, 30, .005
 
 
 def get(url: str, tries: int = 3, **k) -> bytes:
@@ -70,6 +73,22 @@ def fx(root: Path, src: Path, end: pd.Timestamp) -> dict:
     out = pd.concat([old, d]).drop_duplicates("date", keep="last").sort_values("date").reset_index(drop=True)
     save(out, p)
     return {"added": len(out) - len(old), "last": str(out["date"].iloc[-1].date())}
+
+
+def fx_daily(root: Path, src: Path, end: pd.Timestamp) -> dict:
+    """新浪财经的美元兑人民币日线（开、低、高、收），取收盘。"""
+    t = get(FX_DAILY, headers={"Referer": "https://finance.sina.com.cn/"}).decode("gb18030", "replace")
+    d = pd.DataFrame(re.findall(r"(\d{4}-\d\d-\d\d),[\d.]+,[\d.]+,[\d.]+,([\d.]+)", t), columns=["date", "value"])
+    d = d.assign(date=pd.to_datetime(d["date"]), value=pd.to_numeric(d["value"]))
+    d = d[(d["date"] > end - pd.Timedelta(days=400)) & (d["date"] <= end) & (d["date"].dt.weekday < 5)].drop_duplicates("date", keep="last").sort_values("date")
+    if len(d) < 200 or not d["value"].between(5, 10).all():
+        raise ValueError(f"每日汇率不像样：{len(d)} 行")
+    both = d.merge(pd.read_parquet(root / "fx.parquet"), on="date", suffixes=("", "_fed"))
+    gap = float((both["value"] / both["value_fed"] - 1).abs().median()) if len(both) >= 100 else float("nan")
+    if not gap <= .002:
+        raise ValueError(f"每日汇率和美联储的对不上：{len(both)} 天，中位数差 {gap:.2%}")
+    save(d.reset_index(drop=True), root / "fx_daily.parquet")
+    return {"last": str(d["date"].iloc[-1].date()), "gap": round(gap, 6)}
 
 
 # ---------------------------------------------------------------- 贷款
@@ -111,20 +130,44 @@ def loan_flows(text: str, m: pd.Period) -> dict:
     return out
 
 
+def _search(word: str) -> list[tuple[str, str, str]]:
+    """东方财富的文章搜索，只搜标题、新的在前：（去掉空格的标题, 日期, 网址）。"""
+    q = {"uid": "", "keyword": word, "type": ["cmsArticleWebOld"], "client": "web", "clientType": "web", "clientVersion": "curr",
+         "param": {"cmsArticleWebOld": {"searchScope": "title", "sort": "time", "pageIndex": 1, "pageSize": 50, "preTag": "", "postTag": ""}}}
+    r = get(SEARCH, params={"cb": "x", "param": json.dumps(q, ensure_ascii=False)}, headers={"Referer": "https://so.eastmoney.com/"}).decode("utf-8", "replace")
+    a = (json.loads(r[r.index("(") + 1:r.rindex(")")]).get("result") or {}).get("cmsArticleWebOld") or []
+    return [(re.sub(r"<[^>]+>|\s", "", x.get("title", "")), str(x.get("date", ""))[:10], x["url"]) for x in a
+            if re.match(r"https?://([a-z0-9-]+\.)+eastmoney\.com/", x.get("url", ""))]
+
+
 def find_report(m: pd.Period) -> tuple[str, str]:
-    """按标题精确找那个月的报告，返回（网址, 正文）。"""
-    want = titles(m)
-    for t in want:
-        q = {"uid": "", "keyword": t, "type": ["cmsArticleWebOld"], "client": "web", "clientType": "web", "clientVersion": "curr",
-             "param": {"cmsArticleWebOld": {"searchScope": "default", "sort": "default", "pageIndex": 1, "pageSize": 20, "preTag": "", "postTag": ""}}}
-        r = get(SEARCH, params={"cb": "x", "param": json.dumps(q, ensure_ascii=False)}, headers={"Referer": "https://so.eastmoney.com/"}).decode("utf-8", "replace")
-        for a in json.loads(r[r.index("(") + 1:r.rindex(")")]).get("result", {}).get("cmsArticleWebOld") or []:
-            name = re.sub(r"<[^>]+>|\s", "", a.get("title", ""))
-            if any(w in name for w in want) and a["url"].startswith(("http://", "https://")) and ".eastmoney.com/" in a["url"]:
-                text = plain(get(a["url"].replace("http://", "https://", 1)).decode("utf-8", "replace"))
-                if "中长期贷款" in text:
-                    return a["url"], text
-    return "", ""
+    """找那个月的报告，返回（网址, 正文）；没有返回两个空串。标准标题的先看；有的月份只有改了标题的转载，
+    就看次月发布、标题提到金融统计数据或人民币贷款的那几篇：正文要有广义货币（各省的报告没有）、贷款增量认得准，才算。"""
+    want, seen, odd, err = titles(m), set(), ("", ""), None
+    span = {1: "1月", 2: "前两个月", 3: "一季度", 6: "上半年", 9: "前三季度", 12: f"{m.year}年"}.get(m.month) or f"前{'四五六七八九十'[m.month - 4] if m.month < 11 else '十一'}个月"
+    for word in [*want, span + "人民币贷款增加"]:
+        hits = [(not any(w in t for w in want), u.replace("http://", "https://", 1)) for t, d, u in _search(word)
+                if any(w in t for w in want) or (d.startswith(str(m + 1)) and re.search("金融统计数据|人民币贷款增加", t))]
+        for other, url in sorted(hits, key=lambda x: x[0])[:8]:
+            if url in seen:
+                continue
+            seen.add(url)
+            try:
+                text = plain(get(url, tries=2).decode("utf-8", "replace"))
+            except OSError as e:                                    # 一篇打不开就看下一篇（requests 的异常都是 OSError）
+                err = e
+                continue
+            if "中长期贷款" not in text or (other and "广义货币" not in text):
+                continue
+            try:
+                loan_flows(text, m)
+            except ValueError:
+                odd = odd if other or odd[0] else (url, text)      # 标准报告认不出来：最后交回去，让错误报出来，不当没找到
+                continue
+            return url, text
+    if err and not odd[0]:
+        raise err
+    return odd
 
 
 def credit(root: Path, src: Path, end: pd.Timestamp) -> dict:
@@ -272,7 +315,7 @@ def shares(root: Path, src: Path, end: pd.Timestamp) -> dict:
     return {"fetched": len(todo) - len(bad), "bad": bad, "codes": int(have["ts_code"].nunique())}
 
 
-TASKS = {"fx": fx, "credit": credit, "shares": shares}
+TASKS = {"fx": fx, "fx_daily": fx_daily, "credit": credit, "shares": shares}
 
 
 def main(argv=None) -> int:

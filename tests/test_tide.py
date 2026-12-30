@@ -127,6 +127,32 @@ def test_dial_points_at_the_reading():
     assert x0 < tide.CX < x1 and math.isclose(tide.CX - x0, x1 - tide.CX, abs_tol=.02) and y0 == y1 > tide.CY
 
 
+def _parts(**last):
+    """三天的分项：前两天每项都是当天的，最后一天按 last 改。"""
+    z = pd.DataFrame({"cn_date": DAYS, "us_date": DAYS, "fx_date": DAYS, "loan_month": "2026-11", "fx_tmp": False}, index=DAYS)
+    for k, v in last.items():
+        z[k] = [*z[k][:-1], v]
+    return z
+
+
+def test_dial_says_which_input_is_not_of_the_day():
+    """圆盘写着当天的日期，用的却是前几天的数时，旁边就写出来，不用点开 ⓘ（主人 2026-12-30）。"""
+    lib = _lib({ERP: [.5, .5, .6]}, parts={ERP: _parts()})
+    at = lambda **k: {n: v.replace("\u00a0", " ") if isinstance(v, str) else v for n, v in tide.day_erp(_lib({ERP: [.5, .5, .6]}, parts={ERP: _parts(**k)}), DAYS[-1]).items()}  # noqa: E731
+    q = tide.day_erp(lib, DAYS[-1])
+    assert (q["sub"], q["stop"], q["late"]) == ("", False, "") and '<small class="hx-es"></small>' in tide.erp_row(q)
+    q = at(us_date=DAYS[-2])
+    assert (q["sub"], q["stop"]) == ("美债用 12-25", False) and "美国国债 12-25，" in q["late"] and "中长期贷款 11 月" in q["late"] and "会改" in q["late"]
+    q = at(us_date=DAYS[-2], loan_month="2026-10")                                          # 停了的先说
+    assert (q["sub"], q["stop"]) == ("贷款停在 10 月", True) and "停了" in q["late"] and 'hx-es stop">贷款停在 10 月<' in tide.erp_row(q)
+    assert at(us_date=DAYS[-2], fx_date=DAYS[-2])["sub"] == "美债等 2 项较早" and "美债等 2 项较早" in tide.erp_row(at(us_date=DAYS[-2], fx_date=DAYS[-2]))
+    q = at(fx_tmp=True)                                                                     # 汇率是新浪的：日期是当天的，圆盘旁边不写，ⓘ 里说清楚以后会换
+    assert q["sub"] == "" and "新浪财经" in q["late"]
+    z = _parts()
+    z.loc[DAYS[1], "us_date"] = DAYS[0]                                                     # 12-25 美国放假：后来有了更晚的报价，这天的数定了
+    assert tide.day_erp(_lib({ERP: [.5, .5, .6]}, parts={ERP: z}), DAYS[1])["sub"] == ""
+
+
 @needs_data
 def test_twenty_days_equal_the_library(data, html):
     from mstate.site.lib_payload import load_lib

@@ -154,6 +154,7 @@ section.hx-due { flex: none; padding: var(--pt, 6px) 0 var(--pb, 10px); } .hx-du
 .hx-dial { display: block; width: var(--dl, 92px); height: auto; fill: none; } .hx-dial .bg { fill: var(--wash); } .hx-dial .rim { stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 1.2; } .hx-dial .tk path { stroke: var(--ink-3); stroke-width: 1.4; } .hx-dial .tk .big { stroke: var(--ink-2); stroke-width: 2; } .hx-dial .end { stroke: var(--ink-2); stroke-width: 4; }
 .hx-dial text { fill: var(--ink-2); font: 400 12px/1 var(--font); text-anchor: middle; } .hx-dial .rv { display: none; } .hx-dial .nd { fill: var(--ink); transform-origin: 46px 45px; transform: rotate(calc(135deg + 270deg * var(--v))); transition: transform var(--dur-4) var(--eio); } .hx-dial .hub { fill: var(--shell); } .hx-dial.hot .nd { fill: var(--hot); } .hx-dial.none .nd { display: none; }
 .hx-et { display: grid; font-size: 13px; line-height: 19px; white-space: nowrap; } .hx-et b { font-size: 24px; line-height: 30px; font-weight: 600; } .hx-et small { font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); } .hx-er.hot b { color: var(--hot); } .hx-er.none b small { display: none; }
+.hx-et .hx-es { margin-top: -1px; } .hx-es:empty::before { content: "\00a0"; } .hx-es.stop { color: var(--warn); }
 .hx-nav { position: relative; flex: none; margin: 0; padding: var(--np, 10px) 10px; border-top: 1px solid var(--hair); } .hx-nav ul { list-style: none; margin: 0; padding: 0; }
 .hx-nav a, .hx-nav summary { position: relative; display: flex; align-items: center; gap: 12px; height: var(--nr); padding: 0 10px 0 12px; border-radius: var(--ri); color: var(--ink); text-decoration: none; font-size: var(--fs-md); white-space: nowrap; cursor: pointer; list-style: none; transition: background-color var(--dur-1) ease; }
 .hx-nav summary::-webkit-details-marker { display: none; }
@@ -1858,6 +1859,8 @@ html:not(.js) .lb-tools, html:not(.js) .lb-kb, .lib-off .lb-tools, .lib-off .lb-
 .ldr-calc .tbl .sum > :is(th, .num) { font-weight: 600; color: var(--ink); }
 .ldr-calc .tbl .ans > * { border-top: 1px solid var(--line-2); } .ldr-calc .tbl .ans > :is(th, .num) { font-weight: 600; font-size: var(--fs-md); }
 .ldr-calc .ldr-rg { flex-wrap: wrap; max-width: 100%; }
+.ldr-in { margin-top: var(--sp-4); } .ldr-in small { display: block; font-size: var(--fs-xs); font-weight: 400; color: var(--ink-3); } .ldr-in td:nth-child(2) { white-space: nowrap; font-variant-numeric: tabular-nums; } .ldr-calc .ldr-in td.stop { color: var(--warn); }
+.ldr-calc.is-full .ldr-in { display: none; }
 .ldr-lg { font-size: var(--fs-xs); color: var(--ink-2); }
 .ldr-lg i { display: inline-block; width: 18px; height: 0; margin-right: var(--sp-1); vertical-align: middle; border-top: 2px solid var(--c-wa, var(--ink)); } .ldr-lg .ldr-k1 { border-top: 4px solid var(--c-ew, var(--line-b)); }
 .ldr-k1s .sp-l { stroke: var(--c-ew, var(--line-b)); stroke-width: 2.2; }

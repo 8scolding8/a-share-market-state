@@ -17,6 +17,7 @@ import yaml
 from ..config import ROOT
 from ..lib import evidence as EV
 from ..lib.catalog import STATUS_CN
+from ..lib import erp3 as E3
 from ..lib.erp3 import N_SPREAD
 from .fmt import E, num, pct
 from .icons import icon
@@ -84,20 +85,42 @@ def day_levels(lib, t: pd.Timestamp, br: float | None, last: bool) -> list[dict]
 
 
 def day_erp(lib, t: pd.Timestamp) -> dict | None:
-    """某一天的股债性价比。v 指针（0–1，没有数是 None）、t 写出来的数、hot 到了两端各 5%（和三级指标页同一条线）、d 日期、late 哪几样报价还没公布；
+    """某一天的股债性价比。v 指针（0–1，没有数是 None）、t 写出来的数、hot 到了两端各 5%（和三级指标页同一条线）、d 日期；
+    sub 圆盘旁边那行小字：哪项用的不是当天的（都是当天的就空着）、stop 有没有哪项停了、late ⓘ 里每项用的是哪天的；
     name、tag、tip 是标题、口径标签和 ⓘ 的说明。标签照三级指标页的状态给：哪天不再是替代口径，它自己就没了。"""
     if lib is None or ERP not in lib.vals:
         return None
     it = next(x for x in lib.items if x["code"] == ERP)
-    v, late = _f(lib.vals[ERP].get(t, np.nan)), []
+    v, late, sub, stop = _f(lib.vals[ERP].get(t, np.nan)), "", "", False
     if ERP in lib.parts and v is not None and t in lib.parts[ERP].index:
-        r = lib.parts[ERP].loc[t]
-        late = [f"{nm}暂用 {pd.Timestamp(r[k]).strftime('%m-%d')} 的报价" for k, nm in (("us_date", "美国国债"), ("fx_date", "汇率")) if pd.notna(r[k]) and pd.Timestamp(r[k]) != t]
+        late, sub, stop = erp_dates(lib.parts[ERP], t)
     c = (lib.meta.get("info") or {}).get("erp3_check")
     check = f"和原数对过（{c['first'][:7]} 到 {c['last'][:7]}）：平均差 {c['mean']:.1f} 个百分点，最多差 {c['max']}。" if c else ""
     return {"v": v, "t": "—" if v is None else num(v * 100, 1), "hot": v is not None and int(EV.bucketize(pd.Series([v])).iloc[0]) in EXTREME_K,
-            "d": t.strftime("%m-%d"), "late": f"{'，'.join(late)}，公布以后这一天的数会改。" if late else "",
+            "d": t.strftime("%m-%d"), "late": late, "sub": sub, "stop": stop,
             "name": it["name"], "tag": STATUS_CN[it["status"]] if it["status"] in ("substitute", "partial") else "", "tip": ERP_TIP.format(check=check, n=N_SPREAD)}
+
+
+SHORT = {"cn10": "中债", "us10": "美债", "fx": "汇率", "loan": "贷款"}
+LONG = {"cn10": "中国国债", "us10": "美国国债", "fx": "汇率", "loan": "中长期贷款"}
+
+
+def erp_dates(z: pd.DataFrame, t: pd.Timestamp) -> tuple[str, str, bool]:
+    """（ⓘ 里的一段, 圆盘旁边的短字, 有没有停了的）。每项都是当天的、以后也不会再改，就都空着。
+    后来已经有了更晚的报价，说明那天本来就没有（美国放假），这一天的数不会再改，也不提。"""
+    r = z.loc[t]
+    u, tmp = E3.used(r, t, z.index), bool(r.get("fx_tmp", False))
+    done = {k for k, c in (("cn10", "cn_date"), ("us10", "us_date"), ("fx", "fx_date")) if z[c].max() > t}
+    old = [x for x in u if x["st"] and x["k"] not in done]
+    if not old and not tmp:
+        return "", "", False
+    say = "，".join(f"{LONG[x['k']]} {x['d'] or '没有'}{'（停了，没抓到新的）' if x['st'] == 2 else ''}" for x in u)
+    end = "没公布的先用前一次的" + ("、汇率先用新浪财经的收盘价" if tmp else "") + "，公布以后这一天的数会改。"
+    stop = [x for x in old if x["st"] == 2]
+    pick = stop or old
+    sub = "" if not pick else f"{SHORT[pick[0]['k']]}等 {len(pick)} 项{'停了' if stop else '较早'}" if len(pick) > 1 else \
+        f"{SHORT[pick[0]['k']]}{'停在' if stop else '用'} {pick[0]['d']}" if pick[0]["d"] else f"{SHORT[pick[0]['k']]}没有数"
+    return _nb(f"这一天用到的数据：{say}。{end}"), _nb(sub), bool(stop)
 
 
 # ---------------------------------------------------------------------- 圆盘
@@ -121,10 +144,16 @@ def dial(q: dict) -> str:
             f'<g class="nd"><path d="M{CX - 9} {CY - 2.4}L{CX} {CY - 3}L{CX + 33} {CY - .9}V{CY + .9}L{CX} {CY + 3}L{CX - 9} {CY + 2.4}Z"/><circle cx="{CX}" cy="{CY}" r="5"/><circle class="hub" cx="{CX}" cy="{CY}" r="1.8"/></g></svg>')
 
 
+def erp_tipv(q: dict) -> str:
+    """指着圆盘时气泡里的第二行；窄侧栏只剩圆盘，哪项数据不是当天的也在这里说。"""
+    return "没有读数" if q["v"] is None else f"{q['t']}% · {WIN}" + (f" · {q['sub']}" if q["sub"] else "")
+
+
 def erp_row(q: dict) -> str:
-    """圆盘和右边三行字：数、怎么读、窗口和日期。侧栏和手机上各一份，脚本按类名一起换。"""
-    return (f'<a class="hx-er{" hot" if q["hot"] else ""}{" none" if q["v"] is None else ""}" href="#lib/{ERP}" data-tip="{E(q["name"])}" data-tipv="{"没有读数" if q["v"] is None else f"{q['t']}% · {WIN}"}">{dial(q)}'
-            f'<span class="hx-et"><b><span class="hx-ev">{q["t"]}</span><small>%</small></b><span>高 = 股票划算</span><small>{WIN} · <span class="hx-ed">{q["d"]}</span></small></span></a>')
+    """圆盘和右边的字：数、怎么读、窗口和日期，有哪项数据不是当天的再加一行。侧栏和手机上各一份，脚本按类名一起换。"""
+    return (f'<a class="hx-er{" hot" if q["hot"] else ""}{" none" if q["v"] is None else ""}" href="#lib/{ERP}" data-tip="{E(q["name"])}" data-tipv="{E(erp_tipv(q))}">{dial(q)}'
+            f'<span class="hx-et"><b><span class="hx-ev">{q["t"]}</span><small>%</small></b><span>高 = 股票划算</span><small>{WIN} · <span class="hx-ed">{q["d"]}</span></small>'
+            f'<small class="hx-es{" stop" if q["stop"] else ""}">{E(q["sub"])}</small></span></a>')
 
 
 def erp_head(q: dict) -> str:
@@ -176,7 +205,7 @@ def tips(day: dict) -> str:
 
 # ---------------------------------------------------------------------- 写进 home-data.js
 def asset(days: list[dict]) -> dict:
-    """tide：每个指标几天里都一样的几样，只存一次；days：每天的 w = 每个指标的 [水面, 数, 名字, 小字, 说明]，q = [指针, 数, 到没到两端, 日期, 哪几样报价还没公布]。"""
+    """tide：每个指标几天里都一样的几样，只存一次；days：每天的 w = 每个指标的 [水面, 数, 名字, 小字, 说明]，q = [指针, 数, 到没到两端, 日期, 每项用的是哪天的, 圆盘旁边的短字, 有没有停了的]。"""
     return {"tide": [{k: x[k] for k in ("c", "u", "hi", "lo")} for x in days[-1]["w"]],
             "days": [{"w": [[x[k] for k in ("w", "t", "n", "s", "tip")] for x in d["w"]],
-                      "q": None if d["q"] is None else [d["q"]["v"], d["q"]["t"], int(d["q"]["hot"]), d["q"]["d"], d["q"]["late"]]} for d in days]}
+                      "q": None if d["q"] is None else [d["q"]["v"], d["q"]["t"], int(d["q"]["hot"]), d["q"]["d"], d["q"]["late"], d["q"]["sub"], int(d["q"]["stop"])]} for d in days]}
