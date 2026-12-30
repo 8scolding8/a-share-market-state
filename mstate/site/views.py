@@ -486,7 +486,7 @@ def main_keys(main: dict | None, extra=()) -> list[str]:
 
 # 主图的操作说明（读屏从图的 aria-describedby 读到；看得见的人点区间按钮旁的 ⓘ）
 MAIN_OPS = ("鼠标移到图上看每日读数，点一下固定某天，再点或按 Esc 解除；拖动平移，Ctrl + 滚轮缩放，拖底部滑块选区间，"
-            "也可以点上方的时间段按钮，或在「从 … 到 …」里填起止日期。"
+            "也可以点上方的时间段按钮，或在「从 … 到 …」里填起止日期；下面那行写着这一段的涨跌和最大回撤。"
             "键盘聚焦图后：← → 逐日，Shift + ← → 每次 20 日，Home / End 到两端，+ / − 缩放，0 重置，Enter 固定，Esc 解除。"
             "图上方的勾选框管每一项画不画：「叠加」画在走势图上，「副图」画在走势图下面单独一格，两个都能勾。")
 
@@ -506,6 +506,7 @@ def view_overview(ctx: Ctx, asof, main: dict | None = None, oversold=None, cards
     chart = (f'<section class="b3 mc-pane" id="ovm-pane" aria-labelledby="ov-main"><header class="hd"><h3 id="ov-main" class="st">中证全指</h3>{tip(E(MAIN_OPS), "主图怎么操作")}'
              f'<div class="mch-bar ec-only" id="ovm-bar">{mc_ranges("ovm", str(o.index[0].date()), str(o.index[-1].date()))}</div>{mc_full("ovm-pane")}'
              f'<a class="lk" href="#timeline" aria-label="历史时间线">历史时间线{icon("arrow")}</a></header>'
+             '<p class="mc-rng ec-only" id="ovm-rng"></p>'   # 选的这一段涨跌多少、最大回撤多少（用户 2026-12-30，docs/charts.js 的 spanRead）
              + mc_frame("ovm", main_keys(main), {"trend": (True, False), "evt": (True, False)}, "trend", None, readout_html(ctx),
                         mc_static(ctx), E(MAIN_OPS), side=True) + "</section>")
     return HM.view_home(ctx, days, view_header("today", "01", "市场总览", "", asof), b2, chart)

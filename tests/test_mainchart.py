@@ -42,6 +42,18 @@ def test_lines_with_missing_days_never_reach_the_sampler_with_gaps():
     assert js.count('sampling: "lttb"') == 1, "抽稀只能经过 feed() 打开"
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="没有 node")
+def test_span_change_and_max_drawdown():
+    """选的一段：涨跌从这段第一天算到最后一天；最大回撤是从前面最高点跌得最深的那次，带起止；没有数就给空，不当成 0。"""
+    js = (Path(__file__).resolve().parents[1] / "docs" / "charts.js").read_text(encoding="utf-8")
+    fn = re.search(r"  function spanStat\(a, s, e\) \{.*?\n  \}\n", js, re.S).group(0)
+    cases = "[[[100,120,90,130,104,117],0,5],[[100,120,90,130,104,117],3,5],[[1,2,3],0,2],[[null,100,80],0,2],[[null,null,5],0,2],[[null,null],0,1]]"
+    got = json.loads(subprocess.run(["node", "-e", fn + "console.log(JSON.stringify(" + cases + ".map(x=>spanStat(...x))))"],
+                                    capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    val = [(None if g["r"] is None else round(g["r"], 4), None if g["dd"] is None else round(g["dd"], 4), g["p"], g["q"]) for g in got]
+    assert val == [(0.17, -0.25, 1, 2), (-0.1, -0.2, 3, 4), (2.0, 0, -1, -1), (None, -0.2, 1, 2), (None, None, -1, -1), (None, None, -1, -1)]
+
+
 def test_controls_markup():
     h = MC.controls("x-ly", ["ew", "trend", "evt", "cell"], {"trend": (True, False), "cell": (False, True)}, "trend")
     assert h.startswith('<fieldset class="mc-ly ec-only" id="x-ly">') and '<legend class="sr">' in h

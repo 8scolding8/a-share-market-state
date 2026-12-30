@@ -86,6 +86,18 @@
     }
     return [];
   }
+  // 一段里的涨跌和最大回撤：涨跌从这段第一天的收盘算到最后一天（和「区间起点 = 100」同一个起点），头尾哪天没有数就给 null；
+  // 回撤是从前面的最高点跌下来最深的那次，p → q 是哪天到哪天，有数的不到两天给 null
+  function spanStat(a, s, e) {
+    var has = function (v) { return v != null && v > 0; }, n = 0, top = -1, dd = 0, p = -1, q = -1;
+    for (var i = s; i <= e; i++) {
+      if (!has(a[i])) continue;
+      n++;
+      if (top < 0 || a[i] > a[top]) top = i;
+      else if (a[i] / a[top] - 1 < dd) { dd = a[i] / a[top] - 1; p = top; q = i; }
+    }
+    return { r: has(a[s]) && has(a[e]) ? a[e] / a[s] - 1 : null, dd: n > 1 ? dd : null, p: p, q: q };
+  }
   function LOG(v) { return v == null || !(v > 0) ? null : Math.log(v); }
   // 走势图背景色的透明度：超跌分级（0 级不画 / 一级 / 二级 / 三级，同 style.css 的 --ov1..3）。图例的小样按同样的浓度画（style.css 的 .mch-bt*）
   // 趋势档用实色 --tb0..2（近黑的深蓝 / 灰 / 亮一档的蓝）；没有数据的日子不画
@@ -601,7 +613,7 @@
       s = Math.max(0, Math.min(N - 1 - mn, Math.round(s))); e = Math.max(s + mn, Math.min(N - 1, Math.round(e)));
       win = [s, e];
       summary(); presets(); url();
-      if (!quiet) say("区间 " + S.date[s] + " 至 " + S.date[e] + "，共 " + (e - s + 1) + " 个交易日");
+      if (!quiet) say(cfg.rng ? spanSay() : "区间 " + S.date[s] + " 至 " + S.date[e] + "，共 " + (e - s + 1) + " 个交易日");
       if (wPend) return;
       wPend = true;
       soon(function () {
@@ -703,9 +715,10 @@
         if (a > z) { var t = a; a = z; z = t; }
         while (s < N - 1 && S.date[s] < a) s++;
         while (e > 0 && S.date[e] > z) e--;
-        if (e - s < 20) { e = Math.min(N - 1, s + 20); s = Math.max(0, e - 20); }
+        var short = e - s < 20, none = e < s || S.date[s] < a || S.date[e] > z;   // none：选的那几天一个交易日都没有
+        if (short) { e = Math.min(N - 1, s + 20); s = Math.max(0, e - 20); }
         if (boxMode) setBox(false);
-        setWindow(s, e);
+        if (short && cfg.rng) setAsked("选的 " + a + " 到 " + z + " ", s, e, none); else setWindow(s, e);
       };
       cu.forEach(function (x) { x.addEventListener("change", onCu); });
     }
@@ -715,12 +728,34 @@
       return r;
     }
     function presets() {
-      syncCu();
+      syncCu(); spanRead();
       if (!bar) return;
       var r = which();
       Array.prototype.forEach.call(bar.querySelectorAll("[data-r]"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-r") === r ? "true" : "false"); });
       window.dispatchEvent(new CustomEvent("ms:win", { detail: { view: view.id, s: win[0], e: win[1] } }));   // 02 的年历：正好是某一年时那一年的按钮亮起
     }
+    // 选的这一段涨跌多少、最大回撤多少（总览，用户 2026-12-30）：近 N 年这类写明从哪天起，自己选的写起止。
+    // 不到 21 个交易日拉长过的，写明原来选的是什么；ask 记着那一次，区间再变就不写了
+    var ask = null;
+    function setAsked(what, s, e, none) {
+      setWindow(s, e);
+      ask = { t: what + (none ? "没有数据，画的是离它最近的 21 个交易日" : "不到 21 个交易日，已拉长"), s: win[0], e: win[1] };
+      spanRead(); say(spanSay());
+    }
+    function spanRead() {
+      var out = cfg.rng;
+      if (!out) return;
+      var s = win[0], e = win[1], d0 = S.date[s], d1 = S.date[e], v = spanStat(S.wa, s, e), r = which(), b = r && bar && bar.querySelector('[data-r="' + r + '"]');
+      var day = function (i) { return d1 < +d0.slice(0, 4) + 1 + d0.slice(4) ? S.date[i].slice(5) : S.date[i]; };   // 不满一年时月日不会重复，省掉年份
+      var add = function (t, num, rest) { var x = el("span", "", t); x.appendChild(el("b", "", num)); if (rest) x.appendChild(document.createTextNode(rest)); out.appendChild(x); };
+      out.textContent = "";
+      add((b ? b.textContent + "（" + d0 + " 起）" : d0 + " 到 " + d1) + (v.r == null ? " 涨跌 " : " "), v.r == null ? "没有" : fmt(v.r * 100, 1, true) + "%");
+      out.appendChild(el("i", "", " · "));
+      add("最大回撤 ", v.dd == null ? "没有" : fmt(v.dd * 100, 1) + "%", v.dd == null ? "" : v.dd < 0 ? "（" + day(v.p) + " 到 " + day(v.q) + "）" : "（没跌过）");
+      if (ask && (ask.s !== s || ask.e !== e)) ask = null;
+      if (ask) out.appendChild(el("small", "", ask.t));
+    }
+    function spanSay() { return Array.prototype.map.call(cfg.rng.children, function (x) { return x.textContent.trim(); }).join("，").replace("，·，", "，") + "，共 " + (win[1] - win[0] + 1) + " 个交易日"; }   // 读屏念的
     function defRange() { return cfg.def ? cfg.def() : (narrow() ? "1y" : "all"); }
     // ---- 地址栏（02）：区间、固定的日期、标出的格（不新增历史记录）
     function url() {
@@ -854,7 +889,7 @@
       var b = ev.target.closest && ev.target.closest("button");
       if (!b) return;
       var r = b.getAttribute("data-r"), d = b.getAttribute("data-ev"), act = b.getAttribute("data-act");
-      if (r) { var q = range(r); setWindow(q[0], q[1]); }
+      if (r) { var q = range(r); if (q[1] - q[0] < 20 && cfg.rng) setAsked(b.textContent, q[0], q[1]); else setWindow(q[0], q[1]); }   // 年初的「今年以来」会不到 21 天
       else if (d) jump(+d);
       else if (b.hasAttribute("data-layer")) {
         layerHp = !layerHp;
@@ -964,7 +999,7 @@
   }
   function initToday() {
     if (OVM || !$("ovm-chart")) return OVM;
-    OVM = mainChart({ box: $("ovm-chart"), view: $("today"), read: $("ovm-read"), bar: $("ovm-bar"), ly: $("ovm-ly"), cu: [$("ovm-d0"), $("ovm-d1")],
+    OVM = mainChart({ box: $("ovm-chart"), view: $("today"), read: $("ovm-read"), rng: $("ovm-rng"), bar: $("ovm-bar"), ly: $("ovm-ly"), cu: [$("ovm-d0"), $("ovm-d1")],
       lg: $("ovm-lg"), ovsNames: M.ovs && M.ovs.names, S: v31Data(),
       ovs: M.ovs ? { nmax: M.ovs.nmax, x: M.ovs.x, ext: Math.round(M.ovs.ext * 100) + "%" } : null, feat: { zoom: true, pin: true },
       wide: true, def: function () { return narrow() ? "1y" : "3y"; }, label: "中证全指与各维指标，逐日读数", desc: "ovm-help", title0: "中证全指", waName: "中证全指", erpName: M.erpName });
