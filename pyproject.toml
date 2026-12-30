@@ -7,7 +7,7 @@ dependencies = ["pandas>=2.2", "numpy", "pyarrow", "scipy", "pyyaml"]
 
 [project.optional-dependencies]
 fetch = ["baostock"]
-test = ["pytest"]
+test = ["pytest", "openpyxl"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

@@ -142,7 +142,7 @@ python -X utf8 scripts/update.py --log <本次日志目录> [--end YYYYMMDD] [--
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -e ".[fetch,test]"
-.venv/bin/python -m pytest -q
+MSTATE_DATA=$(mktemp -d) .venv/bin/python -m pytest -q   # 还没有数据：指到空文件夹，要数据的测试会跳过；有数据时设 MSTATE_DATA、MSTATE_EXTRA，不设会停下
 export ASHARE_DATA_DIR=<qe 目录>/data TUSHARE_TOKEN=<token>
 # 原始层（tushare，可续跑；第一次是全量，以后只取新日子）
 .venv/bin/python -m mstate collect --raw $ASHARE_DATA_DIR/p2-raw --log <日志目录>
