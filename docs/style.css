@@ -410,7 +410,7 @@ html:not(.js) .guide-x, html:not(.js) .g-ops { display: none; }
 /* 大字答案：实心 = 事实，空心 = 还没确认。描边先画、填充盖住里半边，笔画交叠处不出线头 */
 .hx-ans { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .3em; min-height: 1.1em; font: 900 clamp(2.75rem, 12.2cqw, 6.75rem)/1.1 var(--font-h); white-space: nowrap; } .hx-an { display: flex; align-items: center; gap: .12em; font: inherit; letter-spacing: 0; } #hx-no { font-size: .86em; }
 .hx-cf { font: inherit; } .hx-cf.is-wait { color: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-text-stroke: 2.5px var(--ink); paint-order: stroke fill; } .hx-cf.is-plain { font-size: .5em; }
-.hx-facts { display: grid; grid-template-columns: repeat(5, minmax(0, auto)); justify-content: space-between; gap: 0 16px; margin: 10px 0 0; } .hx-facts dt { font-size: var(--fs-xs); line-height: 18px; color: var(--ink-2); white-space: nowrap; } .hx-facts dt .term { color: inherit; } .hx-facts dd { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; white-space: nowrap; } .hx-facts dd small { font-size: 13px; font-weight: 400; color: var(--ink-2); } .hx-facts dd.n { font-size: var(--fs-xs); line-height: 18px; font-weight: 400; color: var(--ink-3); }
+.hx-facts { display: grid; grid-template-columns: repeat(5, minmax(0, auto)); justify-content: space-between; gap: 0 16px; margin: 10px 0 0; } .hx-facts dt { font-size: var(--fs-xs); line-height: 18px; color: var(--ink-2); white-space: nowrap; } .hx-facts dt .term { color: inherit; } .hx-facts dd { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; white-space: nowrap; } .hx-facts dd small { font-size: 13px; line-height: 0; font-weight: 400; color: var(--ink-2); } .hx-facts dd.n { font-size: var(--fs-xs); line-height: 18px; font-weight: 400; color: var(--ink-3); }
 .hx-facts > :first-child:nth-last-child(4) ~ *, .hx-facts > :first-child:nth-last-child(4) { padding-right: 8px; }
 /* 确认条件：左边 ③ / ⑨ 的二次确认和每条门槛，右边 override 和预警 */
 .hx-conds { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 32px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hair); font-size: 13px; } .hx-conds.one { grid-template-columns: minmax(0, 1fr); }
@@ -538,6 +538,7 @@ number-flow { --number-flow-mask-height: .12em; font-weight: inherit; }
 .hx-thumb { position: absolute; left: 0; top: 3px; width: var(--tw, 40px); height: 30px; border-radius: var(--rp); background: var(--sel); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--main) 55%, transparent); transform: translateX(var(--x, 3px)); transition: transform .2s var(--eo), width .2s var(--eo); } .hx-thumb[hidden] { display: none; }
 .hx-load { position: absolute; inset: 0; z-index: var(--z-raise); display: grid; place-items: center; border-radius: var(--r-md); background: var(--plot); font-size: 13px; color: var(--ink-2); } .hx-load[hidden] { display: none; } .hx-load::before { content: ""; position: absolute; inset: 0; background: var(--ink-3); opacity: .22; -webkit-mask: var(--dots); mask: var(--dots); } .hx-load > div { position: relative; display: grid; justify-items: center; gap: 10px; padding: 14px 20px; border-radius: var(--rg); background: var(--plot); text-align: center; }
 .hx-fail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 var(--sp-2); font-size: 13px; color: var(--ink-2); }
+.hx-tape > .hx-fail { padding-left: 8px; } .js .hx-tape.nodata .hx-grid { cursor: default; }   /* 往日数据没读到：判定照常亮着，只是点不了 */
 
 /* 历次停留 */
 .hx-stay { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--hair); } .hx-sg { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 48px; align-items: end; }
@@ -1506,13 +1507,13 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .tabs .nv-b { position: static; }   /* 图标和字并排时角标跟在字后面，不盖字 */
 }
 @media (min-width: 701px) and (max-width: 960px) { .hx-due-m { display: grid; grid-template-columns: 2fr 1fr; gap: 0 16px; } .hx-due-m .hx-gh { grid-column: 1 / -1; } .hx-due-m .hx-due { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; } .hx-erm { grid-column: 1 / -1; grid-row: 3; margin-bottom: 0; border-bottom: 0; } }
-@media (hover: none) and (pointer: coarse) { .hd > .lk, .fx-l dt .term, .hx-facts dt .term, .hx-cd > a:first-child, .hx-cd .tag-tbd { display: inline-flex; align-items: center; min-height: 24px; } }
+@media (hover: none) and (pointer: coarse) { .hd > .lk, .fx-l dt .term, .hx-facts dt .term, .hx-cd > a:first-child, .hx-cd .tag-tbd { display: inline-flex; align-items: center; min-height: 24px; } .hx-fail button { min-height: 44px; } }
 @media (max-width: 700px) {
   .main > * { --fs-prose: var(--fs-lg); --fs-ans: clamp(3rem, 18cqw, 5rem); --fs-ans2: clamp(2.5rem, 15.3cqw, 3.25rem); }   /* 手机上说明文字 16px，数据区保持紧凑 */
   .note { font-size: var(--fs-md); }   /* 图和表旁边的短说明 14px */
   .hx-ans { font-size: 17.4cqw; gap: 0 .2em; } .hx-cf.is-wait { -webkit-text-stroke-width: 2px; } .hx-cf.is-plain { font-size: .62em; }
   .hx-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; } .hx-conds, .hx-scs { grid-template-columns: minmax(0, 1fr); } .hx-conds > div + div { margin-top: 4px; } .hx-scs { gap: 18px; } .hx-conds > div:has(> .hx-lf) { grid-template-columns: max-content minmax(0, 1fr) minmax(3.4em, max-content) minmax(4.4em, max-content); column-gap: 8px; }
-  .hx-tape > header { flex-wrap: wrap; padding-left: 4px; } .hx-step { width: 100%; margin: 0; } .hx-more { margin-left: auto; } .hx-back { order: 1; } .hx-step output { min-width: 5.6em; }
+  .hx-tape > header { flex-wrap: wrap; padding-left: 4px; } .hx-tape > .hx-fail { padding-left: 4px; } .hx-step { width: 100%; margin: 0; } .hx-more { margin-left: auto; } .hx-back { order: 1; } .hx-step output { min-width: 5.6em; }
   .hx-grid { --lab: 44px; } .hx-rh { padding-left: 2px; } .hx-rh small { display: none; } .hx-c, .hx-c.jd { font-size: var(--fs-xs); } .hx-c.dt.on.lo { visibility: hidden; } .hx-c.dt[data-i="19"] { justify-self: end; } .hx-tape .hx-grid .hx-chg { display: none; } .hx-bar i { width: 10px; } .hx-c.jd.fs { margin-left: 0; } .hx-c.jd.ls { margin-right: 0; }
   .hx-note { grid-template-columns: auto minmax(0, 1fr); } .hx-note button { grid-column: 1 / -1; } .hx-rest ul { columns: 1; }
   #ovm-pane .mch-bar .seg button { padding: 0 8px; } .hx-stb, .hx-stx { margin-right: 48px; } .hx-stb u { right: -48px; } .hx-stb em { right: -48px; }
@@ -2494,7 +2495,14 @@ html:not(.js) .lq-sort { display: none; }
 .mc-it .mc-c:has(input[data-m="o"]) { grid-column: 2; } .mc-it .mc-c:has(input[data-m="s"]) { grid-column: 3; } .mc-it .ti { grid-column: 4; justify-self: end; }
 .mc-n { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink-2); font-weight: 600; white-space: nowrap; }
 .mc-c { display: inline-flex; align-items: center; gap: 3px; min-height: 28px; cursor: pointer; white-space: nowrap; }
-.mc-c input { width: 14px; height: 14px; margin: 0; accent-color: var(--main); cursor: pointer; }
+.mc-c input { width: 16px; height: 16px; margin: 0; accent-color: var(--main); cursor: pointer; }
+/* 没勾是空框，勾上才有颜色（用户 2026-12-30）。强制颜色时不改，用系统的样子 */
+@media not (forced-colors: active) {
+  .mc-c input { appearance: none; -webkit-appearance: none; flex: none; display: inline-grid; place-content: center; border: 1.5px solid var(--ink-3); border-radius: var(--r-md); background: transparent; }
+  .mc-c:hover input { border-color: var(--ink); }
+  .mc-c input:checked { border-color: var(--main); background: var(--main); }
+  .mc-c input:checked::before { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--plot); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+}
 .mc-c:hover span, .mc-c:has(input:checked) span { color: var(--ink); }
 .mc-it:has(input:checked) { border-color: var(--main-line); }
 .mc-it:has(input:checked) .mc-n { color: var(--ink); }

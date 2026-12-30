@@ -75,6 +75,22 @@ def test_every_day_is_short_labels_with_signed_returns(days):
         assert re.search(r"中证全指 [+−]?\d+\.\d\d%", d["sayv"]) and re.fullmatch(r"[+−]\d\.\d\d", d["t"]["v"]), d["d"]
 
 
+def test_distance_numbers_are_not_cut_by_the_current_cell_frame(days):
+    """状态平面上两个距离数字，20 天里每一天都不被当前格的白框穿过（用户 2026-12-30；改前 12-07、12-29 两天压着）。"""
+    from mstate.config import load_params
+    from mstate.site import plane as PL
+    p = load_params()
+    xs = [PL._x(v) for v in (0.0, *p["temperature"]["bands"], 1.0)]
+    ys = [PL._y(v) for v in (1.0, *p["trend"]["bands"][::-1], -1.0)]
+    for d in days:
+        r, q = divmod(d["c"] - 1, 3)
+        frame = PL._edges(xs[q], ys[r], xs[q + 1], ys[r + 1])
+        num = re.findall(r'<text class="sp-dt" x="([\d.]+)" y="([\d.]+)"(?: text-anchor="(\w+)")?>([\d.]+)</text>', d["p"]["dims"])
+        assert len(num) == d["p"]["dims"].count("<text"), d["d"]
+        for x, y, a, t in num:
+            assert not any(PL._hit(PL._box(float(x), float(y), t, a or "start"), e) for e in frame), (d["d"], t)
+
+
 def test_names_are_never_cut_with_an_ellipsis():
     """分项、确认条件、搜索里的名字：按最长的定宽，放不下就折行，不用省略号（2026-12-29 验收时提的）。
     真截没截、压没压到旁边由浏览器量，这里只防有人把省略号加回来。"""

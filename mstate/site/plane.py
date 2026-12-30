@@ -135,8 +135,20 @@ def _hit(a, b) -> float:
     return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
 
 
-def _dim(x0, y0, x1, y1, txt: str, dim: str, busy: list) -> str:
-    """尺寸线：两端各一道短横，数字写在线旁边。几个写法里挑不压别的字、不压圆圈、不出图面的第一个；都压就挑压得最少的。"""
+def _edges(x0: float, y0: float, x1: float, y1: float) -> list[tuple[float, float, float, float]]:
+    """一个框的四条边，各占 3 宽（线粗 1.5，两边各留一点）。"""
+    e = 1.5
+    return [(x0 - e, y0, x0 + e, y1), (x1 - e, y0, x1 + e, y1), (x0, y0 - e, x1, y0 + e), (x0, y1 - e, x1, y1 + e)]
+
+
+def _off(b, ln) -> float:
+    """字框离一条横线或竖线多远。"""
+    return math.hypot(max(ln[0] - b[2], b[0] - ln[2], 0), max(ln[1] - b[3], b[1] - ln[3], 0))
+
+
+def _dim(x0, y0, x1, y1, txt: str, dim: str, busy: list, frame: list) -> str:
+    """尺寸线：两端各一道短横，数字写在线旁边。几个写法里挑不压别的字、不压圆圈、不出图面的第一个；都压就挑压得最少的。
+    挑中的那个会被当前格的白框（frame）穿过时，改放离尺寸线最近、什么都不压的地方（用户 2026-12-30）。"""
     horiz = dim == "temp"
     if math.hypot(x1 - x0, y1 - y0) < 3:
         return ""
@@ -151,8 +163,15 @@ def _dim(x0, y0, x1, y1, txt: str, dim: str, busy: list) -> str:
         alt = [(mx + 6, my + 4, "start"), (mx - 6, my + 4, "end"), (x1, end, "middle"), (x1 + 6, end, "start"), (x1 - 6, end, "end")]
     alt += [(x0 + sx * (R + 5), y0 + dy, "start" if sx > 0 else "end") for sx in (1, -1) for dy in (4, 19, -11)]
     inside = lambda b: max(0, L - b[0]) + max(0, b[2] - L - PW) + max(0, T - b[1]) + max(0, b[3] - T - PH)
-    cost = [sum(_hit(_box(x, y, txt, a), o) for o in busy) + 20 * inside(_box(x, y, txt, a)) for x, y, a in alt]
-    x, y, a = alt[cost.index(min(cost))]
+    cost = lambda b, on: sum(_hit(b, o) for o in on) + 20 * inside(b)  # noqa: E731
+    x, y, a = min(alt, key=lambda q: cost(_box(q[0], q[1], txt, q[2]), busy))
+    if any(_hit(_box(x, y, txt, a), f) for f in frame):
+        lo, hi, up, dn = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+        if horiz:   # 圆圈的正下方、正上方
+            alt += [(u, my + dy, v) for dy in (R + 14, -R - 4) for u, v in ((lo, "start"), (hi, "end"), (mx, "middle"))]
+        else:       # 沿着竖线上下挪
+            alt += [(mx + sx * 6, my + dy, "start" if sx > 0 else "end") for sx in (1, -1) for dy in (-12, 20, -28, 36)]
+        x, y, a = min(alt, key=lambda q: (cost(_box(q[0], q[1], txt, q[2]), busy + frame), _off(_box(q[0], q[1], txt, q[2]), (lo, up, hi, dn))))
     busy.append(_box(x, y, txt, a))
     anc = "" if a == "start" else f' text-anchor="{a}"'
     return f'<path class="sp-dm" d="M{x0:.1f} {y0:.1f}L{x1:.1f} {y1:.1f}{ends}"/><text class="sp-dt" x="{x:.1f}" y="{y:.1f}"{anc}>{txt}</text>'
@@ -233,7 +252,9 @@ def plane_day(o: pd.DataFrame, p: dict, wait: bool, share=None) -> dict:
             on = " on" if k == c else ""
             s.append(f'<text class="sp-no{on}" x="{nx:.1f}" y="{cy + dy:.1f}">{CIRCLED[k - 1]}</text><text class="sp-sh{on}" x="{sx:.1f}" y="{cy + dy:.1f}" text-anchor="end">{pc}</text>')
     # 尺寸线：从那天的位置量到退出线（中间档量到近的档界）
-    dims = _dim(px, py, _x(g_m), py, num(dist_m, 3), "temp", busy) + _dim(px, py, px, _y(g_t), num(dist_t, 3), "trend", busy)
+    r, q = divmod(c - 1, 3)   # 当前格的白框按判定画，不一定是分数落在的那一格
+    now = _edges(_x(mx[q][0]), _y(tx[2 - r][1]), _x(mx[q][1]), _y(tx[2 - r][0]))
+    dims = _dim(px, py, _x(g_m), py, num(dist_m, 3), "temp", busy, now) + _dim(px, py, px, _y(g_t), num(dist_t, 3), "trend", busy, now)
     for k in (2, 1, 0):
         yy = (_y(tx[k][0]) + _y(tx[k][1])) / 2
         if px - R < L - 4 and abs(yy - py) < R + 14:   # 圆圈伸出左边：档名让到圆圈上面或下面

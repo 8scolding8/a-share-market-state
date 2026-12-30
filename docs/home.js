@@ -1,12 +1,66 @@
 /* 01 市场总览的联动：日带选中哪一天，答案、条件、两个分数、状态平面、侧栏的环、圆盘和水位一起换成那一天。
    每一天的文字和图形片段由 mstate/site/home.py 算好（home-data.js），这里只换上去，不做任何判断。没有这段脚本时页面停在截止日，照样完整可读。
    换日子只有 render(i, how) 一个入口。how：point 点选（数字滚动、大字短促模糊）、drag 拖动（只走位移，数字直接换）、key 键盘和 init 打开页面（直接到位）。ES2017。 */
-(function () {
+(function boot(again) {
   "use strict";
-  var H = window.MSHome, U = window.__MSU || {}, say = U.say || function () {}, doc = document.documentElement, me = document.currentScript;
+  var H = window.MSHome, U = window.__MSU || {}, say = U.say || function () {}, doc = document.documentElement, me = document.querySelector("script[data-nf]");
   var $ = function (id) { return document.getElementById(id); }, all = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var today = $("today"), grid = $("hx-grid"), tape = $("hx-tape");
-  if (!H || !today || !grid) { doc.classList.remove("hx-wait"); return; }
+  if (!today || !grid) { doc.classList.remove("hx-wait"); return; }
+  if (!again) fixed();
+  if (!H) { doc.classList.remove("hx-wait"); if (!again) noDays(); return; }   // 往日数据没读到：页面停在截止日，写清楚，给「再读一次」
+
+  // ---------------------------------------------------------------- 不靠往日数据的几样：读没读到都要能用，只接一次
+  function keep(move) { var f = document.activeElement; move(); if (f && f !== document.activeElement && f !== document.body) f.focus({ preventScroll: true }); }   // 挪节点会丢焦点，挪完放回
+  function fixed() {
+    $("hx-more").addEventListener("click", function () { var on = tape.classList.toggle("open"); this.setAttribute("aria-expanded", String(on)); this.firstElementChild.textContent = on ? "收起明细" : "逐日明细"; });
+
+    // 手机上把日带挪到答案正下方：拖日子时手指上面就是会变的答案。挪的是节点，Tab 和读屏的顺序跟着对
+    var narrow = window.matchMedia("screen and (max-width: 960px)"), slot = $("hx-slot");   // 日带在宽屏的位置；窄屏第一次挪动写在页面里（home.py 的 TAPE_UP）
+    function place() { keep(function () { if (narrow.matches) $("hx-ans").after(tape); else slot.before(tape); }); }
+    if (narrow.addEventListener) narrow.addEventListener("change", place); else narrow.addListener(place);
+    place();
+
+    // 主图：勾选排不到图旁边时（正文不到 1053 宽，同 style.css 的 .mc-grid），读数和图排到勾选前面（同「历史时间线」）：勾完抬眼就是图，点图时读数紧挨着图。挪的也是节点。
+    // 看正文宽不看窗口：侧栏收放也会变，shell.js 收放完会补发一次 resize
+    var side = document.querySelector("#ovm-pane .mc-side"), fig = document.querySelector("#ovm-pane .mc-box"), read = $("ovm-read");
+    function stack() {
+      if (!side || !fig || !read) return;
+      var one = (U.pageW ? U.pageW() : window.innerWidth) < 1053;
+      if (one !== (side.previousElementSibling === fig)) keep(function () { if (one) side.before(read, fig); else { side.append(read); side.after(fig); } });
+    }
+    stack(); window.addEventListener("resize", stack, { passive: true });
+  }
+
+  // ---------------------------------------------------------------- 往日数据没读到：截止日的结论写在页面里，照样能看；只是换不了日子
+  function noDays() {
+    var src = document.querySelector('script[src*="home-data"]'), prev = $("hx-prev"), txt = $("hx-day").textContent.slice(0, 5) + " 的结论可用 · 暂时换不了日子";
+    var f = document.createElement("div"), m = f.appendChild(document.createElement("span")), b = f.appendChild(document.createElement("button"));
+    f.className = "hx-fail"; m.setAttribute("role", "status"); m.textContent = txt; b.type = "button"; b.textContent = "再读一次";
+    tape.classList.add("nodata"); prev.setAttribute("aria-disabled", "true"); tape.querySelector("header").after(f);
+    function tell() { if (tape.classList.contains("nodata")) say(txt); }
+    function bad() { m.textContent = txt; b.removeAttribute("aria-disabled"); }
+    prev.addEventListener("click", tell);
+    b.addEventListener("click", function () {
+      if (!src || b.getAttribute("aria-disabled") === "true") return;
+      m.style.minWidth = m.getBoundingClientRect().width + "px";   // 字变短时按钮不跟着跑
+      m.textContent = "正在再读一次"; b.setAttribute("aria-disabled", "true");
+      var s = document.createElement("script"), u = src.getAttribute("src");
+      s.src = u + (u.indexOf("?") < 0 ? "?" : "&") + "r=" + Date.now();
+      s.onerror = function () { s.remove(); bad(); };
+      s.onload = function () {
+        s.remove();
+        if (!window.MSHome) { bad(); return; }   // 读到了，但内容不完整
+        var had = f.contains(document.activeElement);
+        f.remove(); tape.classList.remove("nodata"); prev.removeAttribute("aria-disabled");
+        boot(true);
+        if (had) grid.focus({ preventScroll: true });
+        say("往日数据读到了，可以换日子");
+      };
+      document.head.appendChild(s);
+    });
+  }
+
   var N = H.days.length, cur = N - 1, side = H.days[N - 1], marks = all("[data-i]", grid), html = {};
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)"), fine = window.matchMedia("(hover: hover) and (pointer: fine)");
   function md(d) { return d.slice(5); }
@@ -227,13 +281,6 @@
   $("hx-prev").addEventListener("click", function (e) { go(cur - 1, e.detail ? "point" : "key"); });
   $("hx-next").addEventListener("click", function (e) { go(cur + 1, e.detail ? "point" : "key"); });
   $("hx-back").addEventListener("click", function (e) { go(N - 1, e.detail ? "point" : "key"); grid.focus({ preventScroll: true }); });   // 这颗按钮马上就藏起来，焦点交给日带
-  $("hx-more").addEventListener("click", function () { var on = tape.classList.toggle("open"); this.setAttribute("aria-expanded", String(on)); this.firstElementChild.textContent = on ? "收起明细" : "逐日明细"; });
-
-  // 手机上把日带挪到答案正下方：拖日子时手指上面就是会变的答案。挪的是节点，Tab 和读屏的顺序跟着对
-  var narrow = window.matchMedia("screen and (max-width: 960px)"), slot = $("hx-slot");   // 日带在宽屏的位置；窄屏第一次挪动写在页面里（home.py 的 TAPE_UP）
-  function place() { var f = tape.contains(document.activeElement) ? document.activeElement : null; if (narrow.matches) $("hx-ans").after(tape); else slot.before(tape); if (f) f.focus({ preventScroll: true }); }
-  if (narrow.addEventListener) narrow.addEventListener("change", place); else narrow.addListener(place);
-  place();
 
   // ---------------------------------------------------------------- 复制结论：跟着选中的那天
   var ct = 0;

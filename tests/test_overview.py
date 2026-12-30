@@ -112,6 +112,27 @@ def test_plane_labels_do_not_cover_each_other():
 
 
 @needs_data
+def test_plane_distances_step_around_the_current_frame():
+    """尺寸线的两个数不被当前格的白框穿过，换了地方也不压别的字和圆圈。判定和分数不在同一格、挨着档界的日子最容易压到。"""
+    from mstate.config import load_params
+    o, p = pd.read_parquet(DER / "daily.parquet").dropna(subset=["cell"]), load_params()
+    xs, ys = [PL._x(v) for v in (0.0, *p["temperature"]["bands"], 1.0)], [PL._y(v) for v in (1.0, *p["trend"]["bands"][::-1], -1.0)]
+    share = o["cell"].value_counts(normalize=True)
+    tx = lambda h, k: [PL._box(float(x), float(y), t, a or "start") for x, y, a, t in  # noqa: E731
+                       re.findall(rf'<text class="{k}[^"]*" x="([-\d.]+)" y="([-\d.]+)"(?: text-anchor="(\w+)")?>([^<]*)</text>', h)]
+    for i in range(len(o) - 1, 20, -37):
+        d = o.iloc[i - 20:i + 1]
+        m = PL.plane_day(d, p, False, share)
+        r, q = divmod(int(d["cell"].iloc[-1]) - 1, 3)
+        num, at = tx(m["dims"], "sp-dt"), d.index[-1].date()
+        for b in num:
+            assert not any(PL._hit(b, e) for e in PL._edges(xs[q], ys[r], xs[q + 1], ys[r + 1])), at
+            assert not any(PL._hit(b, e) > 6 for e in tx(m["lab"], "sp-(?:no|sh)")), at
+            assert PL._hit(b, (m["x"] - PL.R, m["y"] - PL.R, m["x"] + PL.R, m["y"] + PL.R)) < 6, at
+        assert len(num) < 2 or not PL._hit(*num), at
+
+
+@needs_data
 def test_stays_match_the_model_runs():
     """历次停留：段数、天数与模型判定序列直接数出来的一致。"""
     o = pd.read_parquet(DER / "daily.parquet").dropna(subset=["cell"])
