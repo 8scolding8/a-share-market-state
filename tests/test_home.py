@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from mstate.site import shell
-from mstate.site.home import N_DAY
+from mstate.site.home import N_DAY, tape
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 DER = Path(os.environ.get("MSTATE_DATA", "~/data/a-share-market-state")).expanduser() / "derived"
@@ -74,6 +74,30 @@ def test_every_day_is_short_labels_with_signed_returns(days):
         seen = unescape(re.sub(r"<[^>]+>", " ", d["facts"] + d["conds"] + d["due"] + d["nm"] + d["cf"]))
         assert not re.search("[。；]", seen), (d["d"], seen)
         assert re.search(r"中证全指 [+−]?\d+\.\d\d%", d["sayv"]) and re.fullmatch(r"[+−]\d\.\d\d", d["t"]["v"]), d["d"]
+
+
+def _strip(dates):
+    """拿一串交易日画日带，返回每天日期标签的类名。"""
+    f = {"no": "⑧", "c": 8, "k": "plain", "raw": 8, "trend": -0.5, "temp": 0.5, "heat": 0.4, "panic": 0.3, "chg": 0.01}
+    h = tape([{**f, "d": str(t.date()), "wd": "一二三四五六日"[t.weekday()]} for t in dates])
+    return [set(c.split()) for c in re.findall(r'<span class="hx-c dt([^"]*)" data-i', h)]
+
+
+def test_strip_dates_never_overlap_on_phones():
+    """手机上「近 20 个交易日」的日期不叠：截止日是星期几、中间有没有长假都一样（用户 2027-01-02；改前 390 宽 12-04 压着 12-07）。"""
+    css, text, bold, used = _css(), 27.7, 28.8, 92      # 日期的宽、加粗时的宽；页边、卡片内边距和行名列一共占掉的宽
+    for top, rule in ((700, ".nr"), (389, '[data-i="16"]'), (359, '[data-i="15"]')):
+        assert any(f".hx-c.dt{rule} {{ visibility: hidden; }}" in b for b in re.findall(rf"@media \(max-width: {top}px\) \{{(.*?)\n(?=@media|\}})", css, re.S)), rule
+    cal = pd.bdate_range("2025-01-01", "2026-12-31")
+    off = [("2025-01-28", "2025-02-04"), ("2025-05-01", "2025-05-05"), ("2025-10-01", "2025-10-08"), ("2026-02-16", "2026-02-23"), ("2026-09-25", "2026-09-25"), ("2026-10-01", "2026-10-07")]
+    cal = cal[~np.logical_or.reduce([(cal >= a) & (cal <= b) for a, b in off])]
+    for end in range(N_DAY, len(cal) + 1):
+        got = _strip(cal[end - N_DAY:end])
+        assert len(got) == N_DAY and not got[-1] & {"lo", "nr"}, "截止日一直写着"
+        for width, gone in ((390, ()), (360, (16,)), (320, (15, 16))):
+            col = (width - used) / N_DAY      # 列比日期窄，日期从列的左边写起；截止日靠右
+            left = [(i * col, text) for i, c in enumerate(got[:-1]) if not c & {"lo", "nr"} and i not in gone] + [(N_DAY * col - bold, bold)]
+            assert len(left) >= 4 and all(b[0] - a[0] - a[1] >= 3 for a, b in zip(left, left[1:])), (str(cal[end - 1].date()), width, left)
 
 
 def test_distance_numbers_are_not_cut_by_the_current_cell_frame(days):

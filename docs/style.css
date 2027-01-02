@@ -1514,7 +1514,7 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .hx-ans { font-size: 17.4cqw; gap: 0 .2em; } .hx-cf.is-wait { -webkit-text-stroke-width: 2px; } .hx-cf.is-plain { font-size: .62em; }
   .hx-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; } .hx-conds, .hx-scs { grid-template-columns: minmax(0, 1fr); } .hx-conds > div + div { margin-top: 4px; } .hx-scs { gap: 18px; } .hx-conds > div:has(> .hx-lf) { grid-template-columns: max-content minmax(0, 1fr) minmax(3.4em, max-content) minmax(4.4em, max-content); column-gap: 8px; }
   .hx-tape > header { flex-wrap: wrap; padding-left: 4px; } .hx-tape > .hx-fail { padding-left: 4px; } .hx-step { width: 100%; margin: 0; } .hx-more { margin-left: auto; } .hx-back { order: 1; } .hx-step output { min-width: 5.6em; }
-  .hx-grid { --lab: 44px; } .hx-rh { padding-left: 2px; } .hx-rh small { display: none; } .hx-c, .hx-c.jd { font-size: var(--fs-xs); } .hx-c.dt.on.lo { visibility: hidden; } .hx-c.dt[data-i="19"] { justify-self: end; } .hx-tape .hx-grid .hx-chg { display: none; } .hx-bar i { width: 10px; } .hx-c.jd.fs { margin-left: 0; } .hx-c.jd.ls { margin-right: 0; }
+  .hx-grid { --lab: 44px; } .hx-rh { padding-left: 2px; } .hx-rh small { display: none; } .hx-c, .hx-c.jd { font-size: var(--fs-xs); } .hx-c.dt.on.lo { visibility: hidden; } .hx-c.dt.nr { visibility: hidden; } .hx-c.dt[data-i="19"] { justify-self: end; } .hx-tape .hx-grid .hx-chg { display: none; } .hx-bar i { width: 10px; } .hx-c.jd.fs { margin-left: 0; } .hx-c.jd.ls { margin-right: 0; }
   .hx-note { grid-template-columns: auto minmax(0, 1fr); } .hx-note button { grid-column: 1 / -1; } .hx-rest ul { columns: 1; }
   #ovm-pane .mch-bar .seg button { padding: 0 8px; } .hx-stb, .hx-stx { margin-right: 48px; } .hx-stb u { right: -48px; } .hx-stb em { right: -48px; }
   .hx-upd .w { display: none; }
@@ -1532,7 +1532,8 @@ var.v { font-style: italic; padding-right: .05em; }   /* 数学记号只用斜�
   .fl-0 { position: static; height: 64px; }
 }
 /* 窄手机：选了旧日子，日带上面那一行多出「回到」，收紧才放得下；再窄就放到标题右边，位置一直空着，出现时下面不动 */
-@media (max-width: 389px) { .hx-step { gap: 0; } .hx-step output { min-width: 4.8em; } .hx-back, .hx-more { padding: 0 6px; } }
+@media (max-width: 389px) { .hx-c.dt[data-i="16"] { visibility: hidden; } .hx-step { gap: 0; } .hx-step output { min-width: 4.8em; } .hx-back, .hx-more { padding: 0 6px; } }
+@media (max-width: 359px) { .hx-c.dt[data-i="15"] { visibility: hidden; } }   /* 截止日靠右写，会伸到左边两列：16、15 两列的日期放不下就不写 */
 @media (max-width: 374px) { .hx-tape > header { position: relative; } .hx-tape .st { width: 100%; } .hx-back { position: absolute; top: -6px; right: 0; } }
 /* 总览以外的页：站名收成图标（读屏仍读得到），让位给「在哪一格」；再窄就只留格号 */
 @media (max-width: 700px) { html:not([data-view="today"]) .hx-mb b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

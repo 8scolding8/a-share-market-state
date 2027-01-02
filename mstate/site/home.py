@@ -164,10 +164,14 @@ def tape(days: list[dict]) -> str:
     def row(name, cells, cls="", note=""):
         return f'<span class="hx-rh{cls}">{name}{f"<small>{note}</small>" if note else ""}</span>' + "".join(cells)
     head, dec, raw, tr, tm, side, chg = [], [], [], [], [], [], []
+    mark = ["" if i == n - 1 or (i < n - 2 and (i == 0 or WD.index(d["wd"]) <= WD.index(days[i - 1]["wd"]))) else " lo" for i, d in enumerate(days)]   # 只写每周第一天和截止日，免得挤
+    nxt = n - 1
+    for i in range(n - 2, -1, -1):   # 手机上一列只有 11–15px，离后一个日期不到 3 列的不写（nr）；更窄的屏上，截止日旁边的两列由样式表再收
+        if not mark[i]:
+            mark[i], nxt = (" nr", nxt) if nxt - i < 3 else ("", i)
     for i, d in enumerate(days):
-        wk = i == 0 or WD.index(d["wd"]) <= WD.index(days[i - 1]["wd"])   # 只写每周第一天和截止日，免得挤
         now = " on" if i == n - 1 else ""
-        head.append(f'<span class="hx-c dt{"" if (wk and i < n - 2) or i == n - 1 else " lo"}{now}" data-i="{i}">{d["d"][5:]}</span>')
+        head.append(f'<span class="hx-c dt{mark[i]}{now}" data-i="{i}">{d["d"][5:]}</span>')
         fs, ls = i == 0 or days[i - 1]["c"] != d["c"], i == n - 1 or days[i + 1]["c"] != d["c"]
         dec.append(f'<span class="hx-c jd {({"wait": "wt", "ok": "ed"}).get(d["k"], "pl")}{" fs" if fs else ""}{" ls" if ls else ""}">{d["no"]}</span>')
         same = d["raw"] == d["c"]
