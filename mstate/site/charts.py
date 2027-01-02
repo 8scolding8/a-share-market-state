@@ -187,6 +187,11 @@ def _flat(v: pd.Series, dom_span: float) -> bool:
     return float(v.max() - v.min()) < 0.005 * dom_span
 
 
+def n_wait(o: pd.DataFrame) -> int:
+    """③ / ⑨ 里没经确认的天数。其他七格没有确认这回事，不算。"""
+    return int((o["cell"].isin((3, 9)) & ~o["confirmed"].map(yes).astype(bool)).sum())
+
+
 def trail_summary(tr: pd.DataFrame, tv: pd.Series, mv: pd.Series, ex_m, ml: int, base: int) -> tuple[str, str]:
     """近 n 日轨迹的文字摘要，只陈述数据：(图下一句短的, 读屏标签一句完整的，带句号)。"""
     first, d, k, last = tr.index[0], tr.index[-1], len(tr), tr.iloc[-1]
@@ -205,7 +210,7 @@ def trail_summary(tr: pd.DataFrame, tv: pd.Series, mv: pd.Series, ex_m, ml: int,
         s += f"；离温度退出线 {num(ex_m, 2)} 最近：{tr.index[j].strftime('%m-%d')}（{num(float(mv.iloc[j]), 2)}）"
         full += f"；离温度退出线 {num(ex_m, 2)} 最近的一天是 {tr.index[j].strftime('%m-%d')}（{num(float(mv.iloc[j]), 2)}）"
     if int(last["cell"]) in (3, 9):  # 确认天数由下方的确认条直观给出，可见摘要不再重复；读屏版保留
-        full += f"；其中 {n_cf} 天经确认（实心点），其余未确认（空心点）"
+        full += f"；其中 {n_cf} 天经确认（实心点）" + (f"，{n_wait(tr)} 天未确认（空心点）" if n_wait(tr) else "")
     return s + "。", full + "。"
 
 

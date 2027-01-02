@@ -11,6 +11,7 @@ import re
 from html import unescape
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -89,6 +90,30 @@ def test_distance_numbers_are_not_cut_by_the_current_cell_frame(days):
         assert len(num) == d["p"]["dims"].count("<text"), d["d"]
         for x, y, a, t in num:
             assert not any(PL._hit(PL._box(float(x), float(y), t, a or "start"), e) for e in frame), (d["d"], t)
+
+
+@pytest.mark.parametrize("cells, sure, note, tail", [
+    ([9] * 12 + [3] * 7 + [3], [19], "另有 19 天未确认", "其中 1 天经确认（实心点），19 天未确认（空心点）"),     # 截止日已确认：大字写「已确认」，空心点靠这里说明
+    ([8] * 15 + [9] * 5, [18, 19], "另有 3 天未确认", "其中 2 天经确认（实心点），3 天未确认（空心点）"),          # ⑧ 没有确认这回事，不算未确认
+    ([9] * 20, range(20), "最近一次 01-29", "其中 20 天经确认（实心点）"),
+    ([9] * 20, [3], "最近一次 01-07", "其中 1 天经确认（实心点），19 天未确认（空心点）")])                        # 截止日未确认：大字已写「未确认」
+def test_confirmed_day_still_says_how_many_days_are_not(cells, sure, note, tail):
+    """总览：轨迹的读屏说明里有「未确认」，看得见的地方也要有，天数一致。"""
+    from types import SimpleNamespace
+
+    from mstate.config import load_params
+    from mstate.site import home
+    from mstate.site.charts import trail_summary
+    idx = pd.bdate_range(end="2027-01-29", periods=20)
+    o = pd.DataFrame({"cell": np.asarray(cells, float), "confirmed": [i in sure if c in (3, 9) else None for i, c in enumerate(cells)],
+                      "direction": None, "transition": False, "confidence": 0.5, "low_conf": False, "n_temp": 4}, index=idx)
+    cx = SimpleNamespace(o=o, r=o.iloc[-1], c=int(cells[-1]), p=load_params())
+    hit = o[(o["cell"] == cx.c) & (o["confirmed"] == True)]  # noqa: E712
+    h = home.facts(cx, run=1, n_cf=len(hit), last_cf=hit.index[-1], miss=[], n_iv=None, n_iv_all=0, cd={"dim": "趋势分", "d": 0.1})
+    assert f'<dd class="n">{note}</dd>' in h
+    v = pd.Series(np.linspace(0.1, 0.6, 20), index=idx)
+    full = trail_summary(o, v, v, None, 2, cx.c)[1]
+    assert full.split("；")[-1] == tail + "。"
 
 
 def test_names_are_never_cut_with_an_ellipsis():

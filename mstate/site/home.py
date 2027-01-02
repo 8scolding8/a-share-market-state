@@ -12,7 +12,7 @@ import math
 import numpy as np
 
 from ..model import CIRCLED, SEMANTIC, TEMP_ITEMS, neutral_name, trend_sub_names
-from .charts import TEMP_NAME, TREND_NAME, yes
+from .charts import TEMP_NAME, TREND_NAME, n_wait, yes
 from .fmt import E, isnan, num, pct, tip
 from .icons import TREND_GLYPH, icon, trend_mark
 from .logic import Leaf, kleene
@@ -68,6 +68,8 @@ def facts(ctx, *, run: int, n_cf, last_cf, miss: list[str], n_iv, n_iv_all: int,
         o = ctx.o
         old = o.index[(o["cell"].astype(int) == c) & o["confirmed"].map(yes).astype(bool)]
         note = f"最近一次 {last_cf.strftime('%m-%d')}" if last_cf is not None else f"上次 {old[-1].date()}" if len(old) else "历史上没有过"
+        if yes(r["confirmed"]) and (k := n_wait(o.tail(N_DAY))):   # 截止日已确认时大字不写「未确认」，轨迹上的空心点要在这里说明
+            note = f"另有 {k} 天未确认"
         out.append((f"近 {N_DAY} 日经确认", f"{n_cf} <small>天</small>", note))
     out.append(('<a class="term" href="#me-conf" data-def>过渡态</a>', E(r["direction"]) if r["transition"] and r["direction"] else "是" if r["transition"] else "否",
                 f"离档界 ≤ {num(p['confidence']['transition_band'], 2)}"))

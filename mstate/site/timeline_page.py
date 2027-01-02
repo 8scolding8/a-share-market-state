@@ -10,7 +10,7 @@ from __future__ import annotations
 import pandas as pd
 
 from ..model import CIRCLED, neutral_name
-from .charts import TEMP_NAME, TREND_NAME, timeline_svg, yes
+from .charts import TEMP_NAME, TREND_NAME, n_wait, timeline_svg, yes
 from .fmt import E, num, pct, ret_cls, table, tip
 from .icons import icon, trend_mark
 from .mainchart import frame, full_buttons, range_buttons, trigger_days
@@ -296,9 +296,11 @@ def _folds(ctx) -> str:
     o, ind = ctx.o, ctx.ind
     rows = [[str(t.date()), E(r["cell_name"]), E(r["semantic"]), (num(r["trend"], 2, True), ""), (num(r["temp"], 2), ""),
              (num(r["confidence"], 2), ""), E(r["direction"] or "")] for t, r in o.tail(20).iloc[::-1].iterrows()]
+    wait = n_wait(o.tail(20))   # 表是收起的，「未确认」要在标题行看得见：截止日离开 ③ ⑨ 以后，这一页别处就没有这三个字了
+    note = f'<span class="st-s">③ / ⑨ 未确认 {wait} 天</span>' if wait else ""
     return f"""<details class="disc ec-only" id="tl-sumd"><summary>{icon("chevron")}文字摘要<span class="st-s">当前区间</span></summary>
   <p id="tl-sum-x" class="fig-sum"><span class="w-all">{E(window_summary(o, ind))}</span><span class="w-1y">{E(window_summary(o.tail(250), ind))}</span></p></details>
-  <details class="disc"><summary>{icon("chevron")}表格视图：最近 {len(rows)} 个交易日</summary>
+  <details class="disc"><summary>{icon("chevron")}表格视图：最近 {len(rows)} 个交易日{note}</summary>
   {table(["日期", "网格", "语义状态", "趋势分", "温度分", "置信度", "过渡方向"], rows, num_cols=(3, 4, 5), label=f"最近 {len(rows)} 个交易日")}
   </details>"""
 

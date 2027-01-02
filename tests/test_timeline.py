@@ -98,6 +98,24 @@ def test_almanac_covers_every_day_once_and_matches_the_chart():
         assert [p for a, _, n in k for p in range(a, a + n)] == r["pos"] and k[0][1] == r["first"] and sum(n for _, _, n in k) == r["n"]
 
 
+@pytest.mark.parametrize("cells, sure, want", [([9] * 25 + [8, 8], [], "③ / ⑨ 未确认 18 天"), ([3] * 30, [29], "③ / ⑨ 未确认 19 天"),
+                                               ([9] * 5 + [8] * 20, [], ""), ([9] * 20, range(20), "")])
+def test_folded_table_says_how_many_days_are_unconfirmed(cells, sure, want):
+    """收起的表里有「未确认」，标题行就写几天。截止日离开 ③ ⑨ 以后，页面上别处不再写这三个字（2026-12-31 起遇到）。"""
+    from types import SimpleNamespace
+
+    from mstate.site.views import label
+    from test_words import _Page
+    idx = pd.bdate_range("2026-11-02", periods=len(cells))
+    sem = [{3: "上行·高温", 9: "下行·高温"}[c] + ("" if i in sure else "（未确认）") if c in (3, 9) else "熊市主跌" for i, c in enumerate(cells)]
+    o = _o(idx, cells, [i in sure if c in (3, 9) else None for i, c in enumerate(cells)]).assign(semantic=sem, cell_name=[label(c) for c in cells], trend=-0.9, temp=0.5, confidence=0.4, direction=None, trend_lvl=0.0, temp_lvl=1.0, repair=False)
+    h = TP._folds(SimpleNamespace(o=o, ind=pd.DataFrame({"WA": 100.0, "EW": 100.0}, index=idx)))
+    assert re.search(r"最近 20 个交易日(.*?)</summary>", h)[1] == (f'<span class="st-s">{want}</span>' if want else "")
+    p = _Page()
+    p.feed(f'<section id="timeline" class="view">{h}</section>')
+    assert ("未确认" in "".join(t for _, _, t in p.texts)) == ("未确认" in "".join(t for _, vis, t in p.texts if vis)) == bool(want)
+
+
 def test_year_window_summary_keeps_the_words_the_script_writes():
     """文字摘要：生成器和 docs/charts.js 的 summary() 同一套句式（指数用中证全指这一个名字）。"""
     idx = pd.bdate_range("2025-01-01", periods=30)
